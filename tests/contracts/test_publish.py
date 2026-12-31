@@ -1,0 +1,412 @@
+import copy
+import json
+import re
+
+import pytest
+from conftest import CONTRACTS, FILE_HASH
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
+SCHEMAS = {
+    path.name.removesuffix(".schema.json"): json.loads(path.read_text(encoding="utf-8"))
+    for path in (CONTRACTS / "publish").glob("*.schema.json")
+}
+REGISTRY = Registry().with_resources((schema["$id"], Resource.from_contents(schema)) for schema in SCHEMAS.values())
+NOTICE = "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen."
+DELETE = object()
+
+FEED = {"timetable_year": 2027, "kind": "final", "format": "hrdf", "published_on": "2026-12-01", "file_hash": FILE_HASH}
+USAGE = {"answer": "allowed", "usable_from": "2027-05-24", "answered_on": "2027-02-01", "reference": "test"}
+TIMETABLES = {
+    "comparison_id": "c1",
+    "purpose": "consultation",
+    "old": FEED,
+    "new": {**FEED, "timetable_year": 2028, "kind": "draft", "published_on": "2027-05-24"},
+    "new_draft_usage": USAGE,
+}
+SOURCE = {
+    "id": "opentransportdata.swiss",
+    "attribution": "Quelle der Rohdaten: opentransportdata.swiss",
+    "url": "https://opentransportdata.swiss",
+    "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+}
+ACCEPTS = {
+    "status": "accepts",
+    "opens_on": "2027-05-20",
+    "closes_on": "2027-06-09",
+    "channel_url": "https://www.oev-info.ch/de/fahrplan-entwurf/rueckmeldung-zum-fahrplanentwurf-erfassen",
+    "source_url": "https://oev.tg.ch/fahrplan/fahrplanverfahren.html/16984",
+    "checked_on": "2026-12-31",
+}
+BUS = {
+    "line_id": "bus",
+    "name": "999",
+    "operator": "Testbus",
+    "scope": "regional",
+    "fahrplanfelder": ["80.999"],
+    "coverage": {"status": "complete", "evidence": "ev1"},
+}
+RAIL = {**BUS, "line_id": "rail", "name": "S99", "coverage": {"status": "trips_may_be_missing", "evidence": "ev2"}}
+DEPARTURES = {
+    "metric": "stop_departures",
+    "qualifier": "line:bus",
+    "scope": "inside",
+    "day_type": "weekday",
+    "old": {"state": "value", "value": 34},
+    "new": {"state": "value", "value": 32},
+    "comparable": True,
+    "change": {"kind": "difference", "value": -2},
+    "incomplete_lines": [],
+    "evidence": "ev3",
+}
+UNCLEAR = {
+    "metric": "last_departure",
+    "qualifier": "all",
+    "scope": "inside",
+    "day_type": "weekday",
+    "old": {"state": "value", "value": 84600},
+    "new": {"state": "unknown"},
+    "comparable": False,
+    "reason": "trips_may_be_missing",
+    "incomplete_lines": ["rail"],
+    "evidence": "ev4",
+}
+DESTINATION = {
+    "kind": "municipality",
+    "id": "2",
+    "name": "Zentrum",
+    "scope": "inside",
+    "day_type": "weekday",
+    "status": "lost",
+    "incomplete_lines": [],
+    "evidence": "ev5",
+}
+REMOVED = {
+    "event_id": "e1",
+    "type": "trip_removed",
+    "day_type": "weekday",
+    "line_id": "bus",
+    "coverage_status": "complete",
+    "stop_name": "Testwil, Post",
+    "old_time_s": 81000,
+    "magnitude": 1,
+    "unit": "trips",
+    "evidence": "ev6",
+}
+NOT_IN_DRAFT = {
+    "event_id": "e2",
+    "type": "not_in_draft",
+    "day_type": "weekday",
+    "line_id": "rail",
+    "coverage_status": "trips_may_be_missing",
+    "evidence": "ev7",
+}
+CHANGED = {
+    "schema_version": "1",
+    "notice": NOTICE,
+    "data_version": "v1",
+    "published_on": "2027-05-26",
+    "timetables": TIMETABLES,
+    "municipality": {"bfs_nr": 1, "name": "Testwil", "canton": "TG", "status_date": "2028-01-01"},
+    "headline": "changed",
+    "lines": [BUS, RAIL],
+    "metrics": [DEPARTURES, UNCLEAR],
+    "direct_destinations": [DESTINATION],
+    "changes": [REMOVED, NOT_IN_DRAFT],
+    "unexplained": {"count": 1, "evidence": "ev8"},
+    "comment_procedures": {"regional": ACCEPTS, "long_distance": {"status": "unchecked"}},
+    "evidence_file": "data/c1/evidence/1.json",
+    "sources": [SOURCE],
+}
+SAME = {**DEPARTURES, "new": {"state": "value", "value": 34}, "change": {"kind": "difference", "value": 0}}
+KEPT = {**DESTINATION, "status": "kept"}
+OPEN_DESTINATION = {**DESTINATION, "status": "not_comparable", "reason": "trips_may_be_missing", "incomplete_lines": ["rail"]}
+UNCHANGED = {
+    **CHANGED,
+    "headline": "unchanged",
+    "lines": [BUS],
+    "metrics": [SAME],
+    "direct_destinations": [KEPT],
+    "changes": [],
+    "unexplained": None,
+}
+PARTLY = {**UNCHANGED, "headline": "unchanged_where_comparable", "lines": [BUS, RAIL], "metrics": [SAME, UNCLEAR]}
+NOT_COMPARABLE = {
+    **UNCHANGED,
+    "headline": "not_comparable",
+    "lines": [RAIL],
+    "metrics": [UNCLEAR],
+    "direct_destinations": [OPEN_DESTINATION],
+    "changes": [NOT_IN_DRAFT],
+}
+NO_STOP = {**UNCHANGED, "headline": "no_stop", "lines": [], "metrics": [], "direct_destinations": []}
+ANNUAL = {
+    **{key: value for key, value in UNCHANGED.items() if key != "comment_procedures"},
+    "timetables": {"comparison_id": "c2", "purpose": "annual_change", "old": FEED, "new": {**FEED, "timetable_year": 2028}},
+}
+INDEX = {
+    "schema_version": "1",
+    "notice": NOTICE,
+    "data_version": "v1",
+    "status_date": "2028-01-01",
+    "municipalities": [
+        {
+            "bfs_nr": 1,
+            "name": "Testwil",
+            "canton": "TG",
+            "former": [{"name": "Alt-Testwil", "bfs_nr": 3, "until": "2025-12-31", "relation": "merged_into"}],
+        }
+    ],
+    "sources": [SOURCE],
+}
+EVIDENCE = {
+    "schema_version": "1",
+    "notice": NOTICE,
+    "data_version": "v1",
+    "timetables": TIMETABLES,
+    "bfs_nr": 1,
+    "files": [{"file_hash": FILE_HASH, "name": "test.zip", "url": "https://example.org/test.zip"}],
+    "row_columns": ["file", "source_row_ref", "line", "stop", "time_s", "dates"],
+    "rows": [[0, "FPLAN:120", "999", "Testwil, Post", 81000, 251]],
+    "evidence": {"ev6": {"old": [0], "new": []}},
+}
+VALID = {
+    "changed": ("municipality", CHANGED),
+    "unchanged": ("municipality", UNCHANGED),
+    "unchanged where comparable": ("municipality", PARTLY),
+    "not comparable": ("municipality", NOT_COMPARABLE),
+    "no stop": ("municipality", NO_STOP),
+    "two final timetables": ("municipality", ANNUAL),
+    "index": ("municipality-index", INDEX),
+    "evidence": ("evidence", EVIDENCE),
+}
+
+
+def errors(schema, document):
+    return list(Draft202012Validator(SCHEMAS[schema], registry=REGISTRY).iter_errors(document))
+
+
+def changed(document, path, value):
+    result = copy.deepcopy(document)
+    target = result
+    for key in path[:-1]:
+        target = target[key]
+    if value is DELETE:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = value
+    return result
+
+
+@pytest.mark.parametrize("name", SCHEMAS)
+def test_schema_is_valid(name):
+    Draft202012Validator.check_schema(SCHEMAS[name])
+
+
+@pytest.mark.parametrize("case", VALID)
+def test_accepts_the_true_page(case):
+    assert errors(*VALID[case]) == []
+
+
+NO_SERVICE = {"state": "no_service"}
+CLOSED = {
+    "status": "does_not_accept",
+    "next_window": "Frühling 2028",
+    "source_url": "https://example.org",
+    "checked_on": "2026-12-31",
+}
+REJECTED = {
+    "change shown for a value that is not comparable": ("changed", ["metrics", 1, "change"], {"kind": "difference", "value": 0}),
+    "value not comparable without a reason": ("changed", ["metrics", 1, "reason"], DELETE),
+    "comparable value with a reason against it": ("changed", ["metrics", 0, "reason"], "source_missing"),
+    "comparable value without its change": ("changed", ["metrics", 0, "change"], DELETE),
+    "unknown new value called comparable": ("changed", ["metrics", 0, "new"], {"state": "unknown"}),
+    "unknown old value called comparable": ("changed", ["metrics", 0, "old"], {"state": "unknown"}),
+    "comparable number that rests on an incomplete line": ("changed", ["metrics", 0, "incomplete_lines"], ["rail"]),
+    "no service with a number": ("changed", ["metrics", 1, "new"], {"state": "no_service", "value": 0}),
+    "value without a number": ("changed", ["metrics", 0, "new"], {"state": "value"}),
+    "ended service shown as a difference": ("changed", ["metrics", 0, "new"], NO_SERVICE),
+    "started service shown as a difference": ("changed", ["metrics", 0, "old"], NO_SERVICE),
+    "difference shown as an ended service": ("changed", ["metrics", 0, "change"], {"kind": "service_ended"}),
+    "lost destination on an incomplete line": ("changed", ["direct_destinations", 0, "incomplete_lines"], ["rail"]),
+    "destination not comparable without a reason": ("changed", ["direct_destinations", 0, "status"], "not_comparable"),
+    "missing line reported as not in the draft although complete": ("changed", ["changes", 1, "coverage_status"], "complete"),
+    "gained destination with a reason against it": ("changed", ["direct_destinations", 0, "reason"], "source_missing"),
+    "no service in both years shown as a difference": (
+        "changed",
+        ["metrics", 0],
+        {**DEPARTURES, "old": NO_SERVICE, "new": NO_SERVICE},
+    ),
+    "difference without a value": ("changed", ["metrics", 0, "change"], {"kind": "difference"}),
+    "size without a unit": ("changed", ["changes", 0, "unit"], DELETE),
+    "metric without evidence": ("changed", ["metrics", 0, "evidence"], DELETE),
+    "metric with empty evidence": ("changed", ["metrics", 0, "evidence"], ""),
+    "destination without evidence": ("changed", ["direct_destinations", 0, "evidence"], DELETE),
+    "change without evidence": ("changed", ["changes", 0, "evidence"], DELETE),
+    "coverage without evidence": ("changed", ["lines", 0, "coverage", "evidence"], DELETE),
+    "unexplained rows without evidence": ("changed", ["unexplained", "evidence"], DELETE),
+    "number in a field the contract does not know": ("changed", ["departures"], 34),
+    "page without coverage": ("changed", ["lines"], DELETE),
+    "page without a data version": ("changed", ["data_version"], DELETE),
+    "page without the source of the timetable": ("changed", ["sources", 0, "id"], "other"),
+    "page without the independence notice": ("changed", ["notice"], DELETE),
+    "page with another notice": ("changed", ["notice"], "Offizielles Angebot"),
+    "change headline without a change": ("changed", ["changes"], [NOT_IN_DRAFT]),
+    "nothing changed although a line is incomplete": ("unchanged", ["lines"], [RAIL]),
+    "nothing changed although a line is new": ("unchanged", ["lines", 0, "coverage"], None),
+    "nothing changed although a number differs": ("unchanged", ["metrics"], [DEPARTURES]),
+    "nothing changed although a number is unclear": ("unchanged", ["metrics"], [UNCLEAR]),
+    "nothing changed without any number": ("unchanged", ["metrics"], []),
+    "nothing changed although a destination is lost": ("unchanged", ["direct_destinations"], [DESTINATION]),
+    "nothing changed although a trip is removed": ("unchanged", ["changes"], [REMOVED]),
+    "nothing changed although rows are unexplained": ("unchanged", ["unexplained"], {"count": 1, "evidence": "ev8"}),
+    "partly unchanged although a number differs": ("unchanged where comparable", ["metrics", 0], DEPARTURES),
+    "partly unchanged without a comparable number": ("unchanged where comparable", ["metrics"], [UNCLEAR]),
+    "partly unchanged although a destination is lost": (
+        "unchanged where comparable",
+        ["direct_destinations"],
+        [DESTINATION],
+    ),
+    "partly unchanged although a trip is removed": ("unchanged where comparable", ["changes"], [REMOVED]),
+    "partly unchanged although rows are unexplained": (
+        "unchanged where comparable",
+        ["unexplained"],
+        {"count": 1, "evidence": "ev8"},
+    ),
+    "not comparable with a comparable number": ("not comparable", ["metrics"], [SAME]),
+    "not comparable with a kept destination": ("not comparable", ["direct_destinations"], [KEPT]),
+    "not comparable with a removed trip": ("not comparable", ["changes"], [REMOVED]),
+    "no stop but a line": ("no stop", ["lines"], [BUS]),
+    "no stop but a number": ("no stop", ["metrics"], [SAME]),
+    "no stop but a destination": ("no stop", ["direct_destinations"], [KEPT]),
+    "no stop but a change": ("no stop", ["changes"], [NOT_IN_DRAFT]),
+    "page of another schema version": ("changed", ["schema_version"], "2"),
+    "index of another schema version": ("index", ["schema_version"], "2"),
+    "evidence of another schema version": ("evidence", ["schema_version"], "2"),
+    "draft without permission": ("changed", ["timetables", "new_draft_usage"], DELETE),
+    "draft with an open question": ("changed", ["timetables", "new_draft_usage", "answer"], "unanswered"),
+    "draft on the old side without permission": ("changed", ["timetables", "old", "kind"], "draft"),
+    "permission on a final timetable": ("two final timetables", ["timetables", "new_draft_usage"], USAGE),
+    "consultation without a draft": (
+        "changed",
+        ["timetables"],
+        {"comparison_id": "c1", "purpose": "consultation", "old": FEED, "new": FEED},
+    ),
+    "permission on a final old timetable": ("changed", ["timetables", "old_draft_usage"], USAGE),
+    "consultation without the canton's procedure": ("changed", ["comment_procedures"], DELETE),
+    "missing procedure for long distance": ("changed", ["comment_procedures", "long_distance"], DELETE),
+    "comment procedure outside a consultation": (
+        "two final timetables",
+        ["comment_procedures"],
+        CHANGED["comment_procedures"],
+    ),
+    "unchecked canton that offers a channel": (
+        "changed",
+        ["comment_procedures", "long_distance", "channel_url"],
+        "https://example.org",
+    ),
+    "open procedure without a closing date": ("changed", ["comment_procedures", "regional", "closes_on"], DELETE),
+    "closed procedure without the next chance": (
+        "changed",
+        ["comment_procedures", "regional"],
+        {key: value for key, value in CLOSED.items() if key != "next_window"},
+    ),
+    "checked procedure without a source": ("changed", ["comment_procedures", "regional", "source_url"], DELETE),
+    "closed procedure that offers a channel": (
+        "changed",
+        ["comment_procedures", "regional"],
+        {**CLOSED, "channel_url": "https://example.org"},
+    ),
+    "unchecked canton with a source": (
+        "changed",
+        ["comment_procedures", "long_distance", "source_url"],
+        "https://example.org",
+    ),
+    "open procedure with a later chance": ("changed", ["comment_procedures", "regional", "next_window"], "2028"),
+    "day that does not exist": ("changed", ["published_on"], "2027-13-01"),
+    "source link without encryption": ("changed", ["sources", 0, "url"], "http://example.org"),
+    "shortened file hash": ("changed", ["timetables", "old", "file_hash"], "abc"),
+    "evidence file on another host": ("changed", ["evidence_file"], "https://example.org/1.json"),
+    "index without a municipality": ("index", ["municipalities"], []),
+    "index without a source": ("index", ["sources"], []),
+    "former name without its last day": ("index", ["municipalities", 0, "former", 0, "until"], DELETE),
+    "municipality without its canton": ("index", ["municipalities", 0, "canton"], DELETE),
+    "evidence of a draft without permission": ("evidence", ["timetables", "new_draft_usage"], DELETE),
+    "evidence that cites no row": ("evidence", ["evidence", "ev6", "old"], []),
+    "source row without its reference": ("evidence", ["rows", 0, 1], None),
+    "source row with a missing column": ("evidence", ["rows", 0], [0, "FPLAN:120", "999", "Testwil, Post", 81000]),
+    "source row with an extra column": (
+        "evidence",
+        ["rows", 0],
+        [0, "FPLAN:120", "999", "Testwil, Post", 81000, 251, "x"],
+    ),
+    "source rows with swapped columns": ("evidence", ["row_columns"], ["source_row_ref", "file"]),
+    "evidence that cites a row by name": ("evidence", ["evidence", "ev6", "old"], ["FPLAN:120"]),
+    "new evidence that cites a row by name": ("evidence", ["evidence", "ev6", "new"], ["FPLAN:120"]),
+    "evidence without a source file": ("evidence", ["files"], []),
+}
+
+
+@pytest.mark.parametrize("case", REJECTED)
+def test_rejects_the_false_page(case):
+    base, path, value = REJECTED[case]
+    schema, document = VALID[base]
+    assert errors(schema, changed(document, path, value))
+
+
+def objects(node, path=()):
+    if isinstance(node, dict):
+        yield path, node
+    for key, value in node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ():
+        yield from objects(value, (*path, key))
+
+
+OPTIONAL = {"stop_name", "old_time_s"}
+
+
+@pytest.mark.parametrize("case", VALID)
+def test_every_field_is_required_and_no_unknown_field_is_accepted(case):
+    schema, document = VALID[case]
+    wrongly_accepted = []
+    for path, node in objects(document):
+        if path != ("evidence",) and not errors(schema, changed(document, [*path, "unknown_field"], 1)):
+            wrongly_accepted.append(("unknown field", path))
+        for key in node:
+            optional = key in OPTIONAL or path == ("evidence",)
+            if not optional and not errors(schema, changed(document, [*path, key], DELETE)):
+                wrongly_accepted.append(("missing", *path, key))
+    assert wrongly_accepted == []
+
+
+@pytest.mark.parametrize("status", ["trips_may_be_missing", "absent_voluntary", "absent_unexplained", "line_match_uncertain"])
+@pytest.mark.parametrize("loss", ["trip_removed", "trip_shortened", "call_removed", "line_removed", "stop_closed"])
+def test_no_loss_on_an_incomplete_line(loss, status):
+    complete = changed(CHANGED, ["changes", 0, "type"], loss)
+    assert errors("municipality", complete) == []
+    assert errors("municipality", changed(complete, ["changes", 0, "coverage_status"], status))
+    assert errors("municipality", changed(complete, ["changes", 0, "coverage_status"], DELETE))
+
+
+ENUMS = {
+    "metric": ("municipality_metric", "metric", ["metric", "properties", "metric"]),
+    "reason": ("municipality_metric", "reason", ["reason"]),
+    "value state": ("municipality_metric", "old_state", ["state_value", "properties", "state"]),
+    "destination status": ("direct_destination", "status", ["destination", "properties", "status"]),
+    "coverage status": ("coverage", "status", ["coverage_status"]),
+    "change type": ("change_event", "type", ["change_event", "properties", "type"]),
+    "procedure status": ("canton_procedure", "status", ["procedure", "properties", "status"]),
+}
+
+
+@pytest.mark.parametrize("name", ENUMS)
+def test_page_knows_the_same_codes_as_the_table(con, name):
+    table, column, path = ENUMS[name]
+    checks = con.execute(
+        "SELECT constraint_text FROM duckdb_constraints() WHERE table_name = ? AND constraint_type = 'CHECK'", [table]
+    ).fetchall()
+    lists = [text for (text,) in checks if re.match(rf'CHECK\(\(+"?{column}"? IN \(', text)]
+    assert len(lists) == 1
+    node = SCHEMAS["municipality"]["$defs"]
+    for key in path:
+        node = node[key]
+    assert sorted(node["enum"]) == sorted(re.findall(r"'([^']*)'", lists[0]))

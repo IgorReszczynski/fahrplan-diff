@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:publish:municipality-index:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "notice", "data_version", "status_date", "municipalities", "sources"],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "notice": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/notice"},
+    "data_version": {"type": "string", "minLength": 1},
+    "status_date": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"},
+    "municipalities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bfs_nr", "name", "canton", "former"],
+        "properties": {
+          "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
+          "name": {"type": "string", "minLength": 1},
+          "canton": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/canton"},
+          "former": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "bfs_nr", "until", "relation"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1},
+                "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
+                "until": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"},
+                "relation": {"enum": ["renamed", "renumbered", "merged_into", "split_into"]}
+              }
+            }
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "sources": {"type": "array", "items": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/source"}, "minItems": 1}
+  }
+}

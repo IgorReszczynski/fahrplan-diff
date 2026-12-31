@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:publish:common:1",
+  "$defs": {
+    "notice": {"const": "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen."},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"},
+    "https_url": {"type": "string", "pattern": "^https://[^\\s]+$"},
+    "file_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "bfs_nr": {"type": "integer", "minimum": 1},
+    "canton": {
+      "enum": [
+        "AG",
+        "AI",
+        "AR",
+        "BE",
+        "BL",
+        "BS",
+        "FR",
+        "GE",
+        "GL",
+        "GR",
+        "JU",
+        "LU",
+        "NE",
+        "NW",
+        "OW",
+        "SG",
+        "SH",
+        "SO",
+        "SZ",
+        "TG",
+        "TI",
+        "UR",
+        "VD",
+        "VS",
+        "ZG",
+        "ZH"
+      ]
+    },
+    "evidence": {"type": "string", "minLength": 1},
+    "seconds": {"type": "integer", "minimum": 0},
+    "feed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timetable_year", "kind", "format", "published_on", "file_hash"],
+      "properties": {
+        "timetable_year": {"type": "integer"},
+        "kind": {"enum": ["final", "draft"]},
+        "format": {"enum": ["gtfs", "hrdf", "netex"]},
+        "published_on": {"$ref": "#/$defs/date"},
+        "file_hash": {"$ref": "#/$defs/file_hash"}
+      }
+    },
+    "draft_usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer", "usable_from", "answered_on", "reference"],
+      "properties": {
+        "answer": {"const": "allowed"},
+        "usable_from": {"$ref": "#/$defs/date"},
+        "answered_on": {"$ref": "#/$defs/date"},
+        "reference": {"type": "string", "minLength": 1}
+      }
+    },
+    "timetables": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comparison_id", "purpose", "old", "new"],
+      "properties": {
+        "comparison_id": {"type": "string", "minLength": 1},
+        "purpose": {"enum": ["consultation", "annual_change", "backtest"]},
+        "old": {"$ref": "#/$defs/feed"},
+        "new": {"$ref": "#/$defs/feed"},
+        "old_draft_usage": {"$ref": "#/$defs/draft_usage"},
+        "new_draft_usage": {"$ref": "#/$defs/draft_usage"}
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["old"],
+            "properties": {"old": {"required": ["kind"], "properties": {"kind": {"const": "draft"}}}}
+          },
+          "then": {"required": ["old_draft_usage"]},
+          "else": {"not": {"anyOf": [{"required": ["old_draft_usage"]}]}}
+        },
+        {
+          "if": {
+            "required": ["new"],
+            "properties": {"new": {"required": ["kind"], "properties": {"kind": {"const": "draft"}}}}
+          },
+          "then": {"required": ["new_draft_usage"]},
+          "else": {"not": {"anyOf": [{"required": ["new_draft_usage"]}]}}
+        },
+        {
+          "if": {"required": ["purpose"], "properties": {"purpose": {"const": "consultation"}}},
+          "then": {
+            "required": ["new"],
+            "properties": {"new": {"required": ["kind"], "properties": {"kind": {"const": "draft"}}}}
+          }
+        }
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "attribution", "url", "terms_url"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "attribution": {"type": "string", "minLength": 1},
+        "url": {"$ref": "#/$defs/https_url"},
+        "terms_url": {"$ref": "#/$defs/https_url"}
+      }
+    }
+  }
+}
