@@ -1,6 +1,6 @@
 = Data audit: results
 
-Status on 31 December 2026: check 2 of the link:data-audit.adoc[plan] is done. The other checks are open.
+Status on 31 December 2026: checks 2 and 3 of the link:data-audit.adoc[plan] are done. The other checks are open.
 
 == Check 2: can a loss be read from a draft?
 
@@ -71,7 +71,26 @@ Rules 1 and 2 are already applied in the table above, and 39 % still remain. Rul
 
 For the pilot this is feasible. In Thurgau 12 municipalities had a drafted loss of at least 2 %, including those with a line missing from the draft. In 7 of them no loss came.
 
-=== Ten departures to check
+== Check 3: does the draft promise too much?
+
+*Rarely, for a whole municipality.* In 135 municipalities the draft for 2027 showed at least 2 % more departures than 2026, all lines delivered. In 5 of them (4 %) the final timetable had no more than before. For losses it was 39 %. So a drafted gain is far more reliable than a drafted loss.
+
+This fits the causes above: a file with missing trips or lines makes losses look larger and gains look smaller.
+
+Departures over the year that were in the draft for 2027 and not on the same line in the final timetable:
+
+[cols="2,3,3,2"]
+|===
+|Mode |Departures in the draft |Not in the final timetable |Share
+
+|Bus |471,151,187 |9,303,524 |2.0 %
+|Rail |51,952,656 |1,683,332 |3.2 %
+|Tram |33,822,294 |580,814 |1.7 %
+|===
+
+These shares are upper limits. A line that moved to another number counts as gone here, for example S41 of SBB, although trains may still run. Cable cars are left out, because some got new line keys and would look 35 % gone.
+
+== Ten departures to check
 
 Each departure is in the timetable for 2026 and in the final timetable for 2027, and no line has it in the draft. Date: Tuesday 9 March 2027. The official online timetable shows the final state.
 
@@ -91,24 +110,25 @@ Each departure is in the timetable for 2026 and in the final timetable for 2027,
 |07:04 |Falera, center |81 |Chur, Postautostation
 |===
 
-=== Sources
+== Sources
 
 Quelle / Bezugsort der Rohdaten: https://opentransportdata.swiss[opentransportdata.swiss]. The draft was a draft: it could change until the final timetable, and it did. All sources and terms are in link:../LICENCES.md[LICENCES.md].
 
-=== Limits
+== Limits
 
 * One pair of years. The final timetable for 2025 is in an archive that excludes automated access.
 * Only departures are counted. A trip that moved by some minutes is no loss here, and a later last bus is not seen.
 * Municipalities come from the stop register, which also lists Liechtenstein and lakes as places. Stops near a boundary may serve the neighbour: St. Urban lies in the canton of Lucerne, its station is registered in Roggwil BE.
 * A line that got a new key is followed by its public number and common stops. For 22 of 96 such pairs in the final timetable less than half of the stops are shared, so some may be wrong. An earlier, looser rule gave 32 of 87 instead of 31 of 80.
-* Not yet done: the time of day, and departures that were in the draft but not in the final timetable (check 3).
+* Not yet done: the time of day.
 
-=== Run it again
+== Run it again
 
 [source]
 ----
 python audit/load_gtfs.py STORE WORK draft2027=GTFS_FP2027_2026-06-01.zip final2026=GTFS_FP2026_20251210.zip final2027=GTFS_FP2027_20261210.zip
 python audit/draft_coverage.py WORK final2026 draft2027 final2027 --journeys year 2026-03-10:2027-03-09
+python audit/draft_coverage.py WORK draft2027 final2027 final2027 --journeys year
 python audit/coverage_report.py STORE WORK/coverage/final2026_draft2027_final2027 2027-03-09
 ----
 
