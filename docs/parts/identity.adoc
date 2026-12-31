@@ -129,7 +129,7 @@ All limits are columns of `matching_rule`. They have no default, so a run withou
 |Limit for "moved" |Distances of stops with the same number, final 2026 against 2027, plus a hand check. Atlas rounds all coordinates around January 2027. |Package 2
 |Limits for line overlap and lead |100 pairs labelled by hand, taken from the uncertain ones and from pairs where key and overlap disagree. Without labels the error rate is unknown. |Package 3, then the owner
 |Do line matches from HRDF look the same? |The same measurement on both formats of one draft |Package 3
-|Shift limit and cost of a skipped call |False and missed matches on labelled trips. The contract has no lower bound: with a limit of 0 seconds every shift becomes a replaced trip, and no check objects. |Package 6
+|Shift limit and cost of a skipped call |False and missed matches on labelled trips. The contract accepts any limit from 1 second. A limit that is too low turns shifted trips into replaced ones, and no check objects. |Package 6
 |Limit for date offsets |Movement of non-school dates between two years |Package 4
 |Size of scopes for railways |Trips per scope in both final files |Package 3
 |Source for public holidays per canton |Compare an official list with dates on which weekday lines run like on Sunday |Package 4
