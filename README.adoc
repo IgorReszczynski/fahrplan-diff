@@ -8,7 +8,7 @@ NOTE: This is an independent project. It is not an official service of the Confe
 
 == Status
 
-Planning. There is no website yet. The repository holds the contracts between the parts, and tests that try to break them.
+Planning. No website is public yet. The repository holds the contracts between the parts, tests that try to break them, and in `site/` a website that can be built as a local preview.
 
 The data audit has its link:docs/data-audit-results.adoc[first result]: a loss in a draft timetable must be confirmed by the operator or the canton before it is published. For 2027, 31 of 80 municipalities with a clear loss in the draft had none in the final timetable.
 
@@ -49,4 +49,14 @@ Every source with its terms and attribution is in link:LICENCES.md[LICENCES.md].
 [source,sh]
 ----
 uv run pytest
+----
+
+The website needs Node 26 and, for its tests, an installed Chrome. The tests use an invented data set. A build reads the files described in `contracts/publish/` from the folder in `FAHRPLAN_DATA` and stops when it is missing or a file is invalid.
+
+[source,sh]
+----
+cd site
+npm ci --ignore-scripts
+npm test
+FAHRPLAN_DATA=/path/to/data npm start
 ----

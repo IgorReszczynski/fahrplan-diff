@@ -1,0 +1,49 @@
+---
+import { comparedLines, openLines } from "../lib/changes.ts";
+import { coverageText } from "../lib/labels.ts";
+import type { MunicipalityFile } from "../lib/types.ts";
+import { isDraft } from "../lib/statement.ts";
+
+interface Props {
+  file: MunicipalityFile;
+}
+
+const { file } = Astro.props;
+const describe = (line: MunicipalityFile["lines"][number]) => coverageText(line, isDraft(file));
+const open = openLines(file);
+const compared = comparedLines(file, describe);
+const count = file.lines.length - open.length;
+---
+
+<section class="coverage">
+  <h2>{count} von {file.lines.length} Linien verglichen</h2>
+  <ul class="lines">
+    {
+      open.map((line) => (
+        <li>
+          <strong>{line.name}</strong>
+          <span>{line.operator}</span>
+          <span class="reason">{describe(line)}</span>
+        </li>
+      ))
+    }
+    {
+      compared.map(({ operator, status, names }) => (
+        names.length === 1 ? (
+          <li>
+            <strong>{names[0]}</strong>
+            <span>{operator}</span>
+            <span class="reason">{status}</span>
+          </li>
+        ) : (
+          <li class="joined">
+            <strong>{names.join(", ")}</strong>
+            <span>
+              {operator}, <span class="small">{status}</span>
+            </span>
+          </li>
+        )
+      ))
+    }
+  </ul>
+</section>

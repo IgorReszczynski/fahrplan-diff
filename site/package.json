@@ -1,0 +1,26 @@
+{
+  "name": "fahrplan-diff-site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.12.1"
+  },
+  "scripts": {
+    "check": "astro check",
+    "build": "astro build",
+    "start": "astro build && astro preview --host 127.0.0.1 --port 4321",
+    "test": "node --test --test-concurrency=1 \"tests/*.test.ts\""
+  },
+  "dependencies": {
+    "ajv": "8.21.0",
+    "astro": "7.5.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@types/node": "26.6.12",
+    "axe-core": "4.14.1",
+    "playwright-core": "1.66.1",
+    "typescript": "6.0.3"
+  }
+}

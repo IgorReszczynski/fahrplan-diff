@@ -1,0 +1,47 @@
+---
+import { scaleOf } from "../lib/drawing.ts";
+import { date } from "../lib/format.ts";
+import { example } from "../lib/site.ts";
+import Day from "./Day.astro";
+import Minis from "./Minis.astro";
+
+const { entry, lead, draft } = example;
+const scale = scaleOf([lead, draft]);
+const { old, new: now } = lead.file.timetables;
+const both = [
+  { title: "Entwurf, nicht bestätigt", stand: draft.file.timetables.new.published_on, comparison: draft },
+  { title: "Definitiver Fahrplan", stand: now.published_on, comparison: lead },
+];
+---
+
+<section class="example">
+  <h2>Beispiel {entry.name}: Entwurf und definitiver Fahrplan</h2>
+  <p>
+    Beide Bilder zeigen die Abfahrten von Montag bis Freitag. In jedem Bild steht links {old.timetable_year} und rechts {now.timetable_year}. Im Entwurf können Linien
+    oder Fahrten fehlen. Gezählt wird jede Abfahrt an jeder Haltestelle.
+  </p>
+  <div class="example-pair" data-host>
+    {
+      both.map(({ title, stand, comparison }) => (
+        <div class="example-side">
+          <h3>{title}</h3>
+          <p class="small">Stand <span class="unbroken">{date(stand)}</span></p>
+          <div class="full">
+            <Day comparison={comparison} dayType="weekday" scale={scale} />
+          </div>
+          <div class="reduced">
+            <Minis comparison={comparison} scale={scale} days={["weekday"]} />
+          </div>
+        </div>
+      ))
+    }
+  </div>
+  <p class="links">
+    <a href={`/g/${entry.bfs_nr}/`}>{entry.name} ansehen</a>
+    <a href="/so-funktioniert-es/">So funktioniert es</a>
+  </p>
+</section>
+
+<script>
+  import "../scripts/evidence.ts";
+</script>

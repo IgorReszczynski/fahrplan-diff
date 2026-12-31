@@ -1,0 +1,80 @@
+---
+import type { GetStaticPaths } from "astro";
+import Base from "../../layouts/Base.astro";
+import Changes from "../../components/Changes.astro";
+import Coverage from "../../components/Coverage.astro";
+import Destinations from "../../components/Destinations.astro";
+import Graphic from "../../components/Graphic.astro";
+import LookBack from "../../components/LookBack.astro";
+import Numbers from "../../components/Numbers.astro";
+import { numbersSentence } from "../../lib/by-line.ts";
+import { longFigures, scaleOf } from "../../lib/drawing.ts";
+import { date, number } from "../../lib/format.ts";
+import { CANTON } from "../../lib/labels.ts";
+import type { Municipality } from "../../lib/load.ts";
+import { site } from "../../lib/site.ts";
+import { isDraft, mainStatement } from "../../lib/statement.ts";
+
+export const getStaticPaths = (() =>
+  site.municipalities.map((municipality) => ({ params: { bfs: String(municipality.entry.bfs_nr) }, props: { municipality } }))) satisfies GetStaticPaths;
+
+interface Props {
+  municipality: Municipality;
+}
+
+const { lead, draft } = Astro.props.municipality;
+const { file } = lead;
+const { name, canton } = file.municipality;
+const { old, new: now } = file.timetables;
+const statement = mainStatement(file);
+const more = lead.departures ? numbersSentence(file, lead.departures) : "";
+const sentence = [statement.sentence, more].filter(Boolean).join(" ");
+const comparisons = draft ? [lead, draft] : [lead];
+const scale = scaleOf(comparisons);
+const hasStop = file.headline !== "no_stop";
+---
+
+<Base
+  title={`${name}: Fahrplan ${old.timetable_year} und ${now.timetable_year} | Fahrplan-Diff`}
+  description={`${statement.headline}. ${name}, Kanton ${CANTON[canton]}.`}
+  sources={file.sources}
+>
+  <header class="place">
+    <h1>{name}</h1>
+    <p class="canton">Kanton {CANTON[canton]}</p>
+    <div class="pair timetables">
+      <div class="half old">
+        <p><strong>Fahrplan {old.timetable_year}</strong></p>
+        <p>Stand <span class="unbroken">{date(old.published_on)}</span></p>
+      </div>
+      <div class="half new">
+        <p><strong>Fahrplan {now.timetable_year}</strong></p>
+        <p>Stand <span class="unbroken">{date(now.published_on)}</span></p>
+        {isDraft(file) && <p>Entwurf, kann noch ändern</p>}
+      </div>
+    </div>
+  </header>
+  <div class="main-statement">
+    <h2 class="statement">{statement.headline}</h2>
+    {sentence && <p class="sentence">{sentence}</p>}
+  </div>
+  {
+    hasStop && (
+      <Fragment>
+        <Graphic comparison={lead} scale={scale} longFigures={longFigures([lead], number)} />
+        <div class="two">
+          <Coverage file={file} />
+          {draft && <LookBack draft={draft} final={lead} scale={scale} />}
+        </div>
+        <Changes comparison={lead} />
+        <Numbers comparison={lead} />
+        <Destinations comparison={lead} />
+      </Fragment>
+    )
+  }
+</Base>
+
+<script>
+  import "../../scripts/evidence.ts";
+  import "../../scripts/print.ts";
+</script>

@@ -1,0 +1,35 @@
+---
+import { site } from "../lib/site.ts";
+import { CANTON } from "../lib/labels.ts";
+
+const entries = site.municipalities.map(({ entry }) => ({
+  number: entry.bfs_nr,
+  name: entry.name,
+  canton: CANTON[entry.canton],
+  former: entry.former.filter(({ name }) => name !== entry.name).map(({ name, relation }) => ({ name, split: relation === "split_into" })),
+}));
+---
+
+<div class="search" data-search>
+  <label for="gemeinde">Gemeinde</label>
+  <div class="search-box">
+    <input
+      id="gemeinde"
+      type="text"
+      role="combobox"
+      autocomplete="off"
+      autocapitalize="words"
+      spellcheck="false"
+      aria-autocomplete="list"
+      aria-expanded="false"
+      aria-controls="vorschlaege"
+    />
+    <ul id="vorschlaege" role="listbox" aria-label="Vorschläge" hidden></ul>
+  </div>
+  <div class="search-status" role="status"></div>
+  <script is:inline type="application/json" id="gemeinden" set:html={JSON.stringify(entries).replaceAll("<", "\\u003c")} />
+</div>
+
+<script>
+  import "../scripts/search.ts";
+</script>

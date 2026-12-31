@@ -1,0 +1,38 @@
+---
+import Base from "../layouts/Base.astro";
+import Example from "../components/Example.astro";
+import Search from "../components/Search.astro";
+import { CANTON } from "../lib/labels.ts";
+import { natural } from "../lib/format.ts";
+import { example, site } from "../lib/site.ts";
+
+const { old, new: now } = example.lead.file.timetables;
+const municipalities = site.municipalities.map(({ entry }) => entry).sort((a, b) => natural(a.name, b.name));
+const former = (entry: (typeof municipalities)[number]) => [...new Set(entry.former.map(({ name }) => name).filter((name) => name !== entry.name))];
+---
+
+<Base
+  title="Fahrplan-Diff: was der neue Fahrplan in einer Gemeinde ändert"
+  description={`Fahrplan ${old.timetable_year} und ${now.timetable_year} im Vergleich, Gemeinde für Gemeinde.`}
+>
+  <h1 class="statement">Was ändert der Fahrplan {now.timetable_year} in Ihrer Gemeinde?</h1>
+  <p class="sentence">
+    Abfahrten, erste und letzte Verbindung, alt neben neu. Verglichen mit dem Fahrplan {old.timetable_year}.
+  </p>
+  <Search />
+  <section class="all">
+    <h2>Alle Gemeinden in dieser Vorschau</h2>
+    <ul>
+      {
+        municipalities.map((entry) => (
+          <li>
+            <a href={`/g/${entry.bfs_nr}/`}>{entry.name}</a>
+            <span class="small">{CANTON[entry.canton]}</span>
+            {former(entry).length > 0 && <span class="small former">früher auch {former(entry).join(", ")}</span>}
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+  <Example />
+</Base>

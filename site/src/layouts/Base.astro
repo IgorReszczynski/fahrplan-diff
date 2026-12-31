@@ -1,0 +1,74 @@
+---
+import "../styles/tokens.css";
+import "../styles/site.css";
+import { date } from "../lib/format.ts";
+import { site } from "../lib/site.ts";
+import type { Source } from "../lib/types.ts";
+
+interface Props {
+  title: string;
+  description: string;
+  sources?: Source[];
+}
+
+const { title, description, sources = site.index.sources } = Astro.props;
+const path = Astro.url.pathname;
+const links = [
+  { href: "/so-funktioniert-es/", text: "So funktioniert es" },
+  { href: "/quellen-und-grenzen/", text: "Quellen und Grenzen" },
+  { href: "/ueber-das-projekt/", text: "Über das Projekt und Datenschutz" },
+];
+const current = (href: string) => (href === path ? "page" : undefined);
+const policy =
+  "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
+const newest = site.comparisons.map(({ file }) => file.published_on).sort().at(-1);
+---
+
+<!doctype html>
+<html lang="de-CH">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {import.meta.env.PROD && <meta http-equiv="Content-Security-Policy" content={policy} />}
+    <meta name="robots" content="noindex" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/atkinson-hyperlegible-next-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/atkinson-hyperlegible-next-700.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <a class="skip" href="#inhalt">Zum Inhalt</a>
+    <header class="site-header">
+      <div class="wrap">
+        <p class="site-name">Fahrplan-Diff</p>
+        <nav aria-label="Seiten">
+          <a href="/" aria-current={current("/")}>Suche</a>
+          {links.slice(0, 2).map(({ href, text }) => <a class="wide-only" href={href} aria-current={current(href)}>{text}</a>)}
+        </nav>
+      </div>
+    </header>
+    <main id="inhalt" class="wrap" tabindex="-1">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-text">
+          <p><strong>Vorschau, nicht veröffentlicht.</strong></p>
+          <p>{site.index.notice}</p>
+          {
+            sources.map(({ attribution, url, terms_url }) => (
+              <p>
+                <a href={url}>{attribution}</a>, <a href={terms_url}>Nutzungsbedingungen</a>
+              </p>
+            ))
+          }
+          <p>Datenstand {site.index.data_version}{newest && `, erstellt am`} {newest && <span class="unbroken">{date(newest)}</span>}.</p>
+        </div>
+        <nav aria-label="Über diese Website">
+          {links.map(({ href, text }) => <a href={href} aria-current={current(href)}>{text}</a>)}
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

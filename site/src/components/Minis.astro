@@ -1,0 +1,61 @@
+---
+import { draw, metricOf, type Scale } from "../lib/drawing.ts";
+import { number, shownPerDay } from "../lib/format.ts";
+import { DAY_NAME, DAY_TYPES } from "../lib/labels.ts";
+import type { Comparison } from "../lib/load.ts";
+import type { DayType } from "../lib/types.ts";
+import { NO_SERVICE, UNKNOWN, sourceLabel, spoken } from "../lib/view.ts";
+import Num from "./Num.astro";
+import Svg from "./Svg.astro";
+
+interface Props {
+  comparison: Comparison;
+  scale: Scale;
+  days?: DayType[];
+}
+
+const LONGEST_BESIDE = 7;
+const { comparison, scale, days = DAY_TYPES } = Astro.props;
+const { file, evidence } = comparison;
+const entries = days.map((dayType) => {
+  const metric = metricOf(file, "stop_departures", dayType);
+  if (!metric) throw new Error(`${file.municipality.name}: stop_departures fehlt für ${dayType}`);
+  const shown = shownPerDay(metric.old, metric.new);
+  const halves = (["old", "new"] as const).map((side) => {
+    const value = shown[side];
+    return {
+      side,
+      year: file.timetables[side].timetable_year,
+      isNumber: value !== null,
+      text: value === null ? (metric[side].state === "unknown" ? UNKNOWN : NO_SERVICE) : number(value),
+    };
+  });
+  return { dayType, key: metric.evidence, halves, drawing: draw(comparison, dayType, scale, "mini") };
+});
+const stacked = entries.some(({ halves }) => halves.some(({ text }) => text.length > LONGEST_BESIDE));
+---
+
+<div class:list={["minis", stacked && "stacked"]} data-host>
+  {
+    entries.map(({ dayType, key, halves, drawing }) => (
+      <div class="mini-day">
+        <p class="mini-name">{DAY_NAME[dayType]}</p>
+        <div class="seamed">
+          <div class="pair">
+            {halves.map(({ side, year, text, isNumber }) => (
+              <p class={`half ${side}`}>
+                <span class="hidden">{year}: </span>
+                {isNumber ? (
+                  <Num text={text} label={sourceLabel("Abfahrten pro Tag", text, year, dayType)} source={evidence.url} keys={[key]} side={side} />
+                ) : (
+                  text
+                )}
+              </p>
+            ))}
+          </div>
+          <Svg drawing={drawing} size="mini" label={spoken(file, dayType)} />
+        </div>
+      </div>
+    ))
+  }
+</div>

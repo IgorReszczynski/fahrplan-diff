@@ -1,0 +1,46 @@
+---
+import type { Scale } from "../lib/drawing.ts";
+import { DAY_NAME, DAY_TYPES, HOLIDAYS } from "../lib/labels.ts";
+import type { Comparison } from "../lib/load.ts";
+import { drawnReasons } from "../lib/view.ts";
+import { caption } from "../lib/caption.ts";
+import Day from "./Day.astro";
+
+interface Props {
+  comparison: Comparison;
+  scale: Scale;
+  longFigures: boolean;
+}
+
+const { comparison, scale, longFigures } = Astro.props;
+const { file } = comparison;
+const reason = file.timetables.new.kind === "final" ? drawnReasons(file).join(" ") : "";
+---
+
+<section class:list={["graphic", longFigures && "long-figures"]} aria-label="Abfahrten pro Tag">
+  <div class="days" data-host>
+    <fieldset class="switch">
+      <legend class="hidden">Tag</legend>
+      {
+        DAY_TYPES.map((dayType, position) => (
+          <label>
+            <input type="radio" name="tag" value={dayType} checked={position === 0} autocomplete="off" />
+            <span>{DAY_NAME[dayType]}</span>
+          </label>
+        ))
+      }
+    </fieldset>
+    {
+      DAY_TYPES.map((dayType) => (
+        <section class="day" data-day={dayType}>
+          <h3>{DAY_NAME[dayType]}</h3>
+          <Day comparison={comparison} dayType={dayType} scale={scale} />
+        </section>
+      ))
+    }
+  </div>
+  <div class="caption">
+    {reason && <p><strong>{reason}</strong></p>}
+    <p>{caption(file, scale)} {HOLIDAYS}</p>
+  </div>
+</section>
