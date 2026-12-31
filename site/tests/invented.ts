@@ -7,6 +7,7 @@ import type {
   ChangeEvent,
   Confirmation,
   DayType,
+  DepartureList,
   DeparturesFile,
   Destination,
   EvidenceFile,
@@ -15,6 +16,7 @@ import type {
   Metric,
   MetricName,
   MunicipalityFile,
+  NamedDepartures,
   Reason,
   Side,
   StateValue,
@@ -58,6 +60,7 @@ interface Plan {
   list?: boolean;
   withoutTimes?: boolean;
   onFridays?: Record<Side, number>;
+  numbers?: Record<Side, string[]>;
 }
 
 export function every(from: number, to: number, step: number): number[] {
@@ -135,6 +138,7 @@ const testwil = every(330, 1350, 25);
 const almost = every(360, 1200, 30);
 
 const FRIDAY_TRIP = 1195;
+const MAIN_LINE = "999";
 
 const PLANS: Plan[] = [
   {
@@ -162,6 +166,7 @@ const PLANS: Plan[] = [
       destination("Offenbach am Test", 9903, "saturday", "not_comparable", "final", "differs_between_dates"),
     ],
     unexplained: 1,
+    numbers: { old: ["998", "999", "999"], new: ["N7", "999", "999"] },
   },
   {
     bfs: 9001,
@@ -171,6 +176,7 @@ const PLANS: Plan[] = [
     lines: [line("999", "trips_may_be_missing"), line("998", "absent_unexplained")],
     confirmation: "not_confirmed",
     reason: "outside_draft_coverage",
+    numbers: { old: ["998", "999", "999"], new: ["999"] },
   },
   {
     bfs: 9002,
@@ -198,6 +204,7 @@ const PLANS: Plan[] = [
     days: days([almost, almost], [almost, almost], ["no_service", "no_service"]),
     lines: [line("999", "complete"), line("7", "complete"), line("12", "complete")],
     confirmation: "final",
+    numbers: { old: ["999", "7", "12"], new: ["999", "7", "12"] },
   },
   {
     bfs: 9004,
@@ -207,6 +214,7 @@ const PLANS: Plan[] = [
     lines: [line("999", "line_match_uncertain"), line("S99", "absent_unexplained", "Testbahn")],
     confirmation: "final",
     reason: "low_match_confidence",
+    numbers: { old: ["999", "S99"], new: ["999"] },
   },
   {
     bfs: 9005,
@@ -227,6 +235,7 @@ const PLANS: Plan[] = [
     lines: [line("999", "trips_may_be_missing"), line("998", "absent_voluntary"), line("5", null)],
     confirmation: "not_confirmed",
     reason: "trips_may_be_missing",
+    numbers: { old: ["998", "999"], new: ["999", "5"] },
   },
   {
     bfs: 9008,
@@ -303,26 +312,49 @@ function documents(plan: Plan): Documents {
 
   const evidence: EvidenceFile["evidence"] = {};
   const rows: EvidenceFile["rows"] = [];
-  const cite = (key: string, side: Side, times: number[], day: DayType, dates = DATES[day]) => {
+  const nameAt = (side: Side, position: number) => plan.numbers?.[side][position % plan.numbers[side].length] ?? MAIN_LINE;
+  const cite = (key: string, side: Side, times: number[], day: DayType, dates = DATES[day], name = (_: number) => MAIN_LINE) => {
     const entry = (evidence[key] ??= { old: [], new: [] });
-    for (const minute of times) {
+    for (const [position, minute] of times.entries()) {
       entry[side].push(rows.length);
-      rows.push([side === "old" ? 0 : 1, `stop_times.txt:erfunden=${rows.length}`, "999", `${place.name}, Post`, minute * 60, dates]);
+      rows.push([side === "old" ? 0 : 1, `stop_times.txt:erfunden=${rows.length}`, name(position), `${place.name}, Post`, minute * 60, dates]);
     }
   };
 
+  const by_name: NamedDepartures[] = [];
   const metrics: Metric[] = [];
   const day_types = {} as DeparturesFile["day_types"];
   if (plan.days) {
     for (const day of DAY_TYPES) {
       const pair = plan.days[day];
-      const listOf = (times: Times) => ({ dates_total: DATES[day], departures: Array.isArray(times) ? times.map((minute): [number, number] => [minute * 60, DATES[day]]) : [] });
+      const listOf = (times: Times): DepartureList => ({ dates_total: DATES[day], departures: Array.isArray(times) ? times.map((minute): [number, number] => [minute * 60, DATES[day]]) : [] });
       const lists = { old: listOf(pair.old), new: listOf(pair.new) };
       const friday = day === "weekday" ? plan.onFridays : undefined;
       if (friday) {
         for (const side of ["old", "new"] as const) lists[side].departures = [...lists[side].departures, [FRIDAY_TRIP * 60, friday[side]] as [number, number]].sort((a, b) => a[0] - b[0]);
       }
-      day_types[day] = lists;
+      day_types[day] = { old: pair.old === "unknown" ? null : lists.old, new: pair.new === "unknown" ? null : lists.new };
+      const totals = new Map<string, Record<Side, number>>();
+      const count = (name: string, side: Side, dates: number) => {
+        const total = totals.get(name) ?? { old: 0, new: 0 };
+        total[side] += dates;
+        totals.set(name, total);
+      };
+      for (const side of ["old", "new"] as const) {
+        const times = pair[side];
+        if (Array.isArray(times)) times.forEach((_, position) => count(nameAt(side, position), side, DATES[day]));
+        if (friday) count(MAIN_LINE, side, friday[side]);
+      }
+      for (const [name, total] of totals) {
+        by_name.push({
+          operator: plan.lines.find((entry) => entry.name === name)?.operator ?? "Testbus",
+          name,
+          day_type: day,
+          mode: "bus",
+          old: { value: total.old, dates_total: DATES[day] },
+          new: { value: total.new, dates_total: DATES[day] },
+        });
+      }
       const names: MetricName[] = plan.withoutTimes ? ["stop_departures"] : ["stop_departures", "first_departure", "last_departure"];
       for (const name of names) {
         const key = `${name}:${day}`;
@@ -337,7 +369,7 @@ function documents(plan: Plan): Documents {
         for (const side of ["old", "new"] as const) {
           const times = pair[side];
           if (!Array.isArray(times)) continue;
-          cite(key, side, name === "stop_departures" ? times : [name === "first_departure" ? Math.min(...times) : Math.max(...times)], day);
+          cite(key, side, name === "stop_departures" ? times : [name === "first_departure" ? Math.min(...times) : Math.max(...times)], day, DATES[day], name === "stop_departures" ? (position) => nameAt(side, position) : undefined);
         }
         if (!evidence[key]) cite(key, "old", [720], day);
         metrics.push({
@@ -393,7 +425,7 @@ function documents(plan: Plan): Documents {
     } as EvidenceFile,
     departures:
       plan.days && plan.list !== false
-        ? { comparison_id, bfs_nr: plan.bfs, file_hash: { old: HASH.old, new: timetables.new.file_hash }, day_types }
+        ? { comparison_id, bfs_nr: plan.bfs, file_hash: { old: HASH.old, new: timetables.new.file_hash }, day_types, by_name }
         : null,
   };
 }

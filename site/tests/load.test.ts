@@ -59,6 +59,24 @@ const BROKEN: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
   ],
   "evidence against the schema": [/evidence.9001\.json: verletzt das Schema/, (files) => files.get(EVIDENCE).rows[0].pop()],
   "departures against the schema": [/departures\.json: verletzt das Schema/, (files) => files.get(`${FINAL}.departures.json`).day_types.weekday.old.departures.push([60])],
+  "line numbers that do not add up to the total": [
+    /by_name, weekday, old: zusammen/,
+    (files) => (files.get(`${FINAL}.departures.json`).by_name[0].old.value += 1),
+  ],
+  "a line number with other evidence": [
+    /die Belege nennen/,
+    (files) => {
+      const [first, second] = files.get(`${FINAL}.departures.json`).by_name;
+      first.old.value += 250;
+      second.old.value -= 250;
+    },
+  ],
+  "a list for a value that is unknown": [
+    /nur eine der zwei Dateien nennt den Wert unbekannt/,
+    (files) => (files.get(`${FOLDER.final}/9004.departures.json`).day_types.saturday.new = { dates_total: 50, departures: [] }),
+  ],
+  "a line number twice": [/nennt eine Linie zweimal/, (files) => files.get(`${FINAL}.departures.json`).by_name.push(files.get(`${FINAL}.departures.json`).by_name[0])],
+  "departures without the line numbers": [/departures\.json: verletzt das Schema/, (files) => delete files.get(`${FINAL}.departures.json`).by_name],
   "missing evidence file": [/evidence.9001\.json: nicht lesbar/, (files) => files.delete(EVIDENCE)],
   "missing evidence key": [/Beleg fehlt: stop_departures:weekday/, (files) => delete files.get(EVIDENCE).evidence["stop_departures:weekday"]],
   "evidence that cites a row that is not there": [/nennt eine Zeile, die es nicht gibt/, (files) => files.get(EVIDENCE).evidence["line:999"].old.push(1e6)],

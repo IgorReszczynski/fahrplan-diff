@@ -73,7 +73,36 @@ function sameTimetables(a: MunicipalityFile["timetables"], b: MunicipalityFile["
   return a.comparison_id === b.comparison_id && a.old.file_hash === b.old.file_hash && a.new.file_hash === b.new.file_hash;
 }
 
-function loadEvidence(folder: string, file: MunicipalityFile): Evidence {
+function sums(rows: [string, number][]): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const [name, dates] of rows) totals.set(name, (totals.get(name) ?? 0) + dates);
+  return totals;
+}
+
+function checkNames(path: string, file: MunicipalityFile, departures: DeparturesFile, document: EvidenceFile): void {
+  for (const metric of departuresOf(file)) {
+    const rows = departures.by_name.filter((row) => row.day_type === metric.day_type);
+    const keys = new Set(rows.map(({ operator, name, mode }) => JSON.stringify([operator, name, mode])));
+    demand(keys.size === rows.length, path, `by_name nennt eine Linie zweimal, ${metric.day_type}`);
+    for (const side of SIDES) {
+      const value = metric[side];
+      if (value.state === "unknown") continue;
+      const total = rows.reduce((sum, row) => sum + row[side].value, 0);
+      const expected = value.state === "value" ? value.value : 0;
+      demand(total === expected, path, `by_name, ${metric.day_type}, ${side}: zusammen ${total} Abfahrten, die Gemeindedatei nennt ${expected}`);
+      demand(rows.every((row) => row[side].dates_total === value.dates_total), path, `by_name, ${metric.day_type}, ${side}: andere Zahl von Tagen als in der Gemeindedatei`);
+      const cited = sums((document.evidence[metric.evidence]?.[side] ?? []).flatMap((position) => {
+        const row = document.rows[position];
+        return row ? [[row[2] ?? "", row[5] ?? 0] as [string, number]] : [];
+      }));
+      for (const [name, dates] of sums(rows.map((row) => [row.name, row[side].value]))) {
+        demand((cited.get(name) ?? 0) === dates, path, `Linie ${name}, ${metric.day_type}, ${side}: die Belege nennen ${cited.get(name) ?? 0} Abfahrten, by_name nennt ${dates}`);
+      }
+    }
+  }
+}
+
+function loadEvidence(folder: string, file: MunicipalityFile, departures: DeparturesFile | null): Evidence {
   const { bfs_nr } = file.municipality;
   const path = join(folder, "evidence", `${bfs_nr}.json`);
   const document = read<EvidenceFile>(path, validators.evidence);
@@ -97,6 +126,7 @@ function loadEvidence(folder: string, file: MunicipalityFile): Evidence {
     }
   }
   demand(document.rows.every((row) => row[0] < document.files.length), path, "eine Zeile nennt eine Datei, die es nicht gibt");
+  if (departures) checkNames(path, file, departures, document);
   return { path, url: `/${file.evidence_file}`, bytes: statSync(path).size, files: document.files };
 }
 
@@ -113,8 +143,10 @@ function loadDepartures(path: string, file: MunicipalityFile): DeparturesFile {
   for (const metric of departuresOf(file)) {
     for (const side of SIDES) {
       const value = metric[side];
-      if (value.state === "unknown") continue;
-      const { dates_total, departures } = document.day_types[metric.day_type][side];
+      const list = document.day_types[metric.day_type][side];
+      demand((list === null) === (value.state === "unknown"), path, `${metric.day_type}, ${side}: nur eine der zwei Dateien nennt den Wert unbekannt`);
+      if (list === null || value.state === "unknown") continue;
+      const { dates_total, departures } = list;
       const total = departures.reduce((sum, [, dates]) => sum + dates, 0);
       const expected = value.state === "value" ? value.value : 0;
       demand(
@@ -155,11 +187,8 @@ function loadComparisons(root: string, name: string): Comparison[] {
       const days = new Set(file.metrics.filter((row) => row.metric === "stop_departures").map((row) => row.day_type));
       for (const day of DAY_TYPES) demand(days.has(day), path, `stop_departures fehlt für ${day}`);
     }
-    return {
-      file,
-      departures: departures.has(bfs) ? loadDepartures(join(folder, `${bfs}.departures.json`), file) : null,
-      evidence: loadEvidence(folder, file),
-    };
+    const list = departures.has(bfs) ? loadDepartures(join(folder, `${bfs}.departures.json`), file) : null;
+    return { file, departures: list, evidence: loadEvidence(folder, file, list) };
   });
 }
 

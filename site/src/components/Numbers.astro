@@ -1,6 +1,6 @@
 ---
 import { fileSize } from "../lib/format.ts";
-import { DAY_NAME, DAY_TYPES, reasonText } from "../lib/labels.ts";
+import { DAY_NAME, DAY_TYPES, HOLIDAYS, reasonText } from "../lib/labels.ts";
 import type { Comparison } from "../lib/load.ts";
 import { isDraft } from "../lib/statement.ts";
 import { numberRow, sharedReason } from "../lib/view.ts";
@@ -18,7 +18,7 @@ const groups = DAY_TYPES.map((dayType) => ({ dayType, rows: file.metrics.filter(
 
 <section class="numbers">
   <h2>Alle Zahlen</h2>
-  <p class="intro">{sameReason && `${sameReason} `}Feiertage sind nicht enthalten.</p>
+  <p class="intro">{sameReason && `${sameReason} `}{HOLIDAYS}</p>
   <table role="table">
     <thead role="rowgroup">
       <tr role="row">

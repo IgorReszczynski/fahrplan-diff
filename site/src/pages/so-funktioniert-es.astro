@@ -5,6 +5,7 @@ import Minis from "../components/Minis.astro";
 import Specimen from "../components/Specimen.astro";
 import { scaleOf } from "../lib/drawing.ts";
 import { caption } from "../lib/caption.ts";
+import { HOLIDAYS } from "../lib/labels.ts";
 import { AUDIT, example } from "../lib/site.ts";
 
 const { entry, lead, draft } = example;
@@ -24,7 +25,7 @@ const { old, new: now } = lead.file.timetables;
         aus.
       </p>
       <p>Die Grafik sagt nicht, welche Fahrt wegfällt oder neu ist. Das steht in der Liste «Was sich ändert».</p>
-      <p>Das Bild zeigt {entry.name} von Montag bis Freitag, {old.timetable_year} und {now.timetable_year}. Feiertage sind nicht enthalten.</p>
+      <p>Das Bild zeigt {entry.name} von Montag bis Freitag, {old.timetable_year} und {now.timetable_year}. {HOLIDAYS}</p>
     </div>
     <div class="specimen-day" data-host>
       <Day comparison={lead} dayType="weekday" scale={scale} />

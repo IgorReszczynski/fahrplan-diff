@@ -2,7 +2,7 @@ import { DAY_TYPES } from "./labels.ts";
 import type { Comparison } from "./load.ts";
 import { minuteOf, shownPerDay } from "./format.ts";
 import { departuresOf } from "./statement.ts";
-import type { DayType, DepartureList, Metric, MetricName, MunicipalityFile, Side } from "./types.ts";
+import type { DayType, DepartureList, DeparturesFile, Metric, MetricName, MunicipalityFile, Side } from "./types.ts";
 
 export const SHAPE = {
   main: { width: 312, seam: 156, longest: 118, hour: 24, rowMinutes: 5 },
@@ -87,6 +87,12 @@ function clockValue(file: MunicipalityFile, name: MetricName, dayType: DayType, 
   return value?.state === "value" ? minuteOf(value.value) : null;
 }
 
+function listOf(departures: DeparturesFile, day: DayType, side: Side): DepartureList {
+  const list = departures.day_types[day][side];
+  if (!list) throw new Error(`Gemeinde ${departures.bfs_nr}, ${departures.comparison_id}, ${day}: Abfahrten fehlen für einen bekannten Wert`);
+  return list;
+}
+
 export function scaleOf(comparisons: Comparison[]): Scale {
   const drawn = comparisons.filter(({ file }) => file.headline !== "no_stop");
   const minutes: number[] = [];
@@ -103,7 +109,7 @@ export function scaleOf(comparisons: Comparison[]): Scale {
         const first = clockValue(file, "first_departure", metric.day_type, side);
         const last = clockValue(file, "last_departure", metric.day_type, side);
         if (departures) {
-          const list = departures.day_types[metric.day_type][side];
+          const list = listOf(departures, metric.day_type, side);
           for (const [seconds] of list.departures) minutes.push(minuteOf(seconds));
           longestRow = Math.max(longestRow, ...lengths(list, SHAPE.main.rowMinutes, 0).values());
         } else if (first === null || last === null) {
@@ -196,7 +202,7 @@ export function draw(comparison: Comparison, dayType: DayType, scale: Scale, siz
       return { ...drawing, hatch: hatch(name === "old" ? x - shape.longest : x, shape.longest, height) };
     }
     if (scale.form === "marks" && departures) {
-      const rows = rowsOf(departures.day_types[dayType][name], scale, size);
+      const rows = rowsOf(listOf(departures, dayType, name), scale, size);
       if (state === "not_confirmed") return { ...drawing, broken: broken(rows, name, shape.seam) };
       const mark = round(size === "main" ? scale.mark : (scale.mark * shape.longest) / SHAPE.main.longest / 2);
       return {

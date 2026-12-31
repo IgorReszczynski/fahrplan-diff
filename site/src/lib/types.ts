@@ -50,6 +50,7 @@ export type Reason =
   | "unconfirmed"
   | "low_match_confidence"
   | "interval_only_in_one_feed"
+  | "link_only_in_one_feed"
   | "differs_between_dates";
 
 export interface Metric {
@@ -186,11 +187,21 @@ export interface DepartureList {
   departures: [number, number][];
 }
 
+export interface NamedDepartures {
+  operator: string;
+  name: string;
+  day_type: DayType;
+  mode: string;
+  old: { value: number; dates_total: number };
+  new: { value: number; dates_total: number };
+}
+
 export interface DeparturesFile {
   comparison_id: string;
   bfs_nr: number;
   file_hash: { old: string; new: string };
-  day_types: Record<DayType, Record<Side, DepartureList>>;
+  day_types: Record<DayType, Record<Side, DepartureList | null>>;
+  by_name: NamedDepartures[];
 }
 
 export type Canton =

@@ -35,6 +35,8 @@ export const CANTON: Record<Canton, string> = {
   ZH: "Zürich",
 };
 
+export const HOLIDAYS = "Feiertage sind nicht enthalten, ausser sie fallen auf einen Sonntag.";
+
 const REASON: Record<Reason, string> = {
   source_missing: "Für ein Jahr fehlen die Daten.",
   outside_draft_coverage: "Mindestens eine Linie ist nicht im Entwurf.",
@@ -43,6 +45,7 @@ const REASON: Record<Reason, string> = {
   unconfirmed: "Mindestens eine Linie ist nicht bestätigt.",
   low_match_confidence: "Eine Linie können wir nicht sicher zuordnen.",
   interval_only_in_one_feed: "Ein Fahrplan nennt Abfahrten, der andere nur einen Takt.",
+  link_only_in_one_feed: "Nur ein Fahrplan nennt, dass die Fahrt ohne Umsteigen weitergeht.",
   differs_between_dates: "Der Wert ist von Tag zu Tag zu verschieden.",
 };
 
@@ -59,7 +62,7 @@ const COVERAGE: Record<Exclude<CoverageStatus, "complete" | "absent_unexplained"
 };
 
 export function coverageText(line: Line, draft: boolean): string {
-  if (line.coverage === null) return draft ? "neue Linie, nicht bestätigt" : "neue Linie";
+  if (line.coverage === null) return draft ? "neu in den Daten, nicht bestätigt" : "neu in den Daten";
   const { status, confirmation } = line.coverage;
   if (status === "complete") return confirmation ? `bestätigt am ${date(confirmation.on)}` : "verglichen";
   if (status === "absent_unexplained") return draft ? "nicht im Entwurf" : "nicht in den Daten";

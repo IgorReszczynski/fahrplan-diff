@@ -3,7 +3,7 @@
   "$id": "urn:fahrplan-diff:site:departures:1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["comparison_id", "bfs_nr", "file_hash", "day_types"],
+  "required": ["comparison_id", "bfs_nr", "file_hash", "day_types", "by_name"],
   "properties": {
     "comparison_id": {"type": "string", "minLength": 1},
     "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
@@ -25,14 +25,39 @@
         "saturday": {"$ref": "#/$defs/sides"},
         "sunday": {"$ref": "#/$defs/sides"}
       }
+    },
+    "by_name": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operator", "name", "day_type", "mode", "old", "new"],
+        "properties": {
+          "operator": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1},
+          "day_type": {"enum": ["weekday", "saturday", "sunday"]},
+          "mode": {"type": "string", "minLength": 1},
+          "old": {"$ref": "#/$defs/total"},
+          "new": {"$ref": "#/$defs/total"}
+        }
+      }
     }
   },
   "$defs": {
+    "total": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "dates_total"],
+      "properties": {"value": {"type": "integer", "minimum": 0}, "dates_total": {"type": "integer", "minimum": 1}}
+    },
     "sides": {
       "type": "object",
       "additionalProperties": false,
       "required": ["old", "new"],
-      "properties": {"old": {"$ref": "#/$defs/departures"}, "new": {"$ref": "#/$defs/departures"}}
+      "properties": {
+        "old": {"anyOf": [{"$ref": "#/$defs/departures"}, {"type": "null"}]},
+        "new": {"anyOf": [{"$ref": "#/$defs/departures"}, {"type": "null"}]}
+      }
     },
     "departures": {
       "type": "object",

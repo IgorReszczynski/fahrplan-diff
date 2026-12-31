@@ -162,7 +162,7 @@ test("the old value is left of the seam and the new one right of it, everywhere"
         const old = pair.querySelector(".old");
         const now = pair.querySelector(".new");
         if (!old || !now) return ["Seite fehlt"];
-        const area = pair.matches("tr") ? { left: 0, width: innerWidth } : pair.getBoundingClientRect();
+        const area = pair.matches("tr, .line-days .pair") ? { left: 0, width: innerWidth } : pair.getBoundingClientRect();
         const seam = area.left + area.width / 2;
         const found: string[] = [];
         if (old.textContent?.trim() && box(old).right > seam) found.push(`alt über der Naht: ${old.textContent.trim()}`);
@@ -223,33 +223,99 @@ test("the sentence of the drawing, the table and the figures give the same value
 
 test("changes stand by line, losses first, with old and new time", async () => {
   await open("/g/9001/", 1100);
-  assert.deepEqual(await page.locator(".changes summary").allInnerTexts(), [
+  assert.deepEqual(await page.locator(".events summary").allInnerTexts(), [
     "Linie 999, Testbus: 3 Einträge",
     "Linie 998, Testbus: 1 Eintrag",
     "Linie N7, Nachtbus Beispiel: 1 Eintrag",
   ]);
   assert.equal(await page.locator(".changes details[open]").count(), 0);
-  await page.locator(".changes summary").first().press("Enter");
-  assert.match(await page.locator(".changes details li").first().innerText(), /^Fahrt fällt weg\n+Testwil, Post, Montag bis Freitag, an 250 von 250 Tagen/);
+  await page.locator(".events summary").first().press("Enter");
+  assert.match(await page.locator(".events li").first().innerText(), /^Fahrt fällt weg\n+Testwil, Post, Montag bis Freitag, an 250 von 250 Tagen/);
   assert.match(await page.locator(".unexplained").innerText(), /^1 Unterschied in den Abfahrten ist noch keiner Änderung zugeordnet\. Gezählt/);
 });
 
+const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+
+async function lineRows(list: string): Promise<string[][]> {
+  return page.locator(list).evaluateAll((all) =>
+    all.map((line) =>
+      [line.querySelector("h4"), line.querySelector(".line-state"), ...line.querySelectorAll(".line-days .half")].map((part) => {
+        const copy = part?.cloneNode(true) as HTMLElement | undefined;
+        copy?.querySelectorAll(".hidden").forEach((hidden) => hidden.remove());
+        return copy?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      }),
+    ),
+  );
+}
+
 test("a page can say changed without a single named event", async () => {
-  const sure = "Die Zahlen unterscheiden sich, aber keine Linie ist weggefallen oder neu, bei der wir das sicher sagen können.";
   await open("/g/9009/");
   assert.equal(await page.locator(".statement").innerText(), "Mehr Abfahrten als 2026");
-  assert.equal(await page.locator(".changes details").count(), 0);
+  assert.equal(await page.locator(".events details").count(), 0);
   assert.equal(
-    (await page.locator(".changes").innerText()).replace(/\s+/g, " "),
-    `Was sich ändert ${sure} 40 Unterschiede in den Abfahrten sind noch keiner Änderung zugeordnet. Gezählt ist jede Kombination aus Haltestelle, Linie, Zeit und Tagesart.`,
+    flat(await page.locator(".events").innerText()),
+    "40 Unterschiede in den Abfahrten sind noch keiner Änderung zugeordnet. Gezählt ist jede Kombination aus Haltestelle, Linie, Zeit und Tagesart.",
   );
+  assert.deepEqual(await lineRows(".by-line > .line-list > li"), [["999", "", "Montag bis Freitag 29", "31 2 mehr", "Samstag 29", "29 gleich", "Sonntag 29", "29 gleich"]]);
   await open("/g/9010/");
   assert.equal(await page.locator(".statement").innerText(), "Fast gleich viele Abfahrten wie 2026");
   assert.match(await page.locator(".sentence").first().innerText(), /nicht gleich viele Montage oder Freitage haben\.$/);
-  assert.equal((await page.locator(".changes").innerText()).replace(/\s+/g, " "), `Was sich ändert ${sure}`);
-  for (const bfs of [9003, 9006]) {
-    await open(`/g/${bfs}/`);
-    assert.equal(await page.locator(".changes").count(), 0);
+  assert.equal(await page.locator(".events, .by-line > .line-list").count(), 0);
+  assert.equal(flat(await page.locator(".by-line summary").innerText()), "1 Linie, Unterschied kleiner als eine Abfahrt pro Tag");
+});
+
+test("the line numbers come first, the largest difference on top, with what is gone and new", async () => {
+  await open("/g/9001/");
+  assert.match(flat(await page.locator(".sentence").first().innerText()), /statt 41\. Nicht mehr in Testwil: 998\. Neu in Testwil: N7\.$/);
+  assert.deepEqual(await lineRows(".by-line > .line-list > li"), [
+    ["998", "Nicht mehr in Testwil", "Montag bis Freitag 14", "kein Angebot", "Samstag 7", "kein Angebot", "Sonntag 5", "kein Angebot"],
+    ["N7", "Neu in Testwil", "Montag bis Freitag kein Angebot", "11", "Samstag kein Angebot", "7"],
+    ["999", "", "Montag bis Freitag 27", "21 6 weniger", "Samstag 12", "12 gleich", "Sonntag 8", "kein Angebot"],
+  ]);
+  assert.match(await page.locator(".by-line").innerText(), /Eine Linie kann auch nur eine neue Nummer haben\./);
+  const [lines, events] = await page.locator(".by-line, .events").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top));
+  assert.ok((lines ?? 0) < (events ?? 0));
+});
+
+test("a line that is missing in the data is never called gone", async () => {
+  await open("/g/9004/");
+  assert.doesNotMatch(await page.locator("main").innerText(), /Nicht mehr in/);
+  const rows = await lineRows(".by-line > .line-list > li");
+  assert.deepEqual(rows.find(([name]) => name === "S99")?.slice(0, 4), ["S99", "", "Montag bis Freitag 14", "nicht in den Daten"]);
+  assert.deepEqual(rows.find(([name]) => name === "S99")?.slice(4), ["Samstag 14", "unbekannt"]);
+});
+
+test("in an open draft the line numbers show both values, no difference, by number", async () => {
+  await open("/g/9007/");
+  assert.match(flat(await page.locator(".sentence").first().innerText()), /Im Entwurf nicht in Entwurfingen: 998\.$/);
+  const rows = await lineRows(".by-line > .line-list > li");
+  assert.deepEqual(rows.map(([name, state]) => [name, state]), [["5", ""], ["998", "Im Entwurf nicht in Entwurfingen"], ["999", ""]]);
+  assert.equal(await page.locator(".line-difference").count(), 0);
+  assert.doesNotMatch(await page.locator(".by-line").innerText(), /mehr|weniger|gleich|Neu in/);
+  assert.match(await page.locator(".line-years").innerText(), /Entwurf, nicht bestätigt/);
+});
+
+test("a page without changes lists its lines without speaking of changes", async () => {
+  await open("/g/9003/");
+  assert.equal(await page.locator(".changes h2").innerText(), "Abfahrten pro Linie");
+  assert.equal(flat(await page.locator(".by-line summary").innerText()), "3 Linien, Unterschied kleiner als eine Abfahrt pro Tag");
+  await open("/g/9006/");
+  assert.equal(await page.locator(".changes").count(), 0);
+});
+
+test("the number of a line opens only the source rows of that line", async () => {
+  await open("/g/9001/", 1100);
+  await page.getByRole("button", { name: "Linie 998, Abfahrten pro Tag 14, 2026, Montag bis Freitag, Quelle zeigen" }).click();
+  await page.locator(".evidence tbody tr").first().waitFor();
+  assert.match(await page.locator(".evidence").innerText(), /^14 Quellenzeilen/);
+  assert.deepEqual([...new Set(await page.locator('.evidence td[data-name="Linie"]').allInnerTexts())], ["998"]);
+});
+
+test("every page with a drawing explains how departures are counted and names the holidays", () => {
+  for (const { bfs_nr, name } of PLACES.filter(({ bfs_nr }) => bfs_nr !== 9006)) {
+    const text = flat(visibleText(`/g/${bfs_nr}/`));
+    assert.ok(text.includes(`Gezählt wird jede Abfahrt an jeder Haltestelle in ${name}. Ein Bus, der hier an drei Haltestellen hält, zählt dreimal.`), name);
+    assert.equal(text.split("Feiertage sind nicht enthalten, ausser sie fallen auf einen Sonntag.").length, 3, name);
   }
 });
 

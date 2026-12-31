@@ -7,6 +7,7 @@ import Destinations from "../../components/Destinations.astro";
 import Graphic from "../../components/Graphic.astro";
 import LookBack from "../../components/LookBack.astro";
 import Numbers from "../../components/Numbers.astro";
+import { numbersSentence } from "../../lib/by-line.ts";
 import { longFigures, scaleOf } from "../../lib/drawing.ts";
 import { date, number } from "../../lib/format.ts";
 import { CANTON } from "../../lib/labels.ts";
@@ -26,6 +27,8 @@ const { file } = lead;
 const { name, canton } = file.municipality;
 const { old, new: now } = file.timetables;
 const statement = mainStatement(file);
+const more = lead.departures ? numbersSentence(file, lead.departures) : "";
+const sentence = [statement.sentence, more].filter(Boolean).join(" ");
 const comparisons = draft ? [lead, draft] : [lead];
 const scale = scaleOf(comparisons);
 const hasStop = file.headline !== "no_stop";
@@ -53,7 +56,7 @@ const hasStop = file.headline !== "no_stop";
   </header>
   <div class="main-statement">
     <h2 class="statement">{statement.headline}</h2>
-    {statement.sentence && <p class="sentence">{statement.sentence}</p>}
+    {sentence && <p class="sentence">{sentence}</p>}
   </div>
   {
     hasStop && (

@@ -43,6 +43,7 @@ function buttonWith(text: string, act: () => void): HTMLButtonElement {
 function rowsFor(file: EvidenceFile, button: HTMLElement): { side: Side; row: EvidenceRow }[] {
   const keys = JSON.parse(button.dataset["keys"] ?? "[]") as string[];
   const only = button.dataset["side"];
+  const line = button.dataset["line"];
   return keys.flatMap((key) => {
     const entry = file.evidence[key];
     if (!entry) throw new Error(`Beleg fehlt: ${key}`);
@@ -54,7 +55,8 @@ function rowsFor(file: EvidenceFile, button: HTMLElement): { side: Side; row: Ev
           if (!row) throw new Error(`Zeile fehlt: ${position}`);
           return { side, row };
         }),
-      );
+      )
+      .filter(({ row }) => line === undefined || row[2] === line);
   });
 }
 

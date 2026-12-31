@@ -1,6 +1,6 @@
 ---
 import type { Scale } from "../lib/drawing.ts";
-import { DAY_NAME, DAY_TYPES } from "../lib/labels.ts";
+import { DAY_NAME, DAY_TYPES, HOLIDAYS } from "../lib/labels.ts";
 import type { Comparison } from "../lib/load.ts";
 import { drawnReasons } from "../lib/view.ts";
 import { caption } from "../lib/caption.ts";
@@ -41,6 +41,6 @@ const reason = file.timetables.new.kind === "final" ? drawnReasons(file).join(" 
   </div>
   <div class="caption">
     {reason && <p><strong>{reason}</strong></p>}
-    <p>{caption(file, scale)} Feiertage sind nicht enthalten.</p>
+    <p>{caption(file, scale)} {HOLIDAYS}</p>
   </div>
 </section>

@@ -7,9 +7,10 @@ interface Props {
   source: string;
   keys: string[];
   side?: Side;
+  line?: string;
 }
 
-const { text, label, source, keys, side } = Astro.props;
+const { text, label, source, keys, side, line } = Astro.props;
 ---
 
-<span class="num" data-source={source} data-keys={JSON.stringify(keys)} data-side={side} data-label={label}>{text}</span>
+<span class="num" data-source={source} data-keys={JSON.stringify(keys)} data-side={side} data-line={line} data-label={label}>{text}</span>

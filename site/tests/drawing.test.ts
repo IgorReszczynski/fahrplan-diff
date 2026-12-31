@@ -48,7 +48,8 @@ test("the area of a side is its departures per day times one common length", () 
       for (const day of DAY_TYPES) {
         const drawing = draw({ file, departures, evidence: { path: "", url: "", bytes: 0, files: [] } }, day, scale, size);
         for (const side of ["old", "new"] as const) {
-          const list: DepartureList = departures.day_types[day][side];
+          const list: DepartureList | null = departures.day_types[day][side];
+          assert.ok(list);
           const perDay: number = list.departures.reduce((total, [, dates]) => total + dates, 0) / list.dates_total;
           const parts = segments(drawing.sides[side].solid);
           if (parts.some(({ length }) => Math.abs(length) === SHAPE.smallest)) continue;
@@ -125,7 +126,7 @@ test("a rare departure in an open draft is thinner than a confirmed one", () => 
   const scale = { ...scaleOf([draft]), mark: 1 };
   const { broken } = draw(draft, "weekday", scale, "main").sides.new;
   assert.equal(broken?.ends, "");
-  assert.equal(segments(broken?.thin ?? "").length, draft.departures?.day_types.weekday.new.departures.length);
+  assert.equal(segments(broken?.thin ?? "").length, draft.departures?.day_types.weekday.new?.departures.length);
 });
 
 test("without the list the field runs from the first to the last departure, and its width is the departures per day", () => {
