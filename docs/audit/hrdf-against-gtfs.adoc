@@ -1,0 +1,268 @@
+= Checks 4 and 9: HRDF against GTFS
+
+Status on 31 December 2026: done for the timetable year 2027. Part of the link:../data-audit.adoc[audit plan].
+
+Quelle / Bezugsort der Rohdaten: opentransportdata.swiss
+
+== Results
+
+*HRDF can be read first in Thurgau.* The HRDF draft of 22 May has every one of the 16,003,006 departures of the year at the same stop, line, date and minute as the GTFS draft of 1 June. GTFS has 5,959 more (0.04 %). HRDF forbids boarding there, and GTFS lost this.
+
+*No difference in Thurgau is unexplained*, in the draft or in the final timetable.
+
+*Trips continue often and rarely split.* The HRDF draft has 7.8 links per 100 trip dates, the final timetable 9.0. About half of the links in the draft (51 %) are buses that go back to where the first trip began, in the final timetable 43 %. A link to another line or operator comes 2.4 times per 100 trip dates in the draft and 3.8 times in the final timetable.
+
+Both files seem to be exports of the same data (a guess: trip numbers and categories are the same). That they agree does not prove that they are right. Nothing was compared with the official online timetable.
+
+== Check 4: departures in Thurgau
+
+[cols="3,2,2"]
+|===
+|Departures over the year |Draft |Final timetable
+
+|Files |HRDF 22 May, GTFS 1 June |HRDF 18 December, GTFS 19 December
+|In HRDF |16,003,006 |16,062,582
+|In GTFS |16,008,965 |16,068,601
+|In both |16,003,006 |16,062,554
+|Only in HRDF |0 |28
+|Only in GTFS |5,959 |6,047
+|Lines in HRDF, in GTFS, in both |106, 106, 106 |120, 120, 120
+|Stops with a departure in HRDF, in GTFS, in both |747, 747, 747 |773, 778, 773
+|Stop and date pairs in HRDF, of these equal |261,700, 260,718 |267,086, 266,079
+|===
+
+How it is counted:
+
+* A departure is a call where boarding is allowed and the trip goes on to another stop. Two departures of one line in the same minute count twice.
+* The key is operator, category, line, stop number, date and minute. The date is the calendar date at the stop, so 24:10 on Saturday equals 00:10 on Sunday.
+* The line is the public number without the category in front. The HRDF category (`*G`) is `route_desc` in GTFS. Operators are compared without leading zeros.
+* A Thurgau stop is one of the 892 numbers with canton TG in the stop register, valid on 9 March 2027.
+
+=== Every difference and its cause
+
+[cols="4,1,1,4"]
+|===
+|Cause |Draft |Final |What it means
+
+|Boarding is forbidden in HRDF and allowed in GTFS |5,959 |6,047 |Content. These are stops on request where one may only get off: HRDF has a minus sign before the time, and the codes `SD` and `X`. GTFS keeps the ban at all other stops (256,351 and 226,623 calls) and loses it at every stop on request. Lines SN30 and SN21, in the final timetable also a replacement bus and one stop of S30.
+|The trip arrives "before" it leaves |0 |28 |Content. In the night to 31 October 2027 the hour from 02:00 to 03:00 comes twice. SN30 14604 leaves Romanshorn at 02:39 and reaches Winterthur at 02:29. GTFS does not have these trips.
+|Unexplained |0 |0 |
+|===
+
+Differences in form only, which the count above removes: the time after midnight, the line name (`S` and `30` against `S30`), and trips with other dates per section, which GTFS cuts into several trips. There are no cable cars with intervals in Thurgau.
+
+=== Attempts to break the result
+
+[cols="4,3"]
+|===
+|Other definition |What moves
+
+|Every call instead of departures, and also arrival, waiting time, getting on and off, and last stop must be equal |Draft: 17,291,482 calls in both files, 5,959 differ, the same ones. Final: 6,093 of 17,319,353 differ.
+|The trip number must be equal too |Nothing
+|A GTFS file eight days older than HRDF (10 December) |101,208 only in HRDF and 139,774 only in GTFS. So the method does see differences, and the days between two files matter.
+|All of the file instead of Thurgau, compared by first and last stop and time of each trip |Draft: 38,067,680 trip dates in each file, 4,331 differ (0.01 %), 200 of 203 operators are equal. Final: 65,853,579 in HRDF, 34,785 of them not in GTFS (0.05 %), 443 of 460 operators are equal.
+|===
+
+The ten days between the two drafts left no trace. A guess: both come from the same state of the data.
+
+Of the 4,331 in the draft, 4,227 are trips with other dates per section (Rhätische Bahn, Rigi Bahnen). 104 are unexplained: PostAuto trip 264 on line 515 arrives at 24:17 in HRDF and at 24:10 in GTFS. In the final timetable 24,194 of the 34,785 have another reason. They were not followed up. In Thurgau only the night of the clock change is among them.
+
+=== What HRDF lacks
+
+* A line key that lasts longer than a year. In GTFS it is `route_id` without the year.
+* The missing city networks. The drafts of both formats have the same 203 operators with the same number of trip dates, so HRDF does not fill that gap.
+
+== Check 9: continuing, splitting, joining
+
+Counted in all of the file. HRDF names the links in DURCHBI, GTFS in `transfers.txt` with type 4. One unit is a pair of trips on one date, on which both trips and the link are valid.
+
+[cols="4,2,2,2,2"]
+|===
+|A trip continues |HRDF draft |GTFS draft |HRDF final |GTFS final
+
+|As the same line |2,051,651 |1,864,400 |3,387,799 |3,398,906
+|of these, back to where the first trip began |1,558,199 |1,413,931 |2,670,675 |2,673,944
+|As another line of the same operator |908,825 |796,139 |2,396,503 |2,440,530
+|With another operator |7,966 |7,321 |134,617 |134,617
+|All |2,968,442 |2,667,860 |5,918,919 |5,974,053
+|All trip dates in the file |38,067,680 |38,067,680 |65,853,579 |65,858,223
+|===
+
+A split is an arrival with two or more next trips on the same date that end at different stops. A join is the reverse.
+
+[cols="4,2,2,2,2"]
+|===
+|Arrivals or departures on a date |HRDF draft |GTFS draft |HRDF final |GTFS final
+
+|Split, rail |53,032 |52,314 |53,588 |53,709
+|Split, bus |6,457 |4,241 |5,125 |15,013
+|Join, rail |53,220 |45,308 |53,620 |54,143
+|Join, bus |30,182 |29,033 |7,006 |19,395
+|===
+
+Without the condition on different ends, joins of buses in the final timetable rise to 26,117 in HRDF and 40,034 in GTFS. For rail the numbers move by at most 615. So a split of a train is reliable, and a split of a bus depends on the definition. A bus cannot split. A guess: the operator offers two connections without a change of vehicle being certain.
+
+In Thurgau all links in the draft are buses: 272,966 pairs on a date in HRDF, 52,864 of them to another line. No trip splits or joins with different ends there. In the final timetable GTFS has 33 splits and 94 joins of buses, HRDF none.
+
+=== Do both formats have the same links?
+
+Compared by operators, trip numbers, stop and both times.
+
+[cols="4,2,2"]
+|===
+|Links |Draft |Final timetable
+
+|In HRDF, in GTFS |16,845, 14,577 |43,409, 43,474
+|Equal on every date |14,428 |42,511
+|Only in HRDF |2,270 |72
+|Only in GTFS |2 |137
+|In both, on different dates |147 |826
+|===
+
+The GTFS draft lacks links, and its `transfers.txt` has no column for dates. Where the link and both trips run on the same dates, GTFS has 28,006 of 28,028 trip pairs (99.9 %). Where the dates differ, it has 1,547 of 3,945 (39 %). So the likely cause is that such a link cannot be written without dates. The final file has the column `service_id` and keeps 14,746 of 14,853 (99.3 %).
+
+Unexplained: the 826 links with other dates, the 72 only in HRDF and the 137 only in GTFS. Where the dates differ, HRDF nearly always names fewer: PostAuto has 233 such links, and in 232 of them every HRDF date is also in GTFS. Example: PostAuto trip 67504, arrival 07:34, continues as 54502 on 8 dates in HRDF and on 50 in GTFS. The GTFS file of 10 December has the same 50, so the day between the files is not the reason.
+
+== Answers for the HRDF adapter
+
+These belong to work package 1 of link:../parts/adapters.adoc[the adapter design].
+
+[cols="3,2,2,4"]
+|===
+|Question |Draft |Final |Consequence
+
+|Trips with `PF` (provisional) |347,999 of 347,999 |0 of 1,180,706 |It marks the file. It does not mark unfinished trips.
+|Trips with an SJYID (`*I JY`) |304,175 (87.4 %) |1,131,316 (95.8 %) |42,134 of 42,138 PostAuto trips have none in the draft, and all have one in the final file.
+|Trips with a stop on request (`X`) |9,765, 45 operators |25,504, 69 operators |Mostly rail. Operators that mainly run buses: 778 and 1,318 trips.
+|Trips where booking is required (`XR`) |22, 1 operator |1,470, 4 operators |All from bus operators.
+|Trips with a cycle |131, 15 operators |1,717, 162 operators |Nearly all cable cars and funiculars, no bus in the draft. See below.
+|Trips that start after 24:00 |8,043 |33,047 |102 and 141 operators write them so. 17 and 35 operators also write 00:00 to 03:59.
+|Trips with other dates per section |28 |159 |Two or more `*A VE` lines. The trip must be cut by dates.
+|===
+
+Traps found on the way:
+
+* *GTFS has one trip less per cycle.* HRDF counts the further trips: 480 further ones each minute from 09:00 end at 17:00. GTFS writes `end_time` 17:00, which is not included. All 131 and all 1,717 cycles show this pattern.
+* The final file has things that the draft does not: 26,836 lines `*CI` and `*CO`, operators with letters (`81_VVV`), a filled ZEITVS, and notes in DURCHBI (508 "Grenzschnitt", 11 "Ausfall / Ersatzzug"). An import that stops at a filled ZEITVS would stop at every final file like this one.
+* Times can go back within a trip, in the night when the clock goes back.
+* A section can name a stop that the trip serves twice. Then its time decides which one is meant.
+* A trip number does not name one trip. DURCHBI matched by number, operator, stop and date gives 74 and 213 pairs where the next trip leaves before the first arrives. They are not counted above.
+* All files are valid UTF-8. Columns count characters, not bytes.
+
+== Rows to look up
+
+In both drafts:
+
+[cols="2,1,4,1,1"]
+|===
+|Date |Time |Stop |Line |Trip
+
+|08.03.2027 |10:16 |Eschlikon TG, Industrie |736 |96046
+|09.03.2027 |12:31 |Kreuzlingen, Seminar |923 |92336
+|09.03.2027 |18:11 |Kreuzlingen, Möösliweg |924 |92429
+|10.03.2027 |07:19 |Neukirch (Egnach), Haldenring |941 |86026
+|10.03.2027 |10:53 |Frauenfeld, Kantonsspital |801 |41041
+|11.03.2027 |06:39 |Münchwilen Pflegeheim |S15 |7062
+|11.03.2027 |10:40 |Frauenfeld, Zielweg |802 |42042
+|11.03.2027 |15:27 |Bischofszell, Ibergstrasse |943 |88087
+|12.03.2027 |17:56 |Kreuzlingen, Sägenösch |901 |1255
+|12.03.2027 |23:02 |Wiesengrund |S15 |7228
+|===
+
+Getting off only in the HRDF draft, boarding allowed in the GTFS draft:
+
+[cols="2,1,4,1,1"]
+|===
+|Date |Time |Stop |Line |Trip
+
+|24.01.2027 |03:47 |Islikon |SN30 |13607
+|06.03.2027 |01:55 |Bürglen TG |SN30 |13602
+|07.03.2027 |03:15 |Erlen |SN30 |13605
+|20.03.2027 |04:15 |Erlen |SN30 |13607
+|13.06.2027 |02:15 |Erlen |SN30 |13603
+|18.07.2027 |03:21 |Guntershausen |SN21 |13615
+|01.08.2027 |01:18 |Islikon |SN30 |13600
+|21.08.2027 |04:15 |Erlen |SN30 |13607
+|20.11.2027 |02:59 |Müllheim-Wigoltingen |SN30 |13605
+|11.12.2027 |02:59 |Müllheim-Wigoltingen |SN30 |13605
+|===
+
+Only in HRDF, final timetable:
+
+[cols="2,1,4,1,1"]
+|===
+|Date |Time |Stop |Line |Trip
+
+|31.10.2027 |02:05 |Weinfelden |SN30 |14605
+|31.10.2027 |02:12 |Schlatt TG |SN3 |14634
+|31.10.2027 |02:15 |St. Katharinental |SN3 |14634
+|31.10.2027 |02:19 |Diessenhofen |SN3 |14634
+|31.10.2027 |02:20 |Steinebrunn |SN72 |31255
+|31.10.2027 |02:21 |Schlattingen |SN3 |14634
+|31.10.2027 |02:24 |Etzwilen |SN3 |14634
+|31.10.2027 |02:33 |Romanshorn |SN72 |31254
+|31.10.2027 |02:39 |Steinebrunn |SN72 |31254
+|31.10.2027 |02:47 |Roggwil-Berg |SN72 |31254
+|===
+
+Continuing in Thurgau, HRDF draft. The number after the line is the trip:
+
+[cols="3,2,4,1"]
+|===
+|Stop |Arrives |Continues as |Dates
+
+|Arbon, Bahnhof |EXB201 20136, 14:00 |200 20069, 14:06 to Wittenbach, Zentrum |304
+|Kreuzlingen, Bärenplatz |901 1120, 09:51 |902 2162, 09:53 to Seepark |156
+|Kreuzlingen, Bärenplatz |902 2476, 16:36 |901 1394, 16:38 to Bahnhof |254
+|Kreuzlingen, Konstanzerstrasse |907 7038, 09:39 |903 3045, 09:39 to Bärenplatz |254
+|Kreuzlingen, Konstanzerstrasse |903 3108, 15:32 |907 7097, 15:32 to Tägerwilen, Hertler |303
+|Kreuzlingen Bernrain, Bahnhof |902 2309, 16:27 |902 2476, 16:30 to Bärenplatz |156
+|Kreuzlingen, Besmer |901 1039, 08:59 |901 1090, 09:00 to Bärenplatz |254
+|Kreuzlingen, Bärenplatz |903 3005, 07:13 |903 3007, 07:15 to Ribistrasse |254
+|Kreuzlingen, Bärenplatz |903 3016, 07:56 |903 3018, 07:57 to Konstanzerstrasse |254
+|Kreuzlingen, Bärenplatz |903 3040, 09:56 |903 3042, 09:57 to Konstanzerstrasse |303
+|===
+
+Splits and joins, HRDF draft, on 364 dates where nothing else is said:
+
+[cols="2,1,4,4"]
+|===
+|Stop |Kind |Arrives |Continues as
+
+|Burgdorf |Split |S44 16449 from Thun, 14:08 |S44 16549 to Sumiswald-Grünen and S44 16649 to Solothurn
+|Klosters Platz |Split |RE13 1027 from Landquart, 09:58 |RE1 1827 to Davos Platz and RE3 1327 to St. Moritz
+|Mendrisio |Split |S10 25781 from Biasca, 18:27 (330 dates) |S10 25181 to Como S. Giovanni and S50 25581 to Malpensa Aeroporto T2
+|Spiez |Split |RE1 4167 from Bern, 11:10 |R11 6819 to Zweisimmen and RE1 4267 to Brig
+|Wolhusen |Split |S6 21656 from Luzern, 15:40 |S6 22656 to Langnau i.E. and S6 22756 to Langenthal
+|Kerzers |Join |S5 15769 from Neuchâtel, 18:27, and S5 15869 from Avenches, 18:24 |S5 15569 to Bern
+|Kerzers |Join |S52 16269 from Ins, 18:57, and S52 16771 from Payerne, 18:54 (254 dates) |S52 16271 to Bern
+|Klosters Platz |Join |RE2 1852 from Davos Platz, 16:28, and RE4 1252 from Scuol-Tarasp, 16:26 |RE24 1052 to Landquart
+|Spiez |Join |R11 6830 from Zweisimmen, 17:47, and RE1 4278 from Domodossola, 17:44 |RE1 4178 to Bern
+|Wolhusen |Join |RE7 4381 from Bern, 18:44, and S7 21767 from Langenthal, 18:42 |RE7 4481 to Luzern
+|===
+
+The option `--examples` prints these rows, and the same for the final timetable.
+
+== Limits
+
+* One year and one canton. The 2026 draft was not read.
+* The coverage gap of the drafts is the same in both formats. This page does not measure it.
+* Platforms and SLNID were not compared.
+
+== Run it again
+
+[source]
+----
+uv run python audit/load_hrdf.py STORE WORK hrdf_draft=OeV_Sammlung_CH_HRDF_5_40_41_2027_20260522_205314.zip hrdf_final=OeV_Sammlung_CH_HRDF_5_40_41_2027_20261218_204413.zip
+uv run python audit/load_gtfs_trips.py STORE WORK gtfs_draft=GTFS_FP2027_2026-06-01.zip gtfs_final=GTFS_FP2027_20261219.zip gtfs_december10=GTFS_FP2027_20261210.zip
+uv run python audit/hrdf_against_gtfs.py WORK hrdf_draft gtfs_draft --examples
+uv run python audit/hrdf_against_gtfs.py WORK hrdf_final gtfs_final --examples
+uv run python audit/hrdf_against_gtfs.py WORK hrdf_final gtfs_december10
+uv run python audit/trips_by_operator.py WORK hrdf_draft gtfs_draft
+uv run python audit/trips_by_operator.py WORK hrdf_final gtfs_final
+uv run python audit/trip_links.py WORK hrdf_draft gtfs_draft --examples
+uv run python audit/trip_links.py WORK hrdf_final gtfs_final --examples
+uv run python audit/hrdf_codes.py WORK hrdf_draft hrdf_final
+----
+
+`STORE` is the raw store, `WORK` an empty folder for tables. On a PC with 6 cores and a limit of 1 GB memory for DuckDB, all of it takes about six minutes: loading HRDF 1.5 minutes, loading GTFS 1.7, each comparison in Thurgau 0.6 to 0.9, every other command under 30 seconds. `tests/audit` checks the definitions with small invented timetables.
