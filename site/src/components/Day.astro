@@ -50,7 +50,7 @@ const timesMissing = halves.some(({ value, first, last }) => value !== null && (
             <Num
               text={number(value)}
               label={sourceLabel("Abfahrten pro Tag", number(value), year, dayType)}
-              source={evidence.url}
+              source={evidence}
               keys={[total.evidence]}
               side={side}
             />

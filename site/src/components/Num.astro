@@ -1,10 +1,11 @@
 ---
+import type { Evidence } from "../lib/load.ts";
 import type { Side } from "../lib/types.ts";
 
 interface Props {
   text: string;
   label: string;
-  source: string;
+  source: Evidence;
   keys: string[];
   side?: Side;
   line?: string;
@@ -13,4 +14,4 @@ interface Props {
 const { text, label, source, keys, side, line } = Astro.props;
 ---
 
-<span class="num" data-source={source} data-keys={JSON.stringify(keys)} data-side={side} data-line={line} data-label={label}>{text}</span>
+<span class="num" data-source={source.url} data-bytes={source.bytes} data-keys={JSON.stringify(keys)} data-side={side} data-line={line} data-label={label}>{text}</span>

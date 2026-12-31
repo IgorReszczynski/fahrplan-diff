@@ -42,7 +42,7 @@ const groups = DAY_TYPES.map((dayType) => ({ dayType, rows: file.metrics.filter(
                 {(["old", "new"] as const).map((side) => (
                   <td role="cell" class={side}>
                     {row[side].isNumber ? (
-                      <Num text={row[side].text} label={row[side].label} source={evidence.url} keys={[row.evidence]} side={side} />
+                      <Num text={row[side].text} label={row[side].label} source={evidence} keys={[row.evidence]} side={side} />
                     ) : (
                       row[side].text
                     )}

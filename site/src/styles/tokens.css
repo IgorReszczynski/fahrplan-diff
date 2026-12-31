@@ -14,6 +14,46 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Substitute Verdana";
+  src: local("Verdana");
+  font-weight: 400;
+  size-adjust: 87.9%;
+  ascent-override: 111.9%;
+  descent-override: 35.9%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Substitute Verdana";
+  src: local("Verdana Bold");
+  font-weight: 700;
+  size-adjust: 84.4%;
+  ascent-override: 116.6%;
+  descent-override: 37.4%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Substitute Roboto";
+  src: local("Roboto"), local("Arial");
+  font-weight: 400;
+  size-adjust: 100.7%;
+  ascent-override: 97.7%;
+  descent-override: 31.4%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Substitute Roboto";
+  src: local("Roboto Bold"), local("Arial Bold");
+  font-weight: 700;
+  size-adjust: 101.2%;
+  ascent-override: 97.2%;
+  descent-override: 31.2%;
+  line-gap-override: 0%;
+}
+
 :root {
   color-scheme: only light;
 
@@ -28,7 +68,7 @@
   --rule: #c9cdd2;
   --control: #73777f;
 
-  --font: "Atkinson Hyperlegible Next", Verdana, sans-serif;
+  --font: "Atkinson Hyperlegible Next", "Substitute Verdana", "Substitute Roboto", sans-serif;
   --regular: 400;
   --bold: 700;
 
@@ -57,6 +97,7 @@
   --page-margin: 1rem;
   --page-width: 63.5rem;
   --measure: 38rem;
+  --measure-text: 34rem;
   --block-gap: var(--space-12);
   --column-gap: 2.5rem;
   --seam-gap: 0.5rem;
@@ -102,12 +143,23 @@
     --text-figure-long: 16pt;
     --page-margin: 0;
     --page-width: 182mm;
+    --measure-text: 44rem;
     --block-gap: 7mm;
     --column-gap: 4mm;
     --text-figure-mini: 7.5pt;
     --day-width: 58mm;
     --mini-width: 26mm;
     --mini-gap: 2mm;
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --ink-soft: CanvasText;
+    --old-area: GrayText;
+    --new: CanvasText;
+    --seam: CanvasText;
+    --hatch: CanvasText;
   }
 }
 

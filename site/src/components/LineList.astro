@@ -48,7 +48,7 @@ const key = (dayType: string) => file.metrics.filter((row) => row.metric === "st
                       <Num
                         text={lineNumber(day[side])}
                         label={sourceLabel(`Linie ${line.name}, Abfahrten pro Tag`, lineNumber(day[side]), year(side), day.dayType)}
-                        source={evidence.url}
+                        source={evidence}
                         keys={key(day.dayType)}
                         side={side}
                         line={line.name}

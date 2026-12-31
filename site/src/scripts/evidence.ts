@@ -3,8 +3,23 @@ import type { EvidenceFile, EvidenceRow, Side } from "../lib/types.ts";
 
 const ROWS_AT_ONCE = 50;
 const HEADERS = ["Datei", "Zeile", "Linie", "Haltestelle", "Zeit", "Tage"];
-const loaded = new Map<string, Promise<EvidenceFile>>();
-let current: { button: HTMLButtonElement; panel: HTMLElement; root: HTMLElement } | null = null;
+const LABEL_END = ", Quelle zeigen";
+
+interface Download {
+  file: Promise<EvidenceFile>;
+  received: number;
+}
+
+interface Panel {
+  button: HTMLButtonElement;
+  root: HTMLElement;
+  heading: HTMLElement;
+  count: HTMLElement;
+  body: HTMLElement;
+}
+
+const downloads = new Map<string, Download>();
+let current: Panel | null = null;
 
 function element<K extends keyof HTMLElementTagNameMap>(name: K, text = ""): HTMLElementTagNameMap[K] {
   const created = document.createElement(name);
@@ -12,16 +27,33 @@ function element<K extends keyof HTMLElementTagNameMap>(name: K, text = ""): HTM
   return created;
 }
 
-function load(url: string): Promise<EvidenceFile> {
-  const known = loaded.get(url);
+async function read(url: string, received: (bytes: number) => void): Promise<EvidenceFile> {
+  const response = await fetch(url);
+  if (!response.ok || !response.body) throw new Error(`${url}: ${response.status}`);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    text += decoder.decode(part.value, { stream: true });
+    received(part.value.length);
+  }
+  return JSON.parse(text + decoder.decode()) as EvidenceFile;
+}
+
+function load(url: string): Download {
+  const known = downloads.get(url);
   if (known) return known;
-  const request = fetch(url).then((response) => {
-    if (!response.ok) throw new Error(`${url}: ${response.status}`);
-    return response.json() as Promise<EvidenceFile>;
-  });
-  loaded.set(url, request);
-  request.catch(() => loaded.delete(url));
-  return request;
+  const download: Download = {
+    received: 0,
+    file: read(url, (bytes) => {
+      download.received += bytes;
+      const bar = current?.button.dataset["source"] === url ? current.body.querySelector("progress") : null;
+      if (bar) bar.value = download.received;
+    }),
+  };
+  downloads.set(url, download);
+  download.file.catch(() => downloads.delete(url));
+  return download;
 }
 
 function close(): void {
@@ -30,6 +62,12 @@ function close(): void {
   current.button.setAttribute("aria-expanded", "false");
   current.button.removeAttribute("aria-controls");
   current = null;
+}
+
+function closeAndReturn(): void {
+  const button = current?.button;
+  close();
+  button?.focus();
 }
 
 function buttonWith(text: string, act: () => void): HTMLButtonElement {
@@ -81,7 +119,7 @@ function tableRow(file: EvidenceFile, row: EvidenceRow): HTMLTableRowElement {
   return created;
 }
 
-function table(file: EvidenceFile, rows: { side: Side; row: EvidenceRow }[]): HTMLElement[] {
+function table(file: EvidenceFile, rows: { side: Side; row: EvidenceRow }[], count: HTMLElement): HTMLElement[] {
   const created = element("table");
   created.setAttribute("role", "table");
   const head = element("thead");
@@ -98,8 +136,14 @@ function table(file: EvidenceFile, rows: { side: Side; row: EvidenceRow }[]): HT
   const body = element("tbody");
   body.setAttribute("role", "rowgroup");
   created.append(head, body);
-  const count = element("p");
-  const more = buttonWith("Weitere Zeilen zeigen", () => add());
+  const more = buttonWith("Weitere Zeilen zeigen", () => {
+    const next = body.children.length;
+    add();
+    const row = body.children[next];
+    if (!(row instanceof HTMLTableRowElement)) throw new Error(`Zeile fehlt: ${next}`);
+    row.tabIndex = -1;
+    row.focus({ preventScroll: true });
+  });
   const add = () => {
     const from = body.children.length;
     body.append(...rows.slice(from, from + ROWS_AT_ONCE).map(({ row }) => tableRow(file, row)));
@@ -108,25 +152,33 @@ function table(file: EvidenceFile, rows: { side: Side; row: EvidenceRow }[]): HT
     more.hidden = visible >= rows.length;
   };
   add();
-  return [count, created, more];
+  return [created, more];
 }
 
-async function fill(button: HTMLButtonElement, panel: HTMLElement): Promise<void> {
-  const shut = buttonWith("Schliessen", () => {
-    close();
-    button.focus();
-  });
+async function fill(panel: Panel): Promise<void> {
+  const { button, body, count, heading } = panel;
+  const shut = buttonWith("Schliessen", closeAndReturn);
+  const download = load(button.dataset["source"] ?? "");
+  const bar = element("progress");
+  bar.max = Number(button.dataset["bytes"]);
+  bar.value = download.received;
+  bar.setAttribute("aria-label", "Quellenzeilen");
+  body.replaceChildren(bar);
   button.setAttribute("aria-busy", "true");
   try {
-    const file = await load(button.dataset["source"] ?? "");
-    if (current?.panel === panel) panel.replaceChildren(...table(file, rowsFor(file, button)), shut);
+    const file = await download.file;
+    if (current === panel) body.replaceChildren(...table(file, rowsFor(file, button), count), shut);
   } catch (error) {
     console.error(error);
-    if (current?.panel !== panel) return;
+    if (current !== panel) return;
     const problem = element("div");
     problem.setAttribute("role", "alert");
     problem.append(element("strong", "Die Quellenzeilen konnten nicht geladen werden"), element("p", "Die Zahl ist davon nicht betroffen."));
-    panel.replaceChildren(problem, buttonWith("Nochmals laden", () => void fill(button, panel)), shut);
+    const again = buttonWith("Nochmals laden", () => {
+      heading.focus();
+      void fill(panel);
+    });
+    body.replaceChildren(problem, again, shut);
   } finally {
     button.removeAttribute("aria-busy");
   }
@@ -138,12 +190,22 @@ function toggle(button: HTMLButtonElement): void {
   if (wasOpen) return;
   const host = button.closest("[data-host]");
   if (!host) throw new Error("Platz für die Quellenzeilen fehlt");
-  const panel = element("div");
-  panel.id = "quellenzeilen";
-  panel.className = "evidence";
-  panel.setAttribute("role", "group");
-  panel.setAttribute("aria-label", "Quellenzeilen");
-  let root: HTMLElement = panel;
+  const label = button.getAttribute("aria-label") ?? "";
+  if (!label.endsWith(LABEL_END)) throw new Error(`Name der Zahl fehlt: ${label}`);
+  const area = element("div");
+  area.id = "quellenzeilen";
+  area.className = "evidence";
+  area.setAttribute("role", "group");
+  area.setAttribute("aria-labelledby", "quellenzeilen-zu");
+  const heading = element("p", label.slice(0, -LABEL_END.length));
+  heading.id = "quellenzeilen-zu";
+  heading.className = "evidence-name";
+  heading.tabIndex = -1;
+  const count = element("p");
+  count.setAttribute("role", "status");
+  const body = element("div");
+  area.append(heading, count, body);
+  let root: HTMLElement = area;
   if (host instanceof HTMLTableRowElement) {
     root = element("tr");
     root.className = "evidence-row";
@@ -151,16 +213,23 @@ function toggle(button: HTMLButtonElement): void {
     const cell = element("td");
     cell.colSpan = host.cells.length;
     cell.setAttribute("role", "cell");
-    cell.append(panel);
+    cell.append(area);
     root.append(cell);
   }
   if (host instanceof HTMLLIElement) host.append(root);
   else host.after(root);
-  current = { button, panel, root };
+  current = { button, root, heading, count, body };
   button.setAttribute("aria-expanded", "true");
-  button.setAttribute("aria-controls", panel.id);
-  void fill(button, panel);
+  button.setAttribute("aria-controls", area.id);
+  void fill(current);
+  if (area.getBoundingClientRect().top > innerHeight * 0.75) area.scrollIntoView();
 }
+
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing || !current) return;
+  const focus = document.activeElement;
+  if (focus === current.button || current.root.contains(focus)) closeAndReturn();
+});
 
 for (const text of document.querySelectorAll<HTMLElement>(".num")) {
   const button = element("button", text.textContent ?? "");

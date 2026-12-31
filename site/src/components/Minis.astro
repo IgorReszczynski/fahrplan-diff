@@ -46,7 +46,7 @@ const stacked = entries.some(({ halves }) => halves.some(({ text }) => text.leng
               <p class={`half ${side}`}>
                 <span class="hidden">{year}: </span>
                 {isNumber ? (
-                  <Num text={text} label={sourceLabel("Abfahrten pro Tag", text, year, dayType)} source={evidence.url} keys={[key]} side={side} />
+                  <Num text={text} label={sourceLabel("Abfahrten pro Tag", text, year, dayType)} source={evidence} keys={[key]} side={side} />
                 ) : (
                   text
                 )}

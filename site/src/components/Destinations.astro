@@ -44,7 +44,7 @@ const halves = [
                         <Num
                           text={entry.name}
                           label={`${entry.name}, ${word}, ${days(entry)}, Quelle zeigen`}
-                          source={evidence.url}
+                          source={evidence}
                           keys={entry.evidence}
                         />
                         {!entry.everyDay && <span class="note">{days(entry)}</span>}
