@@ -38,7 +38,7 @@ Every part reads tables from the part before it and writes tables for the next o
 
 == Releases
 
-The work is split into https://github.com/IgorReszczynski/fahrplan-diff/milestones[seven releases], from the data audit to the timetable change on 12 December 2027.
+The work is split into https://github.com/IgorReszczynski/fahrplan-diff/milestones[seven releases], from the data audit to the timetable change on 12 December 2027. Each step is an https://github.com/IgorReszczynski/fahrplan-diff/issues[issue], and open questions have the label `needs decision`.
 
 == Sources
 
