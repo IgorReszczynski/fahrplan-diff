@@ -1,0 +1,36 @@
+= 0003: Compare with own rules, and use two engines as references
+
+== Status
+
+Proposed. The owner decides at GATE C.
+
+== Context
+
+https://github.com/niyalist/gtfs-semantic-diff[gtfs-semantic-diff] and https://github.com/MobilityData/gtfs-diff-engine[gtfs-diff-engine] compare two GTFS files. Both are under the MIT licence. Read in their code and documents, not run:
+
+* gtfs-semantic-diff groups lines by public number and ignores the operator. Three Swiss operators have an "S10", and PostAuto alone has two lines 520. It assigns trips greedily. A line missing in a draft becomes "discontinued".
+* gtfs-diff-engine matches by content and declines unclear pairs. If matching fails, it falls back to identifiers. It does not explain what a change means for service.
+* Neither reads HRDF, the first draft format, and neither knows incomplete drafts.
+
+== Decision
+
+Write own rules on the canonical tables. Run both engines on a small cut as references:
+
+. Cut the final files of 2026 and 2027 to a few Thurgau bus operators with `agency_id`. This keeps equal numbers of different operators apart. Leave out numbers that one operator uses for several lines, and report how many these are.
+. Reduce every result to one form: line, direction, day type, stop, old departure, new departure.
+. Put equal rows aside. Label a sample of the differences by hand, without showing which engine said what. Label a sample of equal rows too, because all three can be wrong.
+. Count false cuts, missed cuts and wrong matches per engine. Run each engine with a file against itself, swapped, and with rows reordered.
+. Record memory and time. Check `matching.json` for the fallback. Do not use `explained_ratio` as accuracy: it counts assigned differences, right or wrong.
+
+An engine is no truth. A difference is a question for the source rows.
+
+== Consequences
+
+* One set of rules serves HRDF and GTFS, and the coverage rule is part of the contract.
+* More own code must be tested and maintained.
+* From gtfs-semantic-diff the idea of a complete ledger with residuals is taken over.
+
+== What would change it
+
+* Adopt an engine if it makes no more false cuts on the labelled sample, fits in memory, and coverage can be added outside.
+* Fork it if its errors come from few places and its own tests still pass after the fix.

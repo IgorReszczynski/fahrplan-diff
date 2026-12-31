@@ -19,7 +19,8 @@ The municipality file is the only interface between pipeline and website. It car
 The first group is checked by `tests/contracts/test_publish.py` and `test_consultation.py`. The second group needs code that does not exist yet and names the package that adds the check.
 
 . A value that is not comparable has a reason code and no change. A comparable value has a change, no reason, and no unknown side.
-. A loss needs a line with status `complete`. This holds for change events, for lost direct destinations and for every comparable number.
+. A loss needs a line with status `complete`. This holds for change events, for lost direct destinations and for every comparable number. In a draft, a complete line carries the day of its confirmation and who gave it, the operator or a canton. A page with a complete draft line and no confirmation fails the schema.
+. The page and the database accept the same changes. One test puts every combination of event type and coverage status into both.
 . Every result names its evidence. Unknown fields are rejected, so a number cannot enter through a new field.
 . "Nothing changed" needs all lines complete, all numbers equal and no unexplained rows. It is a claim like any other.
 . A comparison with a draft is published only from the day on which the SKI allows it for that timetable year, or on which the BAV has released the data for public use. A refusal closes the year again.

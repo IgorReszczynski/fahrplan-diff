@@ -1,11 +1,14 @@
 import copy
+import itertools
 import json
 import re
 
+import duckdb
 import pytest
-from conftest import CONTRACTS, FILE_HASH
+from conftest import CONTRACTS, FILE_HASH, insert
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
+from test_l4_changes import EVENT, INCOMPLETE, TYPES, con, stops
 
 SCHEMAS = {
     path.name.removesuffix(".schema.json"): json.loads(path.read_text(encoding="utf-8"))
@@ -44,8 +47,9 @@ BUS = {
     "operator": "Testbus",
     "scope": "regional",
     "fahrplanfelder": ["80.999"],
-    "coverage": {"status": "complete", "evidence": "ev1"},
+    "coverage": {"status": "complete", "confirmation": {"by": "operator", "on": "2027-05-25"}, "evidence": "ev1"},
 }
+BUS_IN_FINAL = {**BUS, "coverage": {"status": "complete", "evidence": "ev1"}}
 RAIL = {**BUS, "line_id": "rail", "name": "S99", "coverage": {"status": "trips_may_be_missing", "evidence": "ev2"}}
 DEPARTURES = {
     "metric": "stop_departures",
@@ -85,6 +89,8 @@ REMOVED = {
     "event_id": "e1",
     "type": "trip_removed",
     "day_type": "weekday",
+    "dates_affected": 250,
+    "dates_compared": 250,
     "line_id": "bus",
     "coverage_status": "complete",
     "stop_name": "Testwil, Post",
@@ -97,9 +103,17 @@ NOT_IN_DRAFT = {
     "event_id": "e2",
     "type": "not_in_draft",
     "day_type": "weekday",
+    "dates_affected": 250,
+    "dates_compared": 250,
     "line_id": "rail",
     "coverage_status": "trips_may_be_missing",
     "evidence": "ev7",
+}
+UNCLEAR_SHIFT = {**NOT_IN_DRAFT, "event_id": "e3", "type": "nearest_trip_differs", "old_time_s": 81000, "new_time_s": 82200}
+NAMELESS_CLOSURE = {
+    **{key: value for key, value in REMOVED.items() if key != "stop_name"},
+    "type": "stop_closed",
+    "stop_coverage_status": "complete",
 }
 CHANGED = {
     "schema_version": "1",
@@ -137,12 +151,13 @@ NOT_COMPARABLE = {
     "lines": [RAIL],
     "metrics": [UNCLEAR],
     "direct_destinations": [OPEN_DESTINATION],
-    "changes": [NOT_IN_DRAFT],
+    "changes": [NOT_IN_DRAFT, UNCLEAR_SHIFT],
 }
 NO_STOP = {**UNCHANGED, "headline": "no_stop", "lines": [], "metrics": [], "direct_destinations": []}
 ANNUAL = {
     **{key: value for key, value in UNCHANGED.items() if key != "comment_procedures"},
     "timetables": {"comparison_id": "c2", "purpose": "annual_change", "old": FEED, "new": {**FEED, "timetable_year": 2028}},
+    "lines": [BUS_IN_FINAL],
 }
 INDEX = {
     "schema_version": "1",
@@ -283,6 +298,12 @@ REJECTED = {
     "page of another schema version": ("changed", ["schema_version"], "2"),
     "index of another schema version": ("index", ["schema_version"], "2"),
     "evidence of another schema version": ("evidence", ["schema_version"], "2"),
+    "complete line of a draft without a confirmation": ("changed", ["lines", 0, "coverage", "confirmation"], DELETE),
+    "confirmation by a person": ("changed", ["lines", 0, "coverage", "confirmation", "by"], "Test Person"),
+    "confirmation without its day": ("changed", ["lines", 0, "coverage", "confirmation", "on"], DELETE),
+    "confirmation of a final timetable": ("two final timetables", ["lines"], [BUS]),
+    "closed stop without a name": ("changed", ["changes", 0], NAMELESS_CLOSURE),
+    "changed although every change is open": ("changed", ["changes"], [NOT_IN_DRAFT, UNCLEAR_SHIFT]),
     "draft without permission": ("changed", ["timetables", "new_draft_usage"], DELETE),
     "draft with an open question": ("changed", ["timetables", "new_draft_usage", "answer"], "unanswered"),
     "draft on the old side without permission": ("changed", ["timetables", "old", "kind"], "draft"),
@@ -384,13 +405,29 @@ def test_every_field_is_required_and_no_unknown_field_is_accepted(case):
     assert wrongly_accepted == []
 
 
-@pytest.mark.parametrize("status", ["trips_may_be_missing", "absent_voluntary", "absent_unexplained", "line_match_uncertain"])
-@pytest.mark.parametrize("loss", ["trip_removed", "trip_shortened", "call_removed", "line_removed", "stop_closed"])
-def test_no_loss_on_an_incomplete_line(loss, status):
-    complete = changed(CHANGED, ["changes", 0, "type"], loss)
-    assert errors("municipality", complete) == []
-    assert errors("municipality", changed(complete, ["changes", 0, "coverage_status"], status))
-    assert errors("municipality", changed(complete, ["changes", 0, "coverage_status"], DELETE))
+def test_page_and_table_accept_the_same_changes(stops):
+    gone = {"comparison_id": "c1", "old_line_uid": "gone", "operator_id": "o1", "status": "absent_unexplained"}
+    insert(stops, "coverage", {**gone, "basis": "test", "evidence_id": "ev1"})
+    lines = {**{status: line for line, status in INCOMPLETE.items()}, "absent_unexplained": "gone", "complete": "bus"}
+    assert set(lines) == set(SCHEMAS["municipality"]["$defs"]["coverage_status"]["enum"])
+    places = [(None, None), ("A", "complete"), ("B", "incomplete")]
+    accepted, different = set(), []
+    for number, (kind, status, place) in enumerate(itertools.product(TYPES, [None, *lines], places)):
+        stop_uid, stop_status = place
+        shared = {"type": kind, "coverage_status": status, "stop_coverage_status": stop_status}
+        row = {**EVENT, **shared, "event_id": str(number), "old_line_uid": lines.get(status), "old_stop_uid": stop_uid}
+        try:
+            insert(stops, "change_event", row)
+            table_accepts = True
+        except duckdb.ConstraintException:
+            table_accepts = False
+        event = {**REMOVED, **shared, "event_id": str(number), "line_id": lines.get(status), "new_time_s": 82200}
+        event = {key: value for key, value in event.items() if value is not None}
+        if (errors("municipality", changed(CHANGED, ["changes"], [REMOVED, event])) == []) != table_accepts:
+            different.append((kind, status, stop_status, table_accepts))
+        accepted.add(table_accepts)
+    assert different == []
+    assert accepted == {True, False}
 
 
 ENUMS = {
@@ -407,12 +444,15 @@ ENUMS = {
 @pytest.mark.parametrize("name", ENUMS)
 def test_page_knows_the_same_codes_as_the_table(con, name):
     table, column, path = ENUMS[name]
+    node = SCHEMAS["municipality"]["$defs"]
+    for key in path:
+        node = node[key]
+    if name == "change type":
+        assert sorted(node["enum"]) == sorted(TYPES)
+        return
     checks = con.execute(
         "SELECT constraint_text FROM duckdb_constraints() WHERE table_name = ? AND constraint_type = 'CHECK'", [table]
     ).fetchall()
     lists = [text for (text,) in checks if re.match(rf'CHECK\(\(+"?{column}"? IN \(', text)]
     assert len(lists) == 1
-    node = SCHEMAS["municipality"]["$defs"]
-    for key in path:
-        node = node[key]
     assert sorted(node["enum"]) == sorted(re.findall(r"'([^']*)'", lists[0]))

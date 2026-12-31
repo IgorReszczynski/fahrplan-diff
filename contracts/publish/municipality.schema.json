@@ -79,10 +79,42 @@
       "else": {"not": {"anyOf": [{"required": ["comment_procedures"]}]}}
     },
     {
+      "if": {
+        "required": ["timetables"],
+        "properties": {
+          "timetables": {
+            "required": ["new"],
+            "properties": {"new": {"required": ["kind"], "properties": {"kind": {"const": "draft"}}}}
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "lines": {
+            "items": {
+              "properties": {
+                "coverage": {
+                  "if": {"required": ["status"], "properties": {"status": {"const": "complete"}}, "type": "object"},
+                  "then": {"required": ["confirmation"]}
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "lines": {
+            "items": {"properties": {"coverage": {"not": {"required": ["confirmation"], "type": "object"}}}}
+          }
+        }
+      }
+    },
+    {
       "if": {"required": ["headline"], "properties": {"headline": {"const": "changed"}}},
       "then": {
         "properties": {
-          "changes": {"contains": {"required": ["type"], "properties": {"type": {"not": {"const": "not_in_draft"}}}}}
+          "changes": {"contains": {"required": ["type"], "properties": {"type": {"not": {"$ref": "#/$defs/open_type"}}}}}
         }
       }
     },
@@ -128,7 +160,7 @@
           "direct_destinations": {
             "items": {"required": ["status"], "properties": {"status": {"enum": ["kept", "not_comparable"]}}}
           },
-          "changes": {"items": {"required": ["type"], "properties": {"type": {"const": "not_in_draft"}}}},
+          "changes": {"items": {"required": ["type"], "properties": {"type": {"$ref": "#/$defs/open_type"}}}},
           "unexplained": {"type": "null"}
         }
       }
@@ -141,7 +173,7 @@
           "direct_destinations": {
             "items": {"required": ["status"], "properties": {"status": {"const": "not_comparable"}}}
           },
-          "changes": {"items": {"required": ["type"], "properties": {"type": {"const": "not_in_draft"}}}}
+          "changes": {"items": {"required": ["type"], "properties": {"type": {"$ref": "#/$defs/open_type"}}}}
         }
       }
     },
@@ -197,8 +229,17 @@
         "source_missing"
       ]
     },
+    "open_type": {"enum": ["not_in_draft", "nearest_trip_differs"]},
     "coverage_status": {
-      "enum": ["complete", "trips_may_be_missing", "absent_voluntary", "absent_unexplained", "line_match_uncertain"]
+      "enum": [
+        "complete",
+        "unconfirmed",
+        "replacement_not_in_draft",
+        "trips_may_be_missing",
+        "absent_voluntary",
+        "absent_unexplained",
+        "line_match_uncertain"
+      ]
     },
     "line": {
       "type": "object",
@@ -219,6 +260,15 @@
               "required": ["status", "evidence"],
               "properties": {
                 "status": {"$ref": "#/$defs/coverage_status"},
+                "confirmation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["by", "on"],
+                  "properties": {
+                    "by": {"oneOf": [{"const": "operator"}, {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/canton"}]},
+                    "on": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}
+                  }
+                },
                 "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
               }
             }
@@ -356,20 +406,25 @@
     "change_event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_id", "type", "day_type", "evidence"],
+      "required": ["event_id", "type", "day_type", "dates_affected", "dates_compared", "evidence"],
       "properties": {
         "event_id": {"type": "string", "minLength": 1},
         "type": {
           "enum": [
             "trip_removed",
+            "trip_replaced",
             "trip_added",
             "trip_shifted",
             "trip_faster",
             "trip_slower",
+            "trip_dates_moved",
             "trip_extended",
             "trip_shortened",
             "call_removed",
             "call_added",
+            "nearest_trip_differs",
+            "through_running_added",
+            "through_running_removed",
             "line_removed",
             "line_added",
             "line_renumbered",
@@ -381,13 +436,16 @@
           ]
         },
         "day_type": {"enum": ["weekday", "saturday", "sunday"]},
+        "dates_affected": {"type": "integer", "minimum": 1},
+        "dates_compared": {"type": "integer", "minimum": 1},
         "line_id": {"type": "string", "minLength": 1},
-        "coverage_status": {"$ref": "#/$defs/coverage_status"},
+        "coverage_status": {"$ref": "#/$defs/coverage_status", "not": {"const": "line_match_uncertain"}},
+        "stop_coverage_status": {"enum": ["complete", "incomplete"]},
         "stop_name": {"type": "string", "minLength": 1},
         "old_time_s": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/seconds"},
         "new_time_s": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/seconds"},
         "magnitude": {"type": "number"},
-        "unit": {"enum": ["seconds", "trips", "calls", "metres"]},
+        "unit": {"enum": ["seconds", "trips", "calls", "dates", "metres"]},
         "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
       },
       "dependentRequired": {"magnitude": ["unit"], "unit": ["magnitude"], "coverage_status": ["line_id"]},
@@ -396,10 +454,41 @@
           "if": {
             "required": ["type"],
             "properties": {
-              "type": {"enum": ["trip_removed", "trip_shortened", "call_removed", "line_removed", "stop_closed"]}
+              "type": {
+                "enum": [
+                  "trip_added",
+                  "trip_extended",
+                  "call_added",
+                  "line_added",
+                  "line_renumbered",
+                  "through_running_added",
+                  "stop_opened",
+                  "stop_moved",
+                  "stop_renamed",
+                  "stop_closed",
+                  "nearest_trip_differs",
+                  "not_in_draft"
+                ]
+              }
             }
           },
-          "then": {"required": ["coverage_status"], "properties": {"coverage_status": {"const": "complete"}}}
+          "else": {"required": ["coverage_status"], "properties": {"coverage_status": {"const": "complete"}}}
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "stop_closed"}}},
+          "then": {
+            "required": ["stop_name", "stop_coverage_status"],
+            "properties": {"stop_coverage_status": {"const": "complete"}}
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "nearest_trip_differs"}}},
+          "then": {
+            "required": ["coverage_status", "old_time_s", "new_time_s"],
+            "properties": {
+              "coverage_status": {"enum": ["unconfirmed", "replacement_not_in_draft", "trips_may_be_missing"]}
+            }
+          }
         },
         {
           "if": {"required": ["type"], "properties": {"type": {"const": "not_in_draft"}}},
@@ -407,7 +496,13 @@
             "required": ["coverage_status"],
             "properties": {
               "coverage_status": {
-                "enum": ["trips_may_be_missing", "absent_voluntary", "absent_unexplained", "line_match_uncertain"]
+                "enum": [
+                  "unconfirmed",
+                  "replacement_not_in_draft",
+                  "trips_may_be_missing",
+                  "absent_voluntary",
+                  "absent_unexplained"
+                ]
               }
             }
           }
