@@ -11,6 +11,9 @@ import duckdb
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
+sys.path.insert(0, str(Path(__file__).parent))
+from draft_coverage import LINE_KEY, MODE, lines as load_line_names, repeated_trips
+
 CONTRACTS = Path(__file__).parents[1] / "contracts" / "publish"
 NOTICE = "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen."
 FILES = {
@@ -22,6 +25,7 @@ COMPARISONS = {
     "final2026-draft2027": ("final2026", "draft2027", "backtest"),
     "final2026-final2027": ("final2026", "final2027", "annual_change"),
 }
+OPERATORS_JOINED_BY_A_PERSON = {("final2026", "final2027"): {"3849": "849"}}
 STOP_REGISTER = "full-swiss-service-point.csv"
 MUNICIPALITY_REGISTER = "dz-b-00.04-hgv-01.zip"
 DRAFT_USAGE = {
@@ -76,7 +80,6 @@ HOLIDAYS = {
 }
 
 DAY_TYPES = ("weekday", "saturday", "sunday")
-LINE_KEY = "regexp_replace(route_id, '-j[0-9]{2}-[0-9]+$', '')"
 ABSENT = {"absent_voluntary", "absent_unexplained"}
 REASONS = ("outside_draft_coverage", "trips_may_be_missing", "low_match_confidence")
 
@@ -130,7 +133,7 @@ def load_feed(con, work, files, feed, spill):
     con.execute(
         f"""
         CREATE TABLE {feed}.line AS
-        SELECT {LINE_KEY} AS line, min(route_id) AS route_id, min(route_short_name) AS name, min(agency_id) AS agency_id, min(agency_name) AS operator
+        SELECT {LINE_KEY} AS line, min(route_id) AS route_id, min(route_short_name) AS name, min(agency_id) AS agency_id, min(agency_name) AS operator, min({MODE}) AS mode
         FROM '{base}/routes.parquet' JOIN '{base}/agency.parquet' USING (agency_id)
         WHERE {LINE_KEY} IN (SELECT line FROM {feed}.trip)
         GROUP BY 1
@@ -290,6 +293,23 @@ def scopes(edges):
     return root
 
 
+def joined_operators(con, old, new):
+    present = {feed: {row[0] for row in con.execute(f"SELECT DISTINCT agency_id FROM {feed}.line").fetchall()} for feed in (old, new)}
+    joined = {a: b for a, b in OPERATORS_JOINED_BY_A_PERSON.get((old, new), {}).items() if a in present[old]}
+    lost = {a: b for a, b in joined.items() if a in present[new] or b not in present[new]}
+    if lost:
+        raise SystemExit(f"{new} does not show that these operators were joined: {lost}")
+    return joined
+
+
+def operator_names(con, old, new):
+    names = {
+        side: dict(con.execute(f"SELECT agency_id, min(operator) FROM {feed}.line GROUP BY 1").fetchall()) for side, feed in (("old", old), ("new", new))
+    }
+    names["old"] |= {a: names["new"][b] for a, b in joined_operators(con, old, new).items()}
+    return names
+
+
 def match_lines(con, old, new, kind):
     old_lines = {row[0]: row[1:] for row in con.execute(f"SELECT line, name, agency_id FROM {old}.line").fetchall()}
     new_lines = {row[0]: row[1:] for row in con.execute(f"SELECT line, name, agency_id FROM {new}.line").fetchall()}
@@ -319,8 +339,10 @@ def match_lines(con, old, new, kind):
     open_scopes = {root(("old", line)) for line in old_lines if line not in matched and line not in ended}
     open_scopes |= {root(("new", line)) for line in new_lines if line not in certain_new}
     operators = {agency for _, agency in new_lines.values()}
+    joined = joined_operators(con, old, new)
     status = {}
     for line, (_, agency) in old_lines.items():
+        agency = joined.get(agency, agency)
         if line not in matched and line not in ended:
             status[line] = "line_match_uncertain"
         elif line in ended and (kind == "draft" or agency not in operators):
@@ -341,7 +363,7 @@ def match_lines(con, old, new, kind):
     }
 
 
-def load_municipalities(con, work, feed, wanted):
+def load_municipalities(con, work, feed, wanted, twins):
     base = (work / feed).as_posix()
     con.execute(f"CREATE TABLE {feed}.wanted_stop AS SELECT stop_number, bfs, canton FROM place WHERE kind = 'municipality' AND bfs IN ({wanted})")
     con.execute(
@@ -379,14 +401,40 @@ def load_municipalities(con, work, feed, wanted):
     )
     con.execute(
         f"""
-        CREATE TABLE {feed}.per_date AS
-        SELECT bfs, date + shift AS date, sum(n)::BIGINT AS n, min(first_s) AS first_s, max(last_s) AS last_s
+        CREATE TABLE {feed}.repeated AS
+        SELECT d.bfs, d.canton, d.t, d.seq, s.date + d.shift AS date
+        FROM {feed}.departure d
+        JOIN {feed}.trip USING (t)
+        JOIN {twins} USING (trip_id)
+        JOIN {feed}.service_date s ON s.service_id = d.service_id
+        QUALIFY dense_rank() OVER (PARTITION BY kept_id, stop_number, dep_s, s.date ORDER BY trip_id) > 1
+        """
+    )
+    con.execute(
+        f"""
+        CREATE TABLE {feed}.line_day AS
+        SELECT DISTINCT bfs, canton, line, date + shift AS date
         FROM (
-          SELECT bfs, service_id, shift, count(*) AS n, min(dep_s - 86400 * shift) AS first_s, max(dep_s - 86400 * shift) AS last_s
-          FROM {feed}.departure GROUP BY ALL
+          SELECT DISTINCT bfs, canton, line, service_id, CAST(floor((dep_s - {DAY_CUT_S}) / 86400) AS INT) AS shift
+          FROM {feed}.call JOIN {feed}.wanted_stop USING (stop_number) JOIN {feed}.trip USING (t)
         )
         JOIN {feed}.service_date USING (service_id)
-        GROUP BY ALL
+        """
+    )
+    con.execute(
+        f"""
+        CREATE TABLE {feed}.per_date AS
+        SELECT bfs, date, n - coalesce(copies, 0) AS n, first_s, last_s
+        FROM (
+          SELECT bfs, date + shift AS date, sum(n)::BIGINT AS n, min(first_s) AS first_s, max(last_s) AS last_s
+          FROM (
+            SELECT bfs, service_id, shift, count(*) AS n, min(dep_s - 86400 * shift) AS first_s, max(dep_s - 86400 * shift) AS last_s
+            FROM {feed}.departure GROUP BY ALL
+          )
+          JOIN {feed}.service_date USING (service_id)
+          GROUP BY ALL
+        )
+        LEFT JOIN (SELECT bfs, date, count(*) AS copies FROM {feed}.repeated GROUP BY ALL) USING (bfs, date)
         """
     )
     con.execute(
@@ -399,9 +447,14 @@ def load_municipalities(con, work, feed, wanted):
           JOIN {feed}.service_date s USING (service_id)
           JOIN {feed}.day d ON d.canton = u.canton AND d.date = s.date + u.shift
           GROUP BY ALL
+        ),
+        copies AS (
+          SELECT bfs, t, seq, day_type, dow, count(*) AS copies FROM {feed}.repeated JOIN {feed}.day USING (canton, date) GROUP BY ALL
         )
-        SELECT bfs, t, seq, line, stop_number, stop_name, dep_s - 86400 * shift AS time_s, day_type, dow, n
+        SELECT bfs, t, seq, line, stop_number, stop_name, dep_s - 86400 * shift AS time_s, day_type, dow, dates.n - coalesce(copies, 0) AS n
         FROM {feed}.departure JOIN dates USING (canton, service_id, shift)
+        LEFT JOIN copies USING (bfs, t, seq, day_type, dow)
+        WHERE dates.n > coalesce(copies, 0)
         """
     )
     con.execute(
@@ -481,12 +534,16 @@ def load_destinations(con, feed, chosen):
     con.execute(
         f"""
         CREATE TABLE {feed}.served AS
-        SELECT bfs, place_id, day_type, d.date
+        SELECT bfs, place_id, day_type, date, bool_or(direct) AS direct
+        FROM (
+        SELECT bfs, place_id, day_type, d.date, true AS direct
         FROM (SELECT DISTINCT bfs, canton, place_id, service_id, shift FROM {feed}.direct) x
         JOIN {feed}.service_date s USING (service_id)
         JOIN {feed}.day d ON d.canton = x.canton AND d.date = s.date + x.shift
-        UNION
-        SELECT bfs, place_id, day_type, date FROM {feed}.through
+        UNION ALL
+        SELECT bfs, place_id, day_type, date, false FROM {feed}.through
+        )
+        GROUP BY ALL
         """
     )
 
@@ -535,13 +592,12 @@ def unstable(side):
     return "dates_holding" in side and side["dates_holding"] < MIN_DATE_SHARE * side["dates_total"]
 
 
-def line_dates(con, feed, canton, line):
+def line_dates(con, feed, bfs, line):
     return {
         (day_type, dow): n
         for day_type, dow, n in con.execute(
-            f"SELECT day_type, dow, count(DISTINCT date) FROM {feed}.trip JOIN {feed}.service_date USING (service_id) "
-            f"JOIN {feed}.day USING (date) WHERE canton = ? AND line = ? GROUP BY ALL",
-            [canton, line],
+            f"SELECT day_type, dow, count(*) FROM {feed}.line_day JOIN {feed}.day USING (canton, date) WHERE bfs = ? AND line = ? GROUP BY ALL",
+            [bfs, line],
         ).fetchall()
     }
 
@@ -564,7 +620,7 @@ def differing_rows(con, old, new, bfs, canton, silent, gaps):
         ).fetchall()
         side = defaultdict(dict)
         for line, stop, time_s, day_type, dow, n in rows:
-            if line not in silent:
+            if (line, day_type) not in silent:
                 side[line, stop, time_s, day_type][dow] = n
         sides.append(side)
     before, after = sides
@@ -625,28 +681,36 @@ def serving_lines(con, feed, bfs):
     return {row[0] for row in con.execute(f"SELECT DISTINCT line FROM {feed}.serving JOIN {feed}.trip USING (t) WHERE bfs = ?", [bfs]).fetchall()}
 
 
+def calling_lines(con, feed, bfs):
+    return {row[0] for row in con.execute(f"SELECT DISTINCT line FROM {feed}.line_day WHERE bfs = ?", [bfs]).fetchall()}
+
+
 def make_page(con, files, infos, matches, comparison, bfs, name, canton):
     old, new, purpose = COMPARISONS[comparison]
     match, is_draft = matches[comparison], new.startswith("draft")
     evidence = Evidence(con, bfs, old, new, files)
     to_id = dict(con.execute(f"SELECT line, line_id FROM {new}.line_id").fetchall())
     from_id = {line_id: line for line, line_id in to_id.items()}
-    old_lines = serving_lines(con, old, bfs)
-    new_lines = {to_id[line] for line in serving_lines(con, new, bfs)}
+    old_lines = calling_lines(con, old, bfs)
+    new_lines = {to_id[line] for line in calling_lines(con, new, bfs)}
+    old_serving = serving_lines(con, old, bfs)
+    serving = old_serving | {to_id[line] for line in serving_lines(con, new, bfs)}
     intervals = {row[0] for row in con.execute(f"SELECT line FROM {old}.interval_line UNION SELECT line_id FROM {new}.interval_line JOIN {new}.line_id USING (line)").fetchall()}
-    if intervals & (old_lines | new_lines):
-        raise SystemExit(f"{name}: interval service is not part of the preview: {sorted(intervals & (old_lines | new_lines))}")
+    if intervals & serving:
+        raise SystemExit(f"{name}: interval service is not part of the preview: {sorted(intervals & serving)}")
 
+    behind_a_link = set() if is_draft else {line for line in old_serving - old_lines if match["status"][line] in ABSENT}
+    operators = operator_names(con, old, new)
     lines = []
-    for line in sorted(old_lines | new_lines):
+    for line in sorted(old_lines | new_lines | behind_a_link):
         side = "old" if line in match["status"] else "new"
         source = line if side == "old" else from_id[line]
-        public, operator = con.execute(f"SELECT name, operator FROM {old if side == 'old' else new}.line WHERE line = ?", [source]).fetchone()
+        public, agency = con.execute(f"SELECT name, agency_id FROM {old if side == 'old' else new}.line WHERE line = ?", [source]).fetchone()
         coverage = None
         if side == "old":
             routes = [evidence.route("old", line)], [evidence.route("new", from_id[line])] if line in from_id else []
             coverage = {"status": match["status"][line], "evidence": evidence.add(f"line:{line}", *routes)}
-        lines.append({"line_id": line, "name": public, "operator": operator, "scope": "unknown", "fahrplanfelder": [], "coverage": coverage})
+        lines.append({"line_id": line, "name": public, "operator": operators[side][agency], "scope": "unknown", "fahrplanfelder": [], "coverage": coverage})
 
     harmless = {"complete"} if is_draft else {"complete", "line_match_uncertain"}
     incomplete = sorted(line for line in old_lines if match["status"][line] not in harmless)
@@ -681,12 +745,15 @@ def make_page(con, files, infos, matches, comparison, bfs, name, canton):
         row["evidence"] = evidence.add(f"{metric}:{day_type}", rows["old"], rows["new"])
         shown.append(row)
 
-    destinations = make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete, confirmation, is_draft and some_absent)
+    unclear = sorted({*incomplete, *behind_a_link})
+    absent_means_unknown = is_draft and any(match["status"][line] in ABSENT for line in old_serving)
+    cause = "outside_draft_coverage" if behind_a_link else blocked
+    destinations = make_destinations(con, evidence, old, new, bfs, canton, cause, unclear, confirmation, absent_means_unknown)
 
     old_days, new_days = all_dates(con, old, canton), all_dates(con, new, canton)
-    changes, gaps = [], {}
+    changes, gaps, silent, unnamed = [], {}, set(), []
 
-    def event(kind, line, day_type, affected, compared, old_rows, new_rows):
+    def event(kind, line, day_type, affected, compared, old_rows, new_rows, whole_line=False):
         if not affected:
             return
         row = {"event_id": f"{comparison}:{kind}:{line}:{day_type}", "type": kind, "day_type": day_type, "dates_affected": affected, "dates_compared": compared, "line_id": line}
@@ -694,8 +761,9 @@ def make_page(con, files, infos, matches, comparison, bfs, name, canton):
             row["coverage_status"] = match["status"][line]
         row["evidence"] = evidence.add(row["event_id"], old_rows, new_rows)
         changes.append(row)
+        if whole_line:
+            silent.add((line, day_type))
 
-    silent, unnamed = set(), []
     for line in sorted(old_lines | new_lines):
         status = match["status"].get(line)
         if status in ABSENT or (status == "complete" and line in match["removed"]):
@@ -703,27 +771,26 @@ def make_page(con, files, infos, matches, comparison, bfs, name, canton):
             if kind is None:
                 unnamed.append(line)
                 continue
-            silent.add(line)
-            ran = line_dates(con, old, canton, line)
+            ran = line_dates(con, old, bfs, line)
             for day_type in DAY_TYPES:
                 n = by_type(ran, day_type)
-                event(kind, line, day_type, n, by_type(old_days, day_type), [evidence.route("old", line, n)] if n else [], [])
+                event(kind, line, day_type, n, by_type(old_days, day_type), [evidence.route("old", line, n)] if n else [], [], whole_line=True)
         elif status is None and line in match["added"]:
-            silent.add(line)
             if is_draft:
+                silent |= {(line, day_type) for day_type in DAY_TYPES}
                 unnamed.append(line)
                 continue
-            ran = line_dates(con, new, canton, from_id[line])
+            ran = line_dates(con, new, bfs, from_id[line])
             for day_type in DAY_TYPES:
                 n = by_type(ran, day_type)
-                event("line_added", line, day_type, n, by_type(new_days, day_type), [], [evidence.route("new", from_id[line], n)] if n else [])
+                event("line_added", line, day_type, n, by_type(new_days, day_type), [], [evidence.route("new", from_id[line], n)] if n else [], whole_line=True)
         elif status == "complete" and line in match["renumbered"]:
-            ran = line_dates(con, old, canton, line)
+            ran = line_dates(con, old, bfs, line)
             for day_type in DAY_TYPES:
                 n = by_type(ran, day_type)
                 event("line_renumbered", line, day_type, n, by_type(old_days, day_type), [evidence.route("old", line, n)] if n else [], [evidence.route("new", from_id[line])])
         elif status == "trips_may_be_missing":
-            ran, runs = line_dates(con, old, canton, line), line_dates(con, new, canton, from_id[line])
+            ran, runs = line_dates(con, old, bfs, line), line_dates(con, new, bfs, from_id[line])
             for day_type in DAY_TYPES:
                 if by_type(ran, day_type) < by_type(old_days, day_type):
                     continue
@@ -785,10 +852,13 @@ def make_page(con, files, infos, matches, comparison, bfs, name, canton):
 def make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete, confirmation, absent_means_unknown):
     names = {row[0]: row[1:] for row in con.execute("SELECT place_id, any_value(kind), min(name) FROM place GROUP BY 1").fetchall()}
     totals = {side: {t: by_type(all_dates(con, feed, canton), t) for t in DAY_TYPES} for side, feed in (("old", old), ("new", new))}
-    served, entries = defaultdict(int), defaultdict(list)
+    served, direct, entries = defaultdict(int), defaultdict(int), defaultdict(list)
     for side, feed in (("old", old), ("new", new)):
-        for place, day_type, n in con.execute(f"SELECT place_id, day_type, count(*) FROM {feed}.served WHERE bfs = ? GROUP BY ALL", [bfs]).fetchall():
+        for place, day_type, n, without_a_link in con.execute(
+            f"SELECT place_id, day_type, count(*), count(*) FILTER (direct) FROM {feed}.served WHERE bfs = ? GROUP BY ALL", [bfs]
+        ).fetchall():
             served[side, place, day_type] = n
+            direct[side, place, day_type] = without_a_link
         for place, day_type, t, seq in con.execute(
             f"SELECT place_id, day_type, t, seq FROM {feed}.direct, (SELECT unnest({list(DAY_TYPES)}) AS day_type) WHERE bfs = $1 "
             f"UNION SELECT place_id, day_type, t, seq FROM {feed}.through WHERE bfs = $1",
@@ -800,7 +870,9 @@ def make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete,
     for place, day_type in sorted({key[1:] for key in served}, key=lambda key: (key[0], DAY_TYPES.index(key[1]))):
         counts = {side: served[side, place, day_type] for side in ("old", "new")}
         rare = any(0 < counts[side] < MIN_DESTINATION_SHARE * totals[side][day_type] for side in counts)
-        reason = blocked or ("differs_between_dates" if rare else None)
+        one_sided = (counts["old"] > 0) != (counts["new"] > 0)
+        only_a_link = one_sided and not any(direct[side, place, day_type] for side in counts)
+        reason = blocked or ("link_only_in_one_feed" if only_a_link else "differs_between_dates" if rare else None)
         status = "not_comparable" if reason else {(True, True): "kept", (True, False): "lost", (False, True): "gained"}[counts["old"] > 0, counts["new"] > 0]
         sides = {side: {"dates_served": counts[side], "dates_total": totals[side][day_type]} for side in counts}
         if absent_means_unknown and not counts["new"]:
@@ -859,6 +931,32 @@ def problems(validator, document):
     return [f"{'/'.join(map(str, error.absolute_path))}: {error.message[:300]}" for error in validator.iter_errors(document)]
 
 
+def departures_by_name(con, comparison, bfs, dates_total):
+    old, new, _ = COMPARISONS[comparison]
+    operators = operator_names(con, old, new)
+    values, modes = defaultdict(int), defaultdict(set)
+    for side, feed in (("old", old), ("new", new)):
+        for agency, name, mode, day_type, n in con.execute(
+            f"SELECT agency_id, name, mode, day_type, sum(n)::BIGINT FROM {feed}.counted JOIN {feed}.line USING (line) WHERE bfs = ? GROUP BY ALL", [bfs]
+        ).fetchall():
+            values[operators[side][agency], name, day_type, side] += n
+            modes[operators[side][agency], name].add(mode)
+    mixed = {key: found for key, found in modes.items() if len(found) > 1}
+    if mixed:
+        raise SystemExit(f"{bfs}: one line name with several modes: {mixed}")
+    return [
+        {
+            "operator": operator,
+            "name": name,
+            "day_type": day_type,
+            "mode": min(modes[operator, name]),
+            **{side: {"value": values[operator, name, day_type, side], "dates_total": dates_total[day_type, side]} for side in ("old", "new")},
+        }
+        for operator, name in sorted(modes)
+        for day_type in DAY_TYPES
+    ]
+
+
 def departure_times(con, page):
     bfs, comparison = page["municipality"]["bfs_nr"], page["timetables"]["comparison_id"]
     totals = {row["day_type"]: row for row in page["metrics"] if row["metric"] == "stop_departures"}
@@ -874,7 +972,9 @@ def departure_times(con, page):
             ).fetchall()
             day_types[day_type][side] = {"dates_total": row[side]["dates_total"], "departures": [list(pair) for pair in times]}
     hashes = {side: page["timetables"][side]["file_hash"] for side in ("old", "new")}
-    return {"comparison_id": comparison, "bfs_nr": bfs, "file_hash": hashes, "day_types": day_types}
+    dates = {(day_type, side): by_type(all_dates(con, feed, page["municipality"]["canton"]), day_type) for day_type in DAY_TYPES for side, feed in zip(("old", "new"), COMPARISONS[comparison][:2])}
+    by_name = departures_by_name(con, comparison, bfs, dates)
+    return {"comparison_id": comparison, "bfs_nr": bfs, "file_hash": hashes, "day_types": day_types, "by_name": by_name}
 
 
 def wrong_times(page, times):
@@ -888,6 +988,11 @@ def wrong_times(page, times):
                 wrong.append(f"{row['day_type']} {side}: unknown in one file only")
             elif listed and sum(dates for _, dates in listed["departures"]) != row[side].get("value", 0):
                 wrong.append(f"{row['day_type']} {side}: the list of departures does not add up to the total")
+            named = [entry[side] for entry in times["by_name"] if entry["day_type"] == row["day_type"]]
+            if sum(entry["value"] for entry in named) != row[side].get("value", 0):
+                wrong.append(f"{row['day_type']} {side}: the line names do not add up to the total")
+            if row[side]["state"] != "unknown" and {entry["dates_total"] for entry in named} - {row[side]["dates_total"]}:
+                wrong.append(f"{row['day_type']} {side}: the line names count other dates than the total")
     return wrong
 
 
@@ -920,10 +1025,10 @@ def quiet_ranking(con, matches, bfs_names, canton):
     to_id = dict(con.execute(f"SELECT line, line_id FROM {new}.line_id").fetchall())
     ranking = []
     for bfs, (name, place_canton) in bfs_names.items():
-        old_lines = serving_lines(con, old, bfs)
+        old_lines = calling_lines(con, old, bfs)
         if place_canton != canton or not old_lines:
             continue
-        new_lines = {to_id[line] for line in serving_lines(con, new, bfs)}
+        new_lines = {to_id[line] for line in calling_lines(con, new, bfs)}
         status = matches[comparison]["status"]
         differing, compared = differing_rows(con, old, new, bfs, canton, set(), {})
         ranking.append((len(differing) / compared, -compared, bfs, name, old_lines == new_lines, all(status[line] == "complete" for line in old_lines)))
@@ -954,12 +1059,17 @@ def run(arguments):
     names = {bfs: (in_force[bfs]["name"], in_force[bfs]["canton"]) for bfs in candidates}
     cantons = sorted({canton for _, canton in names.values()})
     infos, excluded = {}, {}
+    sides = {"final2026": "old", "draft2027": "draft", "final2027": "final"}
+    bases = {side: (arguments.work / feed).as_posix() for feed, side in sides.items()}
+    load_line_names(con, bases)
+    repeated_trips(con, bases)
+    print(f"repeated trips found after {time.perf_counter() - started:.0f} s", flush=True)
     for feed in FILES:
         infos[feed] = load_feed(con, arguments.work, files, feed, spill)
         excluded[feed] = load_days(con, feed, infos[feed])
         if feed.startswith("final"):
             check_holidays(con, arguments.work, feed, infos[feed], cantons)
-        load_municipalities(con, arguments.work, feed, ", ".join(map(str, candidates)))
+        load_municipalities(con, arguments.work, feed, ", ".join(map(str, candidates)), f"{sides[feed]}_twin")
         print(f"{feed} loaded after {time.perf_counter() - started:.0f} s", flush=True)
     for feed in ("final2026", "final2027"):
         print(feed, "excluded dates:", {canton: [str(date) for date in excluded[feed][canton]] for canton in cantons})
@@ -998,7 +1108,7 @@ def run(arguments):
             documents[pages / page["evidence_file"]] = proof
             if wrong:
                 raise SystemExit(f"{comparison} {bfs}: invalid\n" + "\n".join(wrong[:20]))
-            summary.append((comparison, bfs, page, notes))
+            summary.append((comparison, bfs, page, times, notes))
     index = {
         "schema_version": "1",
         "notice": NOTICE,
@@ -1022,12 +1132,12 @@ def run(arguments):
     for path in pages.rglob("*.json"):
         if path not in documents:
             path.unlink()
-    for comparison, bfs, page, notes in summary:
-        report(comparison, bfs, page, notes)
+    for comparison, bfs, page, times, notes in summary:
+        report(comparison, bfs, page, times, notes)
     print(f"{len(documents)} files after {time.perf_counter() - started:.0f} s")
 
 
-def report(comparison, bfs, page, notes):
+def report(comparison, bfs, page, times, notes):
     print(f"\n{comparison} {bfs} {page['municipality']['name']}: {page['headline']}")
     print("  lines", {f"{line['name']} {line['line_id']}": line["coverage"] and line["coverage"]["status"] for line in page["lines"]})
     for row in page["metrics"]:
@@ -1046,6 +1156,12 @@ def report(comparison, bfs, page, notes):
     print("  destinations", dict(counts))
     for row in page["changes"]:
         print("  change", row["type"], row["line_id"], row["day_type"], row["dates_affected"], "of", row["dates_compared"])
+    for row in times["by_name"]:
+        a, b = (row[side]["value"] / row[side]["dates_total"] for side in ("old", "new"))
+        if abs(a - b) >= 1:
+            print(f"  name {row['operator']} {row['name']} {row['mode']} {row['day_type']} {a:.1f} -> {b:.1f}")
+    linked = [row for row in page["direct_destinations"] if row.get("reason") == "link_only_in_one_feed"]
+    print("  only linked", [(row["place"]["name"], row["day_type"], row["old"]["dates_served"], row["new"]["dates_served"]) for row in linked])
     print("  unexplained", page["unexplained"] and page["unexplained"]["count"], notes)
 
 
