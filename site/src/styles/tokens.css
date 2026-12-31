@@ -1,0 +1,117 @@
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/fonts/atkinson-hyperlegible-next-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/fonts/atkinson-hyperlegible-next-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: only light;
+
+  --paper: #ffffff;
+  --ink: #1b1b1f;
+  --ink-soft: #5b5f66;
+  --old-area: #6f93ab;
+  --old-text: #3f6780;
+  --new: #4a1942;
+  --seam: #1b1b1f;
+  --hatch: #5b5f66;
+  --rule: #c9cdd2;
+  --control: #73777f;
+
+  --font: "Atkinson Hyperlegible Next", Verdana, sans-serif;
+  --regular: 400;
+  --bold: 700;
+
+  --text-s: 0.875rem;
+  --text-m: 1rem;
+  --text-l: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-statement: 1.75rem;
+  --text-figure: 2.5rem;
+  --text-figure-long: 2rem;
+  --text-figure-mini: 0.875rem;
+
+  --leading-text: 1.5;
+  --leading-tight: 1.2;
+  --leading-figure: 1;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --space-18: 4.5rem;
+
+  --page-margin: 1rem;
+  --page-width: 63.5rem;
+  --measure: 38rem;
+  --block-gap: var(--space-12);
+  --column-gap: 2.5rem;
+  --seam-gap: 0.5rem;
+
+  --line: 1px;
+  --line-strong: 3px;
+  --radius: 0;
+  --target: 2.75rem;
+  --target-inline: 1.5rem;
+
+  --focus-width: 3px;
+  --focus-offset: 2px;
+  --focus-color: var(--ink);
+
+  --seam-width: 1px;
+  --mark-thickness: 2px;
+  --day-width: 312px;
+  --mini-width: 104px;
+  --mini-gap: 8px;
+}
+
+@media (min-width: 66.5em) {
+  :root {
+    --text-l: 1.25rem;
+    --text-xl: 1.75rem;
+    --text-statement: 2.75rem;
+    --page-margin: 1.5rem;
+    --block-gap: var(--space-18);
+    --seam-gap: 0.75rem;
+  }
+}
+
+@media print {
+  :root {
+    --ink-soft: #3a3d42;
+    --rule: #8a8f96;
+    --text-s: 8.5pt;
+    --text-m: 10pt;
+    --text-l: 11pt;
+    --text-xl: 13pt;
+    --text-statement: 20pt;
+    --text-figure: 20pt;
+    --text-figure-long: 16pt;
+    --page-margin: 0;
+    --page-width: 182mm;
+    --block-gap: 7mm;
+    --column-gap: 4mm;
+    --text-figure-mini: 7.5pt;
+    --day-width: 58mm;
+    --mini-width: 26mm;
+    --mini-gap: 2mm;
+  }
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
+}

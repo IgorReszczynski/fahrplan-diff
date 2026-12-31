@@ -1,0 +1,214 @@
+= Design system for the website
+
+Written on 31 December 2026. It turns link:strategy.adoc[the strategy] into sizes, colours and behaviour. The strategy decides words and meaning, this document decides the look. The values are in `site/src/styles/tokens.css`. The drawings were tried with real departures of the timetables for 2026 and 2027 in Dozwil (30 departures a day), Thundorf TG (226) and Ostermundigen (4’405). These three figures count every date, public holidays included, so the published figures can differ.
+
+== Five rules that make the look
+
+. *One seam.* A vertical line of 1 px in the ink colour. On a phone it stands at the centre of the screen, on a desktop at the centre of the page, where the drawing for Saturday has its own seam. Every pair of old and new sits on it: old right-aligned against it, new left-aligned from it.
+. *Old is faded and regular, new is dark and bold.* The weight repeats the colour, so the pair stays readable in grey.
+. *White paper and lines.* No cards, no shadows, no gradients, no rounded corners, no icons, no coloured boxes. A block is separated by space, a row by a line.
+. *Large only twice.* The main statement and the two departure figures. All other text is 14 to 22 px on a phone and 14 to 28 px on a desktop.
+. *No motion.* Nothing slides, fades or counts up. An opened block is there at once.
+
+== Tokens
+
+Components use the custom properties and never a raw value. The only breakpoint is `66.5em` (1064 px): three drawings of 312 px, two gaps of 40 px and two margins of 24 px. A media query cannot read a custom property, so the number is repeated there. Between 361 and 1063 px the phone layout stays, with text at most `--measure` wide and the drawing in the centre.
+
+[%header,cols="2,1,3,2"]
+|===
+|Role |Value |Use |Contrast on white
+|`--ink` |`#1B1B1F` |Text, links, seam, focus |17.17
+|`--ink-soft` |`#5B5F66` |Secondary text, hour labels |6.42
+|`--old-text` |`#3F6780` |Every old value set as text |6.06
+|`--old-area` |`#6F93AB` |Old marks and areas, *never text* |3.26, graphics need 3
+|`--new` |`#4A1942` |New marks, areas and text |13.92
+|`--hatch` |`#5B5F66` |Hatching for "unbekannt" |6.42
+|`--control` |`#73777F` |Border of the search field and its list |4.49, controls need 3
+|`--rule` |`#C9CDD2` |Lines between rows, decoration only |1.60, carries no meaning
+|===
+
+Other pairs: white on `--ink` 17.17 (chosen suggestion), `--old-area` on `--new` 4.27 (old outline over the plain new field). In print `--ink-soft` is `#3A3D42` (10.90) and `--rule` is `#8A8F96` (3.26). Old and new are neighbours only with the seam and 2 px of white between them.
+
+[%header,cols="2,1,1,4"]
+|===
+|Type token |360 px |1100 px |Use
+|`--text-statement` |28 |44 |Main statement, bold, line height 1.12, at most 22 characters wide, `text-wrap: balance`
+|`--text-figure` |40 |40 |Departure figures up to 5 characters
+|`--text-figure-long` |32 |32 |Departure figures from 6 characters. If one figure on the page needs it, all take it
+|`--text-xl` |22 |28 |Municipality name, block headings, bold
+|`--text-l` |18 |20 |Sentence below the statement, day type headings, "unbekannt" and "kein Angebot" in place of a figure
+|`--text-m` |16 |16 |Text, table values
+|`--text-s` |14 |14 |Dates, first and last time, notes. Nothing is smaller on a screen
+|===
+
+* *Figures* always have `font-variant-numeric: tabular-nums`. The default figures of the font are proportional.
+* *Lines:* `--line` 1 px between rows, `--line-strong` 3 px below the chosen day type, below the search field and above opened source rows.
+* *Focus:* an ink outline of 3 px, 2 px away, on every control. Do not remove or recolour it.
+* *Targets:* 44 px high (`--target`) for links in header and lists, day types, suggestions and groups. A number inside a row is at least 24 px high (`--target-inline`), rows are at least 40 px apart.
+
+=== Font
+
+Atkinson Hyperlegible Next, version 2.001, SIL Open Font License 1.1. Checked in the file: the feature `tnum` exists, and in both weights all ten figures are then 632 units wide. The licence reserves no font name, so the cut files may keep it.
+
+[%header,cols="4,1,3"]
+|===
+|File in `site/public/fonts` |Size |Content
+|`atkinson-hyperlegible-next-400.woff2` |12.9 kB |Basic Latin, Latin-1, Latin Extended-A, the dashes and quotes we need
+|`atkinson-hyperlegible-next-700.woff2` |13.5 kB |The same
+|`OFL.txt` |4.4 kB |Licence text
+|===
+
+The variable font with the same characters is 37.6 kB, so two fixed weights are smaller. Preload both. The font has no arrows: write "früher" and "später", and draw the mark of a closed group with borders. Its zero always has a slash, there is no other form in the file.
+
+== The main graphic
+
+*Purpose:* show the day on both sides of the seam, so that a change breaks the symmetry. The build writes it as SVG. No script draws it, and it does not depend on the width of the window.
+
+=== Geometry
+
+All values are px of the SVG. They live in one constant of the drawing code. The CSS knows only the widths `--day-width` and `--mini-width`.
+
+[%header,cols="4,2,2"]
+|===
+|Value |Main, 312 wide |Small, 104 wide
+|Seam from the left edge |156 |52
+|First px of a side, from the seam |2 |2
+|Longest row of a side |118 |48
+|Column for hour labels, both outer edges |34 |none
+|Height of one hour |24 |12
+|Row: height and duration |2 px, 5 minutes |2 px, 10 minutes
+|===
+
+The same drawing is used at 360 and 1100 px. On a phone it stands alone in the centre, on a desktop three stand in a row. At 320 px it reaches 4 px from the edge and still needs no sideways scrolling.
+
+=== From the data to the marks
+
+. *Input:* per day type and side a list of minute and number of dates `n`, and `dates_total`.
+. *Time axis:* from the full hour of the earliest mark to the end of the hour of the latest one, over all day types and comparisons on the page. Minutes count from midnight of the operating day and may pass 1440. Nothing is cut off. Dozwil gets 16 hours (384 px), Thundorf 20 (480 px), Ostermundigen 30 (720 px).
+. *Row:* `row = floor((minute - start) / 5)`.
+. *Stacking:* the marks of one row lie end to end, outwards from the seam. The length of the row is `sum(n) / dates_total * L`. A departure on half of the dates adds half a mark. So the area of a side is proportional to its departures per day.
+. *Length of one mark:* `L = min(40, 118 / longest row)`, where the longest row is the largest `sum(n) / dates_total` on the page. One `L` for the whole page. The limit of 40 px keeps a village from looking like a bar chart.
+. *Small drawing:* the same axis, and `L * 48 / 118 / 2`, because its rows hold twice the time. The old side then has the same shape in both drawings.
+. *Smallest row:* 2 px, so that a departure on a single date stays visible. It is the only place where the area is slightly too large.
+. *Gap:* if `L` is at least 8 px, the last 2 px of each mark stay white. Below that no gap.
+
+[%header,cols="2,2,2,3,2"]
+|===
+|Municipality, Monday to Friday |Departures per day |`L` |What one sees |SVG
+|Dozwil |29.5 and 29.7 |40 px |Single marks |1.4 kB
+|Thundorf |226 and 226.3 |23.6 px |Marks in stacks of up to 5 |3.1 kB
+|Ostermundigen |4’405.2 and 4’419.9 |3.6 px |One shape with teeth, up to 33 departures in a row |8.2 kB
+|===
+
+*When marks merge.* Rows touch each other, therefore the change from marks to an area needs no second form and no limit. Below about 8 px a single departure can no longer be counted. The figure above the drawing and the table give the number. A shift smaller than 5 minutes may be invisible, and one across a row border moves by 2 px. A departure never disappears through a shift.
+
+*Drawing code.* One `path` per side, one subpath per row, `stroke-width` 2, `stroke-dasharray` of `L - 2` and `2` for the gaps, `shape-rendering: crispEdges`. Dashes start again with every subpath.
+
+=== Labels
+
+* Above the drawing, on the seam: the year (16 px), the departures per day, the first departure (14 px). Below it: the last departure (14 px). These come from `metrics`, not from the marks. The seam runs through all of them without a break.
+* Hours at 3, 6, 9 and so on, two digits, on both outer edges, 14 px, `--ink-soft`. After 21 follow 00 and 03. No grid lines: a line would look like a departure.
+* The caption stands below, 16 px, with the words of the strategy.
+
+=== States
+
+[%header,cols="2,4,3"]
+|===
+|State |Drawing |Words
+|Value, final or confirmed |Solid marks on both sides |Year, figure, first, last
+|"nicht bestätigt" |The new side is broken: 2 px on, 2 px off, every second row shifted by 2 px, the last 2 px of a row always on. A village shows dotted marks, a town a screen like in a newspaper |"nicht bestätigt" bold, 14 px, directly below the new figure, in front of the first time
+|"unbekannt" |The whole side, 118 px wide and as high as the axis, hatched at 45 degrees, line 1.5 px, distance 8 px |"unbekannt" in place of the figure, no times
+|"kein Angebot" |Nothing beside the seam |"kein Angebot" in place of the figure, no times
+|Final, not comparable |As "Value" |{reason} below the drawing
+|===
+
+The strategy asks for a dashed outline for "nicht bestätigt". Around single marks an outline of 2 px turns into noise, so here the mark itself is broken. The outline stays for the plain field. In a greyscale screenshot the four states differ by their drawing alone.
+
+=== Without the list of departures
+
+* *Plain field:* one rectangle per side. Top edge first departure, bottom edge last, width `value / largest value * 98`. A lane of 20 px beside the seam holds the event marks: 14 px long and 2 px thick, 7 px if only some dates are affected. A moved trip is a line of 2 px across both lanes. Outline of the old year on the new side: 2 px, `--old-area`. Not confirmed: outline of 2 px in `--new`, dashes 6 and 4, no fill. The lanes are a specification, they have not been drawn yet.
+* *No first or last time:* one row of 16 px per day type, two bars from the seam, no axis, and the sentence of the strategy. Not drawn yet either.
+* The last sentence of the caption belongs only to this form.
+
+*Keyboard and screen reader:* the SVG has `role="img"` and the sentence of the strategy as its name. It cannot be focused. The two figures above it are number buttons. *Do not* add a tooltip, zoom, animation, a legend with colour squares or a mark for "gone" and "new".
+
+== Components
+
+=== Header
+
+Name on the left (16 px, bold), "Suche" on the right, 52 px high. From 1064 px also "So funktioniert es" and "Quellen und Grenzen", 72 px high. On a phone these two are in the footer. Links are underlined. The header does not stick, so it never covers the focus. First element is a skip link to `main`, visible on focus. *Do not* put a menu button or a logo here.
+
+=== Search field and suggestions
+
+* *Anatomy:* a visible label above, 18 px bold. Field 52 px high, border 1 px `--control`, lower border 3 px ink, 480 px wide at most. The list touches the field, border 1 px. One suggestion: 44 px at least, name on the left, canton on the right in 14 px, below it the sentence for a former name.
+* *States:* empty, typing, chosen (white on ink), no match (headline and sentence below the field, no box, no colour), focus. At most 8 suggestions, names that begin with the input first. "ue" also finds "ü".
+* *Keyboard:* pattern combobox with a list. Down and Up move, Enter opens the municipality, Escape closes the list and keeps the text, Tab leaves. The focus stays in the field, `aria-activedescendant` names the suggestion.
+* *Screen reader:* suggestion as "Testwil, Thurgau" (invented). "No match" is in a region with `role="status"` that exists from the start.
+* Without a script the field is absent and the list of all municipalities below does the work: one column at 360 px, three at 1100 px, 44 px per link, ordered by name.
+* *Do not* use the placeholder as a label, or open a page while the user types.
+
+=== Municipality heading
+
+Name as `h1` (`--text-xl`), canton below in `--ink-soft`. Then both timetables on the seam, 14 px: "Fahrplan 2026" bold, "Stand 10. Dezember 2025" below. For a draft a third line on the new side: "Entwurf, kann noch ändern". On a desktop the pair is centred on the page and shares its first line with the canton. *Do not* add a coat of arms.
+
+=== Main statement
+
+`h2` in `--text-statement`, sentence in `--text-l`, 8 px apart, left-aligned. Distance above: 24 px, on a desktop 48 px. The longest headline takes four lines at 360 px, and the figures still end at about 560 of 740 px. *Do not* colour it by gain or loss, and do not add an arrow.
+
+=== Day type switch
+
+Three radio buttons in a `fieldset`, shown as words, 16 px, 44 px high, 24 px apart. The chosen one is bold with a line of 3 px below. Arrow keys change it, as in every radio group. `:has(:checked)` shows the matching drawing, no value is stored. The switch only exists with a script and below 1064 px. Otherwise all three drawings are visible, each with its day type as `h3`. *Do not* build it with tab roles: without a script there are no tabs.
+
+=== Coverage list
+
+Headline as `h2`. First each open line in a row of its own: name bold in a column of 56 px, operator, below it the reason in 14 px. Then the compared lines, one row per operator, all names in bold and in natural order. So 9 compared lines need 4 rows. At 1100 px it is the left half, the look back the right half, 80 px between them. If it is a draft, the date of the confirmation is part of the reason, so lines are only joined if the date is the same. *Do not* close this list by default.
+
+=== Look back at the draft
+
+`h2`, sentence, three small drawings side by side (104 px each, 8 px apart), also at 360 px. Above each the day type and both figures in 14 px. A figure with more than 7 characters does not fit beside its neighbour: then the three stand below each other. New side always broken. Below: the line in 14 px that names the sides, then the lines that were missing. *Do not* show a difference.
+
+=== Change list per line
+
+One `details` per line, all closed, losses first. Summary: 48 px high, bold, a chevron of two borders on the right. An entry has the event (16 px), stop and day type (14 px), then old and new time on the seam. If one side has no time, it stays white, because the event already says it. The groups open with Enter or Space. Screen reader: "alt" and "neu" come from hidden words before each time. *Do not* draw arrows or strike a time through.
+
+=== Number table
+
+* A real `table`, one `tbody` per day type with a `th` for the group. Columns: name, old, new, difference.
+* *1100 px:* name from the left edge, old and new 136 px each on both sides of the seam, difference on the right.
+* *360 px:* CSS grid per row. Name over the full width, below it old and new on the seam, below the new value the difference in 14 px. The head is only visually hidden. Because `display: grid` can remove the table semantics, every element also gets its ARIA role (`table`, `row`, `rowheader`, `cell`).
+* The difference is calculated from the two *shown* values. Otherwise Thundorf reads 226, 226.3 and "0.2 mehr".
+* "unbekannt", "kein Angebot" and "nicht bestätigt" stand as words in the cell. An unconfirmed value has "nicht bestätigt" in place of a difference.
+* *Do not* add stripes, sorting, coloured cells or sideways scrolling.
+
+=== Destinations
+
+Four groups. "Gone" stands left of the seam in `--old-text`, "new" right of it in `--new`, bold. "Not comparable" below over the full width with its reason. "Kept" is last, a closed `details` with the names as running text. Alphabetical order. An empty group is left out.
+
+=== Number button and source rows
+
+* *Look:* the number itself with a dotted underline of 1 px in its own colour, on hover solid and 2 px. No border, no icon.
+* *Behaviour:* a `button` with `aria-expanded` and `aria-controls`. Enter or Space opens the rows directly below the drawing or the table row, over the full width, between a line of 3 px and one of 1 px. The focus stays on the button. Only one is open at a time. "Schliessen" at the end returns the focus to the number.
+* *Rows:* name and value in two columns, 14 px, one block per source row. From 1064 px a table.
+* *Name for the screen reader:* metric, value, year, day type, for example, invented, "Letzte Abfahrt 22.40 Uhr, 2026, Montag bis Freitag, Quelle zeigen".
+* *Loading:* the button gets `aria-busy`, nothing moves. *Error:* headline, sentence and "Nochmals laden" in the same place, with `role="alert"`.
+* *Do not* use a dialog, and do not fetch before the click. Without a script the number is plain text, with a link to the evidence file below the table.
+
+=== Notice and footer
+
+Ink line above, 14 px, `--measure` wide. Notice, source, data version, then the links, 44 px high each. The footer is on every page and also in print.
+
+=== Empty and error states
+
+Always a bold sentence of 18 px and an explanation of 16 px at the place of the missing content, left-aligned. No picture, no frame, no warning sign, no red. The page for a wrong address has only the search field.
+
+=== Print
+
+A4 portrait, margins of 14 mm. The three drawings stand side by side, 58 mm wide each, in small 26 mm. Page 1 has heading, statement, drawings and caption, page 2 coverage and look back, then the table. Header links, switch and "Schliessen" are absent, numbers lose their underline. All groups are open: `details::details-content { content-visibility: visible; block-size: auto }`, for older browsers a `beforeprint` handler sets `open`. The seam uses a background, so it needs `print-color-adjust: exact`. `break-inside: avoid` for drawings and rows.
+
+== Words the strategy does not have yet
+
+They were needed in the trial and are proposals until the strategy takes them over: "Links {A}, rechts der Entwurf, nicht bestätigt." below the small drawings, "Tag" as the hidden name of the switch, "Abfahrten pro Tag" and "Erste Abfahrt" as table rows, "gleich", "{n} mehr", "{n} weniger", the singular "1 Minute" and "1 Eintrag", "Schliessen", "Quelle zeigen", and the names in the source rows: "Datei", "Zeile", "Linie", "Haltestelle", "Zeit", "Tage".
+
+== Not checked
+
+No screen reader and no real phone was used. Only Chrome 159 was tried, at 320, 360 and 1100 px and as a PDF turned to grey. Destinations, the lanes of the plain field, the bars without times and the example on the search page are specified but were not drawn.

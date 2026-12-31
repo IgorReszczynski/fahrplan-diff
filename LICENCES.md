@@ -6,6 +6,8 @@ Read on 31 December 2026. This is our reading of the terms, not a legal verdict.
 
 The code and the documents in this repository are under the [MIT licence](LICENSE). It does not cover the data below. Each source keeps its own terms, also for figures taken from it.
 
+The font Atkinson Hyperlegible Next in `site/public/fonts` is under the [SIL Open Font License 1.1](site/public/fonts/OFL.txt). The files are cut to the characters we need. © The Atkinson Hyperlegible Next Project Authors.
+
 ## Data we use
 
 | Source | What for | Terms | Attribution to show |
