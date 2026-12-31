@@ -26,7 +26,8 @@ function perDay(row: NamedDepartures): { dayType: DayType; old: number; new: num
   const shown = shownPerDay({ state: "value", ...row.old }, { state: "value", ...row.new });
   const only = row.old.value === 0 || row.new.value === 0;
   const round = (value: number | null) => (only && (value ?? 0) >= ROUND_FROM ? Math.round(value ?? 0) : (value ?? 0));
-  return { dayType: row.day_type, old: round(shown.old), new: round(shown.new) };
+  const rare = (side: Side) => round(shown[side]) || row[side].value / row[side].dates_total;
+  return { dayType: row.day_type, old: rare("old"), new: rare("new") };
 }
 
 export function openDraft(file: MunicipalityFile): boolean {
@@ -37,9 +38,34 @@ export function notInData(file: MunicipalityFile): Set<string> {
   return new Set(file.lines.filter((line) => line.coverage?.status === "absent_unexplained").map((line) => line.name));
 }
 
+function served(rows: NamedDepartures[], side: Side): boolean {
+  return rows.some((row) => row[side].value > 0);
+}
+
+function group<Key>(rows: NamedDepartures[], keyOf: (row: NamedDepartures) => Key): Map<Key, NamedDepartures[]> {
+  const groups = new Map<Key, NamedDepartures[]>();
+  for (const row of rows) groups.set(keyOf(row), [...(groups.get(keyOf(row)) ?? []), row]);
+  return groups;
+}
+
+function joinOperators(rows: NamedDepartures[]): NamedDepartures[] {
+  const operators = [...group(rows, ({ operator }) => operator).values()].filter((own) => served(own, "old") || served(own, "new"));
+  const before = operators.find((own) => !served(own, "new"));
+  const after = operators.find((own) => !served(own, "old"));
+  if (operators.length !== 2 || !before?.[0] || !after?.[0]) return operators.flat();
+  const operator = `${before[0].operator}, neu ${after[0].operator}`;
+  return DAY_TYPES.flatMap((day) => {
+    const old = before.find((row) => row.day_type === day);
+    const now = after.find((row) => row.day_type === day);
+    const row = old ?? now;
+    return row ? [{ ...row, operator, old: (old ?? row).old, new: (now ?? row).new }] : [];
+  });
+}
+
 export function namedLines(file: MunicipalityFile, departures: DeparturesFile): NamedLine[] {
   const lines = new Map<string, NamedLine>();
-  for (const row of departures.by_name) {
+  const numbers = group(departures.by_name, ({ name, mode }) => JSON.stringify([name, mode]));
+  for (const row of [...numbers.values()].flatMap(joinOperators)) {
     if (row.old.value === 0 && row.new.value === 0) continue;
     const key = JSON.stringify([row.operator, row.name, row.mode]);
     const line = lines.get(key) ?? { name: row.name, operator: row.operator, days: [], largest: 0 };
@@ -60,17 +86,12 @@ export function splitByDifference(lines: NamedLine[]): { differing: NamedLine[];
   };
 }
 
-function served(rows: NamedDepartures[], side: Side): boolean {
-  return rows.some((row) => row[side].value > 0);
-}
-
 function servedDaily(rows: NamedDepartures[], side: Side): boolean {
   return rows.some((row) => perDay(row)[side] >= DIFFERS_FROM);
 }
 
 export function goneAndNew(file: MunicipalityFile, departures: DeparturesFile): { gone: string[]; added: string[] } {
-  const numbers = new Map<string, NamedDepartures[]>();
-  for (const row of departures.by_name) numbers.set(row.name, [...(numbers.get(row.name) ?? []), row]);
+  const numbers = group(departures.by_name, ({ name }) => name);
   const missing = openDraft(file) ? new Set<string>() : notInData(file);
   const without = (from: Side, to: Side) => {
     if (!DAY_TYPES.every((day) => known(file, day, to))) return [];

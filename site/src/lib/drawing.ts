@@ -184,6 +184,19 @@ function empty(state: SideState): SideDrawing {
   return { state, solid: "", dash: null, broken: null, field: null, hatch: null };
 }
 
+function hasGaps(mark: number): boolean {
+  return mark >= SHAPE.gapFrom;
+}
+
+export function marksTouch({ file, departures }: Comparison, scale: Scale): boolean {
+  if (scale.form !== "marks" || !departures || hasGaps(round(scale.mark))) return false;
+  return departuresOf(file).some((metric) =>
+    SIDES.some(
+      (side) => stateOf(metric, side) === "value" && [...lengths(listOf(departures, metric.day_type, side), SHAPE.main.rowMinutes, 0).values()].some((inRow) => inRow > 1),
+    ),
+  );
+}
+
 export function draw(comparison: Comparison, dayType: DayType, scale: Scale, size: Size): Drawing {
   const { file, departures } = comparison;
   const shape = SHAPE[size];
@@ -208,7 +221,7 @@ export function draw(comparison: Comparison, dayType: DayType, scale: Scale, siz
       return {
         ...drawing,
         solid: path(rows, name, shape.seam),
-        dash: mark >= SHAPE.gapFrom ? `${round(mark - SHAPE.gap)} ${SHAPE.gap}` : null,
+        dash: hasGaps(mark) ? `${round(mark - SHAPE.gap)} ${SHAPE.gap}` : null,
       };
     }
     const value = metric[name];

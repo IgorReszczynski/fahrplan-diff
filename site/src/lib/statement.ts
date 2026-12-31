@@ -1,4 +1,4 @@
-import { date, list, number, shownDifference, shownPerDay } from "./format.ts";
+import { countDifference, date, list, number, shownDifference, shownPerDay } from "./format.ts";
 import { DAY_NAME, DAY_TYPES, ON_DAY, reasonText } from "./labels.ts";
 import type { DayType, Metric, MunicipalityFile } from "./types.ts";
 
@@ -74,11 +74,47 @@ function firstReason(file: MunicipalityFile, metrics: Metric[]): string {
   return reasonText(reason, isDraft(file));
 }
 
-function changeOfDay(day: Day, year: number): string {
-  const on = capital(ON_DAY[day.dayType]);
-  if (day.metric.new.state === "no_service") return `${on} fährt ${year} nichts mehr.`;
-  if (day.metric.old.state === "no_service") return `${on} gibt es neu Abfahrten.`;
-  return `${on} sind es im Schnitt ${number(day.new)} Abfahrten pro Tag statt ${number(day.old)}.`;
+function serviceChange(day: Day, year: number): string | null {
+  const served = { old: day.metric.old.state === "value", new: day.metric.new.state === "value" };
+  if (served.old === served.new) return null;
+  return `${capital(ON_DAY[day.dayType])} ${served.old ? `fährt ${year} nichts mehr` : "gibt es neu Abfahrten"}`;
+}
+
+function verb(amount: number): string {
+  return amount === 1 ? "ist es" : "sind es";
+}
+
+function firstChange(day: Day, year: number): { headline: string; sentences: string[] } {
+  const service = serviceChange(day, year);
+  const difference = shownDifference(day.old, day.new);
+  if (service && difference === 0) return { headline: service, sentences: [] };
+  const amount = Math.abs(difference);
+  const words = [capital(ON_DAY[day.dayType]), `${number(amount)}\u00a0${amount === 1 ? "Abfahrt" : "Abfahrten"}`, difference > 0 ? "mehr" : "weniger"];
+  if (day.dayType === "weekday") words.push("pro Tag");
+  return { headline: words.join(" "), sentences: [service ? `${service}.` : `Im Schnitt ${verb(day.new)} ${number(day.new)} statt ${number(day.old)}.`] };
+}
+
+function result(day: Day): string {
+  if (step(day) !== 0) return countDifference(day.old, day.new);
+  return day.old === day.new ? "gleich viele" : "fast gleich viele";
+}
+
+function verbOf(day: Day): string {
+  return verb(Math.abs(shownDifference(day.old, day.new)));
+}
+
+function otherDays(days: Day[], year: number): string[] {
+  const service = days.flatMap((day) => serviceChange(day, year) ?? []).map((sentence) => `${sentence}.`);
+  const [first, second] = days.filter((day) => day.metric.old.state === "value" && day.metric.new.state === "value");
+  if (!first) return service;
+  const one = ON_DAY[first.dayType];
+  if (!second) return [`${capital(one)} ${verbOf(first)} ${result(first)}.`, ...service];
+  if (step(first) === 0 && result(first) === result(second)) {
+    const two = first.dayType === "saturday" ? DAY_NAME[second.dayType] : ON_DAY[second.dayType];
+    return [`${capital(one)} und ${two} sind es ${result(first)}.`];
+  }
+  const again = verbOf(first) === verbOf(second) ? "" : `${verbOf(second)} `;
+  return [`${capital(one)} ${verbOf(first)} ${result(first)}, ${ON_DAY[second.dayType]} ${again}${result(second)}.`];
 }
 
 function openLines(file: MunicipalityFile): string {
@@ -164,13 +200,11 @@ export function mainStatement(file: MunicipalityFile): Statement {
       sentence: `${old} waren es ${ON_DAY[served.dayType]} im Schnitt ${number(served.old)} pro Tag.`,
     };
   }
-  if (towards === "mixed") {
-    const names = (wanted: number) => list(days.filter((day) => step(day) === wanted).map((day) => DAY_NAME[day.dayType]));
-    return { headline: `Je nach Tag mehr oder weniger Abfahrten als ${old}`, sentence: `Mehr: ${names(1)}. Weniger: ${names(-1)}.` };
-  }
   const first = days.find((day) => step(day) !== 0);
   if (first) {
-    return { headline: `${towards === "fewer" ? "Weniger" : "Mehr"} Abfahrten als ${old}`, sentence: changeOfDay(first, now) };
+    const { headline, sentences } = firstChange(first, now);
+    const others = otherDays(days.filter((day) => day !== first), now);
+    return { headline, sentence: [...sentences, ...others].join(" ") || null };
   }
   const rest =
     hasNamedEvent(file) || file.unexplained

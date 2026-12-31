@@ -63,10 +63,19 @@ export function openLines(file: MunicipalityFile): Line[] {
   return file.lines.filter((line) => line.coverage?.status !== "complete").toSorted((a, b) => natural(a.name, b.name));
 }
 
-export function comparedLines(file: MunicipalityFile, describe: (line: Line) => string): { operator: string; status: string; names: string[] }[] {
-  const groups = new Map<string, { operator: string; status: string; names: string[] }>();
-  for (const line of file.lines) {
-    if (line.coverage?.status !== "complete") continue;
+export function comparedLines(file: MunicipalityFile): Line[] {
+  return file.lines.filter((line) => line.coverage?.status === "complete");
+}
+
+export interface LineGroup {
+  operator: string;
+  status: string;
+  names: string[];
+}
+
+export function groupLines(lines: Line[], describe: (line: Line) => string): LineGroup[] {
+  const groups = new Map<string, LineGroup>();
+  for (const line of lines) {
     const status = describe(line);
     const key = JSON.stringify([line.operator, status]);
     const group = groups.get(key) ?? { operator: line.operator, status, names: [] };
@@ -75,4 +84,9 @@ export function comparedLines(file: MunicipalityFile, describe: (line: Line) => 
   }
   for (const group of groups.values()) group.names.sort(natural);
   return [...groups.values()].sort((a, b) => natural(a.names[0] ?? "", b.names[0] ?? ""));
+}
+
+export function onlyMatchOpen(file: MunicipalityFile): boolean {
+  const open = openLines(file);
+  return open.length > 0 && open.every(({ coverage }) => coverage === null || coverage.status === "line_match_uncertain");
 }

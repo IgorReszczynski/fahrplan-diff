@@ -10,6 +10,10 @@ export function number(value: number): string {
   return decimal === undefined ? grouped : `${grouped}.${decimal}`;
 }
 
+export function lineNumber(value: number): string {
+  return value > 0 && value < 0.05 ? "unter 0.1" : number(value);
+}
+
 function perDay(side: StateValue): number | null {
   return side.state === "value" ? side.value / side.dates_total : null;
 }

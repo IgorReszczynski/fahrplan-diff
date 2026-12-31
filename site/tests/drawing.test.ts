@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { caption } from "../src/lib/caption.ts";
 import { SHAPE, draw, rowsOf, scaleOf, type Drawing, type Size } from "../src/lib/drawing.ts";
 import { DAY_TYPES } from "../src/lib/labels.ts";
 import type { Comparison } from "../src/lib/load.ts";
@@ -89,6 +90,31 @@ test("nothing is cut off, and the longest row fills the side", () => {
   const list = dense[0]?.departures?.day_types.weekday.old;
   assert.ok(list);
   assert.ok(Math.abs(Math.max(...rowsOf(list, scale, "main").map(({ length }) => length)) - SHAPE.main.longest) < 0.01);
+});
+
+function rush(perRow: number): Comparison {
+  const town = comparison("final", 9001);
+  const list = town.departures?.day_types.weekday.old;
+  assert.ok(list);
+  list.departures = Array.from({ length: perRow }, () => [480 * 60, list.dates_total]);
+  return town;
+}
+
+test("the caption says that marks run into each other exactly when they are drawn without a gap", () => {
+  const sentence = "Jeder Strich ist eine Abfahrt. Hier sind es so viele, dass die Striche ineinander übergehen. Kürzere Striche";
+  const seen = [comparison("final", 9001), rush(14), rush(15), rush(60)].map((one) => {
+    const scale = scaleOf([one]);
+    return { gap: draw(one, "weekday", scale, "main").sides.old.dash !== null, said: caption(one, scale).includes(sentence) };
+  });
+  assert.deepEqual(seen, [
+    { gap: true, said: false },
+    { gap: true, said: false },
+    { gap: false, said: true },
+    { gap: false, said: true },
+  ]);
+  const quiet = comparison("final", 9001);
+  assert.ok(!caption(quiet, scaleOf([quiet, rush(60)])).includes("ineinander"));
+  assert.ok(!caption(comparison("final", 9005), scaleOf([comparison("final", 9005)])).includes("ineinander"));
 });
 
 test("the axis covers full hours over all day types and both comparisons", () => {
