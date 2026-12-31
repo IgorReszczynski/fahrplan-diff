@@ -61,7 +61,7 @@ Draft against final timetable of the same year, on lines of the draft: for 2026 
 === Four causes, with real cases
 
 A line ends too early in the file:: The S12 Langenthal to St. Urban runs in the draft only until 9 January 2027. St. Urban would have lost all of its trains. The HRDF draft of 22 May has the same end date, so this comes from the delivery and not from one format. The final timetable has the full year.
-The new line is missing:: In Ostermundigen line 10 was cut in the draft, 961,377 departures a year. Its replacement, line 15 with 963,875 departures, was not in the draft. Read alone, the draft says that Ostermundigen loses 65 % of its departures.
+The new line is missing:: In Ostermundigen line 10 was cut in the draft, 961,377 departures a year. Line 15, with 963,875 departures at the same stops, was not in the draft. It replaces line 10 only as far as Bern station: direct trips to Köniz fall from 297 to 74 on a weekday. Read alone, the draft says that Ostermundigen loses 65 % of its departures.
 Trips are missing on a line that is there:: Line 470 Romont to Fribourg has 2,148 journeys in the draft, and 9,877 in the final timetable.
 A change that starts later:: Tram 6 in Basel leaves out the stop Zoo Bachletten in the draft for almost all trips of the whole year. In the final timetable this starts in April 2027. Before that the stop has about 275 departures a day. A comparison of one day in March shows a loss that comes only later.
 
