@@ -8,7 +8,7 @@ Accepted on 31 December 2026
 
 A draft leaves things out. Only long-distance and publicly financed lines must be in it, and trains without a conflict-free path are missing, as the https://www.bav.admin.ch/dam/de/sd-web/sT2ZuG0U28oh/termine-fristen-fahrplan-bestellverfahren-trassenvergabe.pdf[letter of the Federal Office of Transport] says. In 2026 and 2027 more than half of the operators in the final file were not in the spring draft. An omission looks exactly like a cut.
 
-For 2027, 80 municipalities had all lines in the draft and at least 2% fewer departures. In 31 of them no loss came. No sign in the draft separates the two groups. See the link:../data-audit-results.adoc[audit].
+For 2027, 80 municipalities had all lines in the draft and at least 2% fewer departures. In 31 of them no loss came. The signs we tested in the draft do not separate the two groups. See the link:../data-audit-results.adoc[audit].
 
 == Decision
 

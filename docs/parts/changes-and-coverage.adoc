@@ -59,7 +59,7 @@ The first rule that fits decides.
 
 Then the scope is applied. If a line shares a scope with an uncertain line, it becomes uncertain. An unconfirmed neighbour does not lower a confirmed line, because the confirmation already says what replaces it.
 
-* *Why a confirmation.* In 80 municipalities all lines were in the draft for 2027, and it showed at least 2% fewer departures. In 31 of them no loss came, and no sign in the files of May tells them apart. See the link:../data-audit-results.adoc[audit].
+* *Why a confirmation.* In 80 municipalities all lines were in the draft for 2027, and it showed at least 2% fewer departures. In 31 of them no loss came, and the signs we tested in the files of May do not tell them apart. See the link:../data-audit-results.adoc[audit].
 * *What is asked.* "Does this line run in the new year as this draft shows, and does another line take over its trips?" The answer has a date and a reference to the document. A new draft needs a new answer. The last answer of each organisation counts, and one "incomplete" is enough to block.
 * *Replacement.* In Ostermundigen the draft cut line 10, and its new line 15 was not in the draft. The operator could truthfully confirm the cut, so the second question is mandatory. If line 15 is missing, no loss is stated for line 10, and none of its stops counts as closed. If it is in the draft, both lines must be in one scope, so that trips are matched across them.
 * *Missing lines.* A confirmation does not help a line that is not in the draft. Its status stays "absent".

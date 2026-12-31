@@ -35,12 +35,16 @@ def write_feed(folder, year, trips, frequencies=()):
 
 @pytest.fixture
 def measure(tmp_path):
-    def run(old, draft, final, period="2026-03-10:2027-03-09", frequencies=()):
+    def run(old, draft, final, period="2026-03-10:2027-03-09", frequencies=(), journeys=False):
         write_feed(tmp_path / "old", "2026", old)
         write_feed(tmp_path / "draft", "2027", draft, frequencies)
         write_feed(tmp_path / "final", "2027", final, frequencies)
-        done = subprocess.run([sys.executable, "-I", str(SCRIPT), str(tmp_path), "old", "draft", "final", period], capture_output=True, text=True)
+        what = "--journeys" if journeys else period
+        done = subprocess.run([sys.executable, "-I", str(SCRIPT), str(tmp_path), "old", "draft", "final", what], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
+        if journeys:
+            columns = "line_key, line, mode, swiss_stop, old_journeys, draft_journeys, final_journeys"
+            return duckdb.sql(f"SELECT {columns} FROM '{(tmp_path / 'coverage' / 'old_draft_final').as_posix()}/journeys.parquet' ORDER BY 1").fetchall()
         label = "year" if period == "year" else period.split(":")[1]
         rows = duckdb.sql(f"SELECT line_key, in_draft, old_n, announced, not_real, lost, not_announced FROM '{(tmp_path / 'coverage' / 'old_draft_final').as_posix()}/lines_{label}.parquet'").fetchall()
         return {row[0]: row[1:] for row in rows}
@@ -88,3 +92,28 @@ def test_the_year_counts_days(measure):
     sometimes = ("92-1", "1", "not tuesday", [A, B])
     result = measure(old=[always], draft=[sometimes], final=[always], period="year")
     assert result["92-1"] == (True, 5, 1, 1, 0, 0)
+
+
+def test_a_joined_line_keeps_its_name_and_mode(measure):
+    before = ("92-2-O", "2", "week", [A, B, C])
+    after = ("92-2-A", "2", "week", [A, B, C])
+    assert measure(old=[before], draft=[("92-9", "9", "week", [A, B])], final=[after], journeys=True) == [("92-2-A", "2", "bus", True, 5, None, 5)]
+
+
+def test_a_line_abroad_is_no_swiss_line(measure):
+    abroad = ("93-1", "1", "week", [ABROAD, ABROAD + 1])
+    across = ("93-2", "2", "week", [ABROAD, A])
+    result = measure(old=[abroad, across], draft=[across], final=[abroad, across], journeys=True)
+    assert [(row[0], row[3]) for row in result] == [("93-1", False), ("93-2", True)]
+
+
+def test_an_example_has_no_other_departure_nearby_in_the_draft(tmp_path):
+    missing = ("92-1", "1", "week", [A, B])
+    replaced = ("92-2", "2", "week", [C, B])
+    kept = [("92-1", "1", "week", [B, ABROAD]), ("92-2", "2", "week", [B, ABROAD])]
+    write_feed(tmp_path / "old", "2026", [missing, replaced, *kept])
+    write_feed(tmp_path / "draft", "2027", [*kept, ("92-3", "3", "week", [C, A])])
+    write_feed(tmp_path / "final", "2027", [missing, replaced, *kept])
+    done = subprocess.run([sys.executable, "-I", str(SCRIPT), str(tmp_path), "old", "draft", "final", "--examples", "2026-03-10:2027-03-09"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [f"('1', '92-1', 1, 8, 20, '{A}', '{B}', None)"]

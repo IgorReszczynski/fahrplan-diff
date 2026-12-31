@@ -5,6 +5,8 @@ from pathlib import Path
 
 import duckdb
 
+FIRST_NUMBER_ABROAD = 7000
+
 
 def raw_path(store, name):
     with (store / "manifest.jsonl").open(encoding="utf-8") as file:
@@ -35,7 +37,7 @@ if __name__ == "__main__":
         f"""
         CREATE TEMP TABLE place AS
         SELECT number::INT AS stop_number, any_value(fsoNumber::INT) AS bfs, any_value(municipalityName) AS name,
-               any_value(cantonAbbreviation) AS canton
+               any_value(cantonAbbreviation) AS canton, any_value(fsoNumber::INT) < {FIRST_NUMBER_ABROAD} AS is_municipality
         FROM read_csv('{raw_path(arguments.store, "full-swiss-service-point.csv")}', all_varchar = true, header = true, delim = ';')
         WHERE validFrom <= '{arguments.register_date}' AND validTo >= '{arguments.register_date}' AND fsoNumber IS NOT NULL
         GROUP BY 1
@@ -55,6 +57,7 @@ if __name__ == "__main__":
                sum(old_n)::BIGINT AS old_n, sum(draft_n)::BIGINT AS draft_n, sum(final_n)::BIGINT AS final_n,
                coalesce(sum(old_n) FILTER (NOT in_draft), 0) = 0 AS all_in_draft
         FROM stop_period JOIN place USING (stop_number)
+        WHERE is_municipality
         GROUP BY period, bfs
         HAVING sum(old_n) > 0
         """
@@ -62,7 +65,11 @@ if __name__ == "__main__":
     show(
         con,
         "stops without a municipality",
-        "SELECT period, count(DISTINCT stop_number) AS stops, sum(old_n)::BIGINT AS departures FROM stop_period ANTI JOIN place USING (stop_number) GROUP BY 1 ORDER BY 1",
+        """
+        SELECT period, coalesce(name, 'not in the register') AS place, count(DISTINCT stop_number) AS stops, sum(old_n)::BIGINT AS departures
+        FROM stop_period LEFT JOIN place USING (stop_number)
+        WHERE is_municipality IS NOT TRUE AND period = 'year' GROUP BY ALL ORDER BY ALL
+        """,
     )
     show(
         con,
@@ -84,7 +91,37 @@ if __name__ == "__main__":
     show(
         con,
         "municipalities",
-        "SELECT period, count(*) AS n, count(*) FILTER (all_in_draft) AS all_lines_in_draft FROM municipality GROUP BY 1 ORDER BY 1",
+        """
+        SELECT period, count(*) AS n, count(*) FILTER (all_in_draft) AS all_lines_in_draft,
+               round(100 * sum(old_n) FILTER (all_in_draft) / sum(old_n), 1) AS percent_of_departures
+        FROM municipality GROUP BY 1 ORDER BY 1
+        """,
+    )
+    show(
+        con,
+        "all lines in the draft, change of at least 2 % in the draft: what came",
+        """
+        SELECT period, CASE WHEN draft_n < old_n THEN 'loss' ELSE 'gain' END AS draft_says, count(*) AS n,
+               count(*) FILTER (CASE WHEN draft_n < old_n THEN final_n >= old_n ELSE final_n <= old_n END) AS nothing_came,
+               count(*) FILTER (abs(final_n - old_n) < 0.02 * old_n OR (draft_n < old_n) <> (final_n < old_n)) AS less_than_2_percent_came
+        FROM municipality WHERE all_in_draft AND abs(draft_n - old_n) >= 0.02 * old_n GROUP BY ALL ORDER BY ALL
+        """,
+    )
+    show(
+        con,
+        "all lines in the draft, final timetable with at least 2 % fewer: what the draft said",
+        """
+        SELECT period, count(*) AS n, count(*) FILTER (draft_n >= old_n) AS draft_shows_no_loss
+        FROM municipality WHERE all_in_draft AND final_n <= 0.98 * old_n GROUP BY 1 ORDER BY 1
+        """,
+    )
+    show(
+        con,
+        "Thurgau, whole year, all municipalities, draft says at least 2 % fewer",
+        """
+        SELECT count(*) AS n, count(*) FILTER (final_n >= old_n) AS no_loss_came
+        FROM municipality WHERE period = 'year' AND canton = 'TG' AND draft_n <= 0.98 * old_n
+        """,
     )
     show(
         con,
@@ -130,9 +167,9 @@ if __name__ == "__main__":
     )
     show(
         con,
-        "lines of the old timetable",
+        "lines of the old timetable with a Swiss stop",
         f"""
         SELECT mode, count(*) AS n, count(draft_journeys) AS in_draft, count(*) FILTER (draft_journeys IS NULL AND final_journeys IS NOT NULL) AS only_missing_in_draft
-        FROM '{folder}/journeys.parquet' GROUP BY 1 ORDER BY 1
+        FROM '{folder}/journeys.parquet' WHERE swiss_stop GROUP BY 1 ORDER BY 1
         """,
     )

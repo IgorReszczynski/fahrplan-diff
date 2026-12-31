@@ -9,6 +9,8 @@ LINE_KEY = "regexp_replace(route_id, '-j[0-9]{2}-[0-9]+$', '')"
 
 SWISS_STOPS = "8500000 AND 8599999"
 
+QUIET_MINUTES = 15
+
 MODE = """
 CASE
   WHEN route_type BETWEEN 100 AND 199 OR route_type = 2 THEN 'rail'
@@ -173,18 +175,82 @@ def journeys(con, bases, target):
     con.execute(
         f"""
         COPY (
-          SELECT line_key, any_value(l.agency) AS agency, any_value(l.line) AS line, any_value(l.mode) AS mode,
-                 any_value(o.days) AS old_days, any_value(o.journeys) AS old_journeys,
-                 any_value(d.days) AS draft_days, any_value(d.journeys) AS draft_journeys,
-                 any_value(f.days) AS final_days, any_value(f.journeys) AS final_journeys
+          WITH swiss AS (SELECT DISTINCT line_key FROM old_line_stop WHERE stop_number BETWEEN {SWISS_STOPS}),
+          names AS (
+            SELECT coalesce(joined_key, l.line_key) AS line_key, min(agency) AS agency, min(line) AS line, min(mode) AS mode,
+                   bool_or(l.line_key IN (FROM swiss)) AS swiss_stop
+            FROM old_line l LEFT JOIN same_line ON same_line.line_key = l.line_key
+            GROUP BY 1
+          )
+          SELECT line_key, agency, line, mode, swiss_stop,
+                 o.days AS old_days, o.journeys AS old_journeys,
+                 d.days AS draft_days, d.journeys AS draft_journeys,
+                 f.days AS final_days, f.journeys AS final_journeys
           FROM old_year o
+          JOIN names USING (line_key)
           LEFT JOIN draft_year d USING (line_key)
           LEFT JOIN final_year f USING (line_key)
-          LEFT JOIN old_line l USING (line_key)
-          GROUP BY line_key ORDER BY line_key
+          ORDER BY line_key
         ) TO '{target}' (FORMAT parquet)
         """
     )
+
+
+def examples(con, bases, dates):
+    for name, base in bases.items():
+        con.execute(
+            f"""
+            CREATE OR REPLACE TEMP TABLE {name}_minute AS
+            WITH active AS ({active_days(base, dates[name])}),
+            calls AS (
+              SELECT coalesce(joined_key, k.line_key) AS line_key, line, mode, stop_number, stop_name, dep_s // 60 AS minute, pickup_type,
+                     lead(stop_number) OVER trip AS next_number,
+                     last_value(stop_name) OVER (trip ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS destination
+              FROM '{base}/stop_times.parquet'
+              JOIN (
+                SELECT trip_id, {LINE_KEY} AS line_key, route_short_name AS line, {MODE} AS mode
+                FROM '{base}/trips.parquet' JOIN active USING (service_id) JOIN '{base}/routes.parquet' USING (route_id)
+              ) k USING (trip_id)
+              LEFT JOIN same_line ON same_line.line_key = k.line_key
+              JOIN '{base}/stops.parquet' USING (stop_id)
+              WINDOW trip AS (PARTITION BY trip_id ORDER BY seq)
+            )
+            SELECT * EXCLUDE (next_number, pickup_type) FROM calls
+            WHERE next_number IS NOT NULL AND coalesce(pickup_type, '0') <> '1' AND stop_number BETWEEN {SWISS_STOPS}
+            """
+        )
+    return con.execute(
+        f"""
+        WITH covered AS (
+          SELECT coalesce(joined_key, l.line_key) AS line_key
+          FROM draft_line l LEFT JOIN same_line ON same_line.line_key = l.line_key
+        ),
+        kept AS (
+          SELECT DISTINCT f.* FROM final_minute f
+          SEMI JOIN old_minute o USING (line_key, stop_number, minute)
+          SEMI JOIN covered USING (line_key)
+          WHERE f.mode IN ('bus', 'rail', 'tram')
+        ),
+        drafted AS (SELECT DISTINCT stop_number, minute FROM draft_minute),
+        gap AS (
+          SELECT k.*, least(k.minute - before.minute, after.minute - k.minute) AS minutes_to_the_next_in_the_draft
+          FROM kept k
+          ASOF LEFT JOIN drafted before ON before.stop_number = k.stop_number AND before.minute <= k.minute
+          ASOF LEFT JOIN drafted after ON after.stop_number = k.stop_number AND after.minute >= k.minute
+        ),
+        alone AS (
+          SELECT *, count(*) OVER (PARTITION BY line_key) AS on_this_line FROM gap
+          WHERE coalesce(minutes_to_the_next_in_the_draft, 1440) > {QUIET_MINUTES}
+        )
+        SELECT line, line_key, on_this_line, minute // 60 AS hour, minute % 60 AS minute, stop_name, destination, minutes_to_the_next_in_the_draft
+        FROM alone
+        QUALIFY row_number() OVER (
+          PARTITION BY line_key ORDER BY minutes_to_the_next_in_the_draft DESC NULLS FIRST, alone.minute, stop_number, destination
+        ) = 1
+        ORDER BY on_this_line DESC, line_key
+        LIMIT 10
+        """
+    ).fetchall()
 
 
 def compare(con, bases, dates, target, stops_target, label):
@@ -267,6 +333,7 @@ if __name__ == "__main__":
     parser.add_argument("final")
     parser.add_argument("dates", nargs="*", help="old date:new date, or year")
     parser.add_argument("--journeys", action="store_true", help="count journeys per line and year")
+    parser.add_argument("--examples", action="store_true", help=f"list departures that only the draft lacks, with no other within {QUIET_MINUTES} minutes")
     arguments = parser.parse_args()
     con = duckdb.connect(
         config={"memory_limit": "2GB", "threads": 4, "temp_directory": str(arguments.work / "spill")}
@@ -288,6 +355,10 @@ if __name__ == "__main__":
         old_date, new_date = (dt.date.fromisoformat(part) for part in pair.split(":"))
         if old_date.isoweekday() != new_date.isoweekday():
             raise SystemExit(f"{pair}: different weekdays")
+        if arguments.examples:
+            for example in examples(con, bases, {"old": old_date, "draft": new_date, "final": new_date}):
+                print(example)
+            continue
         target = (folder / f"lines_{new_date}.parquet").as_posix()
         stops_target = (folder / f"stops_{new_date}.parquet").as_posix()
         compare(con, bases, {"old": old_date, "draft": new_date, "final": new_date}, target, stops_target, str(new_date))
