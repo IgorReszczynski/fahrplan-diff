@@ -1,0 +1,24 @@
+= 1. The contracts between the parts are SQL tables
+
+Status:: Proposed, 31 December 2026
+
+== Context
+
+Several people or agents should be able to build parts at the same time. This needs a fixed interface between the parts: names, types, keys and rules. The rules matter most here, because a wrong claim about a lost connection is the worst error this project can make.
+
+== Decision
+
+Each part has one SQL file in `contracts/`. It uses primary keys, foreign keys and `CHECK` constraints. The files run in DuckDB, and the tests insert false rows to show that each rule rejects them.
+
+Rules that need more than one row, for example "every old trip is matched or listed as unmatched", are queries in `contracts/checks/`. A check returns the rows that break the rule, so an empty result means that the rule holds.
+
+== Consequences
+
+* A rule stands in one place and can be tested without any timetable data.
+* A foreign key can express rules across parts. A lost trip must point to a line whose coverage is complete, for example.
+* The files that go to the website are JSON, so they use JSON Schema instead.
+* DuckDB builds an index for every primary and foreign key. On the national `call` table this may need too much memory. This has not been measured. If it is a problem, the national run writes Parquet and proves the same rules with queries.
+
+== What would change it
+
+If the national run shows that the rules cannot be checked in reasonable time and memory, the tables stay and the checks move into Python validation of the Parquet files.
