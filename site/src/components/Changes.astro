@@ -86,7 +86,7 @@ const sides = (event: ChangeEvent) => [
                         <Num
                           text={dates(event)}
                           label={`${title(event)}, ${place(event)}, ${dates(event)}, Quelle zeigen`}
-                          source={evidence.url}
+                          source={evidence}
                           keys={[event.evidence]}
                         />
                       </p>
@@ -118,7 +118,7 @@ const sides = (event: ChangeEvent) => [
               <Num
                 text={`${number(unexplained.count)} ${unit}`}
                 label={`${number(unexplained.count)} ${unit}, Quelle zeigen`}
-                source={evidence.url}
+                source={evidence}
                 keys={[unexplained.evidence]}
               />{" "}
               in den Abfahrten {unexplained.count === 1 ? "ist" : "sind"} noch keiner Änderung zugeordnet. Gezählt ist jede Kombination aus Haltestelle, Linie, Zeit und Tagesart.

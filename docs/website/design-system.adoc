@@ -43,8 +43,11 @@ Other pairs: white on `--ink` 17.17 (chosen suggestion), `--old-area` on `--new`
 
 * *Figures* always have `font-variant-numeric: tabular-nums`. The default figures of the font are proportional.
 * *Lines:* `--line` 1 px between rows, `--line-strong` 3 px below the chosen day type, below the search field and above opened source rows.
+* *Length of a line:* running text is at most `--measure-text` wide, 34rem on a screen and 44rem on paper, so a line has at most 80 characters. The sentence below the statement is larger and may take `--measure`.
+* *Large text:* figures stop growing at a sixth of `--day-width`, dates may break and small drawings wrap, so text of 200 % needs no sideways scrolling at 360 px.
+* *Forced colours:* new marks, seam and hatching take `CanvasText`, old marks `GrayText`. Only the chosen day type keeps its line.
 * *Focus:* an ink outline of 3 px, 2 px away, on every control. Do not remove or recolour it.
-* *Targets:* 44 px high (`--target`) for links in header and lists, day types, suggestions and groups. A number inside a row is at least 24 px high (`--target-inline`), rows are at least 40 px apart.
+* *Targets:* 44 px high (`--target`) for links in header and lists, day types, suggestions and groups. A number inside a row is at least 24 px wide and high (`--target-inline`) and takes a tap 4 px further out on every side.
 
 === Font
 
@@ -58,7 +61,7 @@ Atkinson Hyperlegible Next, version 2.001, SIL Open Font License 1.1. Checked in
 |`OFL.txt` |4.4 kB |Licence text
 |===
 
-The variable font with the same characters is 37.6 kB, so two fixed weights are smaller. Preload both. The font has no arrows: write "früher" and "später", and draw the mark of a closed group with borders. Its zero always has a slash, there is no other form in the file.
+The variable font with the same characters is 37.6 kB, so two fixed weights are smaller. Preload both. The font has no arrows: write "früher" and "später", and draw the mark of a closed group with borders. Its zero always has a slash, there is no other form in the file. Until the files arrive, Verdana, Roboto or Arial stand in with `size-adjust` and the ascent and descent of the font, so nothing moves. Roboto uses the values measured for Arial.
 
 == The main graphic
 
@@ -187,10 +190,11 @@ Four groups. "Gone" stands left of the seam in `--old-text`, "new" right of it i
 === Number button and source rows
 
 * *Look:* the number itself with a dotted underline of 1 px in its own colour, on hover solid and 2 px. No border, no icon.
-* *Behaviour:* a `button` with `aria-expanded` and `aria-controls`. Enter or Space opens the rows directly below the drawing or the table row, over the full width, between a line of 3 px and one of 1 px. The focus stays on the button. Only one is open at a time. "Schliessen" at the end returns the focus to the number.
-* *Rows:* name and value in two columns, 14 px, one block per source row. From 1064 px a table.
+* *Behaviour:* a `button` with `aria-expanded` and `aria-controls`. Enter or Space opens the rows directly below the drawing or the table row, over the full width, between a line of 3 px and one of 1 px. Below a drawing they would open off the screen, then the page jumps to them. The focus stays on the button. Only one is open at a time. "Schliessen" at the end and Escape return the focus to the number. "Weitere Zeilen zeigen" moves it to the first new row, "Nochmals laden" to the name.
+* *Name:* the first line repeats the name of the number without "Quelle zeigen", in bold. It also names the group.
+* *Rows:* name and value in two columns, 14 px, one block per source row. A table if the panel itself is 800 px wide, so the look back keeps the blocks.
 * *Name for the screen reader:* metric, value, year, day type, for example, invented, "Letzte Abfahrt 22.40 Uhr, 2026, Montag bis Freitag, Quelle zeigen".
-* *Loading:* the button gets `aria-busy`, nothing moves. *Error:* headline, sentence and "Nochmals laden" in the same place, with `role="alert"`.
+* *Loading:* the button gets `aria-busy`, and a bar shows how much of the file has arrived. The number of rows is in a region with `role="status"`. *Error:* headline, sentence and "Nochmals laden" in the same place, with `role="alert"`.
 * *Do not* use a dialog, and do not fetch before the click. Without a script the number is plain text, with a link to the evidence file below the table.
 
 === Notice and footer

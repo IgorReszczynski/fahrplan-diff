@@ -315,7 +315,7 @@ test("the number of a line opens only the source rows of that line", async () =>
   await open("/g/9001/", 1100);
   await page.getByRole("button", { name: "Linie 998, Abfahrten pro Tag 14, 2026, Montag bis Freitag, Quelle zeigen" }).click();
   await page.locator(".evidence tbody tr").first().waitFor();
-  assert.match(await page.locator(".evidence").innerText(), /^14 Quellenzeilen/);
+  assert.match(await page.locator(".evidence").innerText(), /^Linie 998, Abfahrten pro Tag 14, 2026, Montag bis Freitag\n+14 Quellenzeilen/);
   assert.deepEqual([...new Set(await page.locator('.evidence td[data-name="Linie"]').allInnerTexts())], ["998"]);
 });
 
@@ -406,7 +406,7 @@ test("a number shows its own rows, and long lists come in parts", async () => {
   await open("/g/9002/", 1100);
   await page.locator(".unexplained button.num").click();
   await page.locator(".evidence tbody tr").first().waitFor();
-  assert.match(await page.locator(".evidence").innerText(), /^50 von 1’200 Quellenzeilen/);
+  assert.match(await page.locator(".evidence").innerText(), /^1’200 Unterschiede\n+50 von 1’200 Quellenzeilen/);
   await page.getByRole("button", { name: "Weitere Zeilen zeigen" }).click();
   assert.equal(await page.locator(".evidence tbody tr").count(), 100);
 });
