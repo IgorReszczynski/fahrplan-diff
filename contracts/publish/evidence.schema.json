@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:publish:evidence:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "notice",
+    "data_version",
+    "timetables",
+    "bfs_nr",
+    "files",
+    "row_columns",
+    "rows",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "notice": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/notice"},
+    "data_version": {"type": "string", "minLength": 1},
+    "timetables": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/timetables"},
+    "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file_hash", "name", "url"],
+        "properties": {
+          "file_hash": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/file_hash"},
+          "name": {"type": "string", "minLength": 1},
+          "url": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/https_url"}
+        }
+      },
+      "minItems": 1
+    },
+    "row_columns": {"const": ["file", "source_row_ref", "line", "stop", "time_s", "dates"]},
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 6,
+        "items": false,
+        "prefixItems": [
+          {"type": "integer", "minimum": 0},
+          {"type": "string", "minLength": 1},
+          {"type": ["string", "null"]},
+          {"type": ["string", "null"]},
+          {"type": ["integer", "null"], "minimum": 0},
+          {"type": ["integer", "null"], "minimum": 1}
+        ]
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["old", "new"],
+        "properties": {
+          "old": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
+          "new": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 0}}
+        },
+        "anyOf": [{"properties": {"old": {"minItems": 1}}}, {"properties": {"new": {"minItems": 1}}}]
+      }
+    }
+  }
+}

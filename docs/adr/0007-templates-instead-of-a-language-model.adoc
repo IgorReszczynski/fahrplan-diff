@@ -1,0 +1,34 @@
+= 0007: Fixed templates in the browser write the comment draft
+
+== Status
+
+Proposed
+
+== Context
+
+During the consultation a resident can turn a verified change into a comment to the canton. A wrong number or an invented reason would harm the resident and the consultation. The text can contain personal data, for example a health condition or a workplace.
+
+A hosted language model would receive that text. It would need a notice, a contract with the provider and a check of every generated claim. The https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/2022/491/20250707/de/html/fedlex-data-admin-ch-eli-cc-2022-491-20250707-de-html-1.html[Data Protection Act] has rules for each of these (Art. 5, 9, 16 and 19).
+
+== Decision
+
+* One fixed German sentence per change type. The page fills it with values from the municipality file and nothing else.
+* Only change events may enter. Each belongs to one line, so its canton procedure and its coverage status are known. `not_in_draft` never enters. Totals such as departures per day stay on the page, because they can mix lines with different procedures.
+* The user writes the reason. The field starts empty, has no suggestions, and the text cannot be copied while it is empty.
+* All chosen changes go into one statement for one canton. The limit is 5000 characters. A longer text shows an error and is never cut.
+* The Fahrplanfeld number and the stop are suggestions that the user can change.
+* The user copies the text and sends it on the official form. The page has no send function. It writes nothing to browser storage, and typing or copying causes no network request.
+
+The limit, one canton per statement, and the two optional fields come from the public https://github.com/SchweizerischeBundesbahnen/atlas/blob/HEAD/base-atlas/src/main/java/ch/sbb/atlas/api/timetable/hearing/ExternalTimetableHearingStatementCreateModel.java[source code of the receiving system]. The form itself is closed until 20 May 2027, so its visible fields are not confirmed.
+
+== Consequences
+
+* Every generated sentence can be tested against its input, because the set of templates is finite.
+* Drafts sound alike. The user's reason is the part that differs, which is why it is required.
+* Closing the tab loses the text. The page says so next to the reason field.
+* Each new language needs its own set of templates.
+
+== What would change it
+
+* Municipal staff in the April test cannot use the text even after editing it. A model that runs on the device would be examined first.
+* The form shows other fields or another limit on 20 May 2027. Then the limit and the suggestions change, and the decision stays.

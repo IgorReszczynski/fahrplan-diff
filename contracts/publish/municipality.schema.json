@@ -1,0 +1,451 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:publish:municipality:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "notice",
+    "data_version",
+    "published_on",
+    "timetables",
+    "municipality",
+    "headline",
+    "lines",
+    "metrics",
+    "direct_destinations",
+    "changes",
+    "unexplained",
+    "evidence_file",
+    "sources"
+  ],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "notice": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/notice"},
+    "data_version": {"type": "string", "minLength": 1},
+    "published_on": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"},
+    "timetables": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/timetables"},
+    "municipality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bfs_nr", "name", "canton", "status_date"],
+      "properties": {
+        "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
+        "name": {"type": "string", "minLength": 1},
+        "canton": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/canton"},
+        "status_date": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}
+      }
+    },
+    "headline": {"enum": ["changed", "unchanged", "unchanged_where_comparable", "not_comparable", "no_stop"]},
+    "lines": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+    "metrics": {"type": "array", "items": {"$ref": "#/$defs/metric"}},
+    "direct_destinations": {"type": "array", "items": {"$ref": "#/$defs/destination"}},
+    "changes": {"type": "array", "items": {"$ref": "#/$defs/change_event"}},
+    "unexplained": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["count", "evidence"],
+          "properties": {
+            "count": {"type": "integer", "minimum": 1},
+            "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
+          }
+        }
+      ]
+    },
+    "comment_procedures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["regional", "long_distance"],
+      "properties": {"regional": {"$ref": "#/$defs/procedure"}, "long_distance": {"$ref": "#/$defs/procedure"}}
+    },
+    "evidence_file": {"type": "string", "pattern": "^[a-z0-9_/-]+\\.json$"},
+    "sources": {
+      "type": "array",
+      "items": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/source"},
+      "minItems": 1,
+      "contains": {"required": ["id"], "properties": {"id": {"const": "opentransportdata.swiss"}}}
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["timetables"],
+        "properties": {"timetables": {"required": ["purpose"], "properties": {"purpose": {"const": "consultation"}}}}
+      },
+      "then": {"required": ["comment_procedures"]},
+      "else": {"not": {"anyOf": [{"required": ["comment_procedures"]}]}}
+    },
+    {
+      "if": {"required": ["headline"], "properties": {"headline": {"const": "changed"}}},
+      "then": {
+        "properties": {
+          "changes": {"contains": {"required": ["type"], "properties": {"type": {"not": {"const": "not_in_draft"}}}}}
+        }
+      }
+    },
+    {
+      "if": {"required": ["headline"], "properties": {"headline": {"const": "unchanged"}}},
+      "then": {
+        "properties": {
+          "lines": {
+            "items": {
+              "required": ["coverage"],
+              "properties": {
+                "coverage": {
+                  "required": ["status"],
+                  "properties": {"status": {"const": "complete"}},
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "metrics": {
+            "minItems": 1,
+            "items": {
+              "required": ["change"],
+              "properties": {"change": {"enum": [{"kind": "difference", "value": 0}, {"kind": "no_service_in_both"}]}}
+            }
+          },
+          "direct_destinations": {"items": {"required": ["status"], "properties": {"status": {"const": "kept"}}}},
+          "changes": {"maxItems": 0},
+          "unexplained": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {"required": ["headline"], "properties": {"headline": {"const": "unchanged_where_comparable"}}},
+      "then": {
+        "properties": {
+          "metrics": {
+            "contains": {"required": ["comparable"], "properties": {"comparable": {"const": true}}},
+            "items": {
+              "properties": {"change": {"enum": [{"kind": "difference", "value": 0}, {"kind": "no_service_in_both"}]}}
+            }
+          },
+          "direct_destinations": {
+            "items": {"required": ["status"], "properties": {"status": {"enum": ["kept", "not_comparable"]}}}
+          },
+          "changes": {"items": {"required": ["type"], "properties": {"type": {"const": "not_in_draft"}}}},
+          "unexplained": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {"required": ["headline"], "properties": {"headline": {"const": "not_comparable"}}},
+      "then": {
+        "properties": {
+          "metrics": {"items": {"required": ["comparable"], "properties": {"comparable": {"const": false}}}},
+          "direct_destinations": {
+            "items": {"required": ["status"], "properties": {"status": {"const": "not_comparable"}}}
+          },
+          "changes": {"items": {"required": ["type"], "properties": {"type": {"const": "not_in_draft"}}}}
+        }
+      }
+    },
+    {
+      "if": {"required": ["headline"], "properties": {"headline": {"const": "no_stop"}}},
+      "then": {
+        "properties": {
+          "lines": {"maxItems": 0},
+          "metrics": {"maxItems": 0},
+          "direct_destinations": {"maxItems": 0},
+          "changes": {"maxItems": 0}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "state_value": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {"state": {"enum": ["value", "no_service", "unknown"]}, "value": {"type": "number"}},
+      "allOf": [
+        {
+          "if": {"required": ["state"], "properties": {"state": {"const": "value"}}},
+          "then": {"required": ["value"]},
+          "else": {"not": {"anyOf": [{"required": ["value"]}]}}
+        }
+      ]
+    },
+    "change": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "value"],
+          "properties": {"kind": {"const": "difference"}, "value": {"type": "number"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {"kind": {"enum": ["service_started", "service_ended", "no_service_in_both"]}}
+        }
+      ]
+    },
+    "reason": {
+      "enum": [
+        "outside_draft_coverage",
+        "trips_may_be_missing",
+        "low_match_confidence",
+        "municipal_status_changed",
+        "differs_between_dates",
+        "source_missing"
+      ]
+    },
+    "coverage_status": {
+      "enum": ["complete", "trips_may_be_missing", "absent_voluntary", "absent_unexplained", "line_match_uncertain"]
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line_id", "name", "operator", "scope", "fahrplanfelder", "coverage"],
+      "properties": {
+        "line_id": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "operator": {"type": "string", "minLength": 1},
+        "scope": {"enum": ["regional", "long_distance", "unknown"]},
+        "fahrplanfelder": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "coverage": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status", "evidence"],
+              "properties": {
+                "status": {"$ref": "#/$defs/coverage_status"},
+                "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
+              }
+            }
+          ]
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "qualifier",
+        "scope",
+        "day_type",
+        "old",
+        "new",
+        "comparable",
+        "incomplete_lines",
+        "evidence"
+      ],
+      "properties": {
+        "metric": {
+          "enum": [
+            "journeys_serving",
+            "stop_departures",
+            "first_departure",
+            "last_departure",
+            "last_direct_from_centre",
+            "median_headway",
+            "longest_gap",
+            "operating_hours"
+          ]
+        },
+        "qualifier": {"type": "string", "minLength": 1},
+        "scope": {"enum": ["inside", "reachable"]},
+        "day_type": {"enum": ["weekday", "saturday", "sunday"]},
+        "old": {"$ref": "#/$defs/state_value"},
+        "new": {"$ref": "#/$defs/state_value"},
+        "comparable": {"type": "boolean"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "change": {"$ref": "#/$defs/change"},
+        "incomplete_lines": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["comparable"], "properties": {"comparable": {"const": true}}},
+          "then": {
+            "required": ["change"],
+            "not": {"anyOf": [{"required": ["reason"]}]},
+            "properties": {
+              "incomplete_lines": {"maxItems": 0},
+              "old": {"required": ["state"], "properties": {"state": {"enum": ["value", "no_service"]}}},
+              "new": {"required": ["state"], "properties": {"state": {"enum": ["value", "no_service"]}}}
+            }
+          },
+          "else": {"required": ["reason"], "not": {"anyOf": [{"required": ["change"]}]}}
+        },
+        {
+          "if": {
+            "required": ["old", "new"],
+            "properties": {
+              "old": {"required": ["state"], "properties": {"state": {"const": "value"}}},
+              "new": {"required": ["state"], "properties": {"state": {"const": "value"}}}
+            }
+          },
+          "then": {"properties": {"change": {"required": ["kind"], "properties": {"kind": {"const": "difference"}}}}}
+        },
+        {
+          "if": {
+            "required": ["old", "new"],
+            "properties": {
+              "old": {"required": ["state"], "properties": {"state": {"const": "value"}}},
+              "new": {"required": ["state"], "properties": {"state": {"const": "no_service"}}}
+            }
+          },
+          "then": {
+            "properties": {"change": {"required": ["kind"], "properties": {"kind": {"const": "service_ended"}}}}
+          }
+        },
+        {
+          "if": {
+            "required": ["old", "new"],
+            "properties": {
+              "old": {"required": ["state"], "properties": {"state": {"const": "no_service"}}},
+              "new": {"required": ["state"], "properties": {"state": {"const": "value"}}}
+            }
+          },
+          "then": {
+            "properties": {"change": {"required": ["kind"], "properties": {"kind": {"const": "service_started"}}}}
+          }
+        },
+        {
+          "if": {
+            "required": ["old", "new"],
+            "properties": {
+              "old": {"required": ["state"], "properties": {"state": {"const": "no_service"}}},
+              "new": {"required": ["state"], "properties": {"state": {"const": "no_service"}}}
+            }
+          },
+          "then": {
+            "properties": {"change": {"required": ["kind"], "properties": {"kind": {"const": "no_service_in_both"}}}}
+          }
+        }
+      ]
+    },
+    "destination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "scope", "day_type", "status", "incomplete_lines", "evidence"],
+      "properties": {
+        "kind": {"enum": ["municipality", "foreign_place"]},
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "scope": {"enum": ["inside", "reachable"]},
+        "day_type": {"enum": ["weekday", "saturday", "sunday"]},
+        "status": {"enum": ["gained", "lost", "kept", "not_comparable"]},
+        "reason": {"$ref": "#/$defs/reason"},
+        "incomplete_lines": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "not_comparable"}}},
+          "then": {"required": ["reason"]},
+          "else": {"not": {"anyOf": [{"required": ["reason"]}]}}
+        },
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "lost"}}},
+          "then": {"properties": {"incomplete_lines": {"maxItems": 0}}}
+        }
+      ]
+    },
+    "change_event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "type", "day_type", "evidence"],
+      "properties": {
+        "event_id": {"type": "string", "minLength": 1},
+        "type": {
+          "enum": [
+            "trip_removed",
+            "trip_added",
+            "trip_shifted",
+            "trip_faster",
+            "trip_slower",
+            "trip_extended",
+            "trip_shortened",
+            "call_removed",
+            "call_added",
+            "line_removed",
+            "line_added",
+            "line_renumbered",
+            "stop_closed",
+            "stop_opened",
+            "stop_moved",
+            "stop_renamed",
+            "not_in_draft"
+          ]
+        },
+        "day_type": {"enum": ["weekday", "saturday", "sunday"]},
+        "line_id": {"type": "string", "minLength": 1},
+        "coverage_status": {"$ref": "#/$defs/coverage_status"},
+        "stop_name": {"type": "string", "minLength": 1},
+        "old_time_s": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/seconds"},
+        "new_time_s": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/seconds"},
+        "magnitude": {"type": "number"},
+        "unit": {"enum": ["seconds", "trips", "calls", "metres"]},
+        "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
+      },
+      "dependentRequired": {"magnitude": ["unit"], "unit": ["magnitude"], "coverage_status": ["line_id"]},
+      "allOf": [
+        {
+          "if": {
+            "required": ["type"],
+            "properties": {
+              "type": {"enum": ["trip_removed", "trip_shortened", "call_removed", "line_removed", "stop_closed"]}
+            }
+          },
+          "then": {"required": ["coverage_status"], "properties": {"coverage_status": {"const": "complete"}}}
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "not_in_draft"}}},
+          "then": {
+            "required": ["coverage_status"],
+            "properties": {
+              "coverage_status": {
+                "enum": ["trips_may_be_missing", "absent_voluntary", "absent_unexplained", "line_match_uncertain"]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "procedure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {"enum": ["accepts", "does_not_accept", "unchecked"]},
+        "opens_on": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"},
+        "closes_on": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"},
+        "channel_url": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/https_url"},
+        "next_window": {"type": "string", "minLength": 1},
+        "source_url": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/https_url"},
+        "checked_on": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "accepts"}}},
+          "then": {"required": ["opens_on", "closes_on", "channel_url"]},
+          "else": {
+            "not": {"anyOf": [{"required": ["opens_on"]}, {"required": ["closes_on"]}, {"required": ["channel_url"]}]}
+          }
+        },
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "does_not_accept"}}},
+          "then": {"required": ["next_window"]},
+          "else": {"not": {"anyOf": [{"required": ["next_window"]}]}}
+        },
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "unchecked"}}},
+          "then": {"not": {"anyOf": [{"required": ["source_url"]}, {"required": ["checked_on"]}]}},
+          "else": {"required": ["source_url", "checked_on"]}
+        }
+      ]
+    }
+  }
+}
