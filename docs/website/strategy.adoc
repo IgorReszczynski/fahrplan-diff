@@ -103,7 +103,7 @@ The first row that fits wins. The direction comes from the shown departures per 
 |===
 |Condition |Headline |Sentence below
 |`no_stop` |"Keine Haltestelle in {G}" |"In dieser Gemeinde liegt keine Haltestelle. Haltestellen in Nachbargemeinden zählen wir hier nicht."
-|`unchanged` |"Keine Änderung gefunden" |"Alle {n} Linien sind verglichen." (for one line "Die einzige Linie ist verglichen.") and " Alle Werte auf dieser Seite sind gleich wie {A}."
+|`unchanged` |"Keine Änderung gefunden" |"Alle {n} Linien sind verglichen. Alle Werte auf dieser Seite sind gleich wie {A}." For one line the first sentence is "Die einzige Linie ist verglichen."
 |`unchanged_where_comparable` |"Keine Änderung auf den vergleichbaren Linien" |"Nicht vergleichen können wir: {Linien}."
 |Draft, `not_confirmed`, both values there, fewer |"Der Entwurf zeigt weniger Abfahrten, nicht bestätigt" |"Im Entwurf können Linien oder Fahrten fehlen. Ob das Angebot wirklich kleiner wird, ist offen."
 |The same, more |"Der Entwurf zeigt mehr Abfahrten, nicht bestätigt" |"Ob diese Abfahrten wirklich kommen, ist offen. Der Entwurf kann noch ändern."
