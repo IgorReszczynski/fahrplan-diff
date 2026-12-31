@@ -291,6 +291,7 @@ EVERY_RESULT = {
     "comparable with a reason against it": ({}, {"reason": "differs_between_dates"}),
     "comparable value that nobody confirmed": ({}, {"confirmation": "not_confirmed"}),
     "no service with a value": ({"new_state": "no_service", "new_value": None}, {"new_value": 5}),
+    "state that has no meaning": ({"new_state": "no_service", "new_value": None}, {"new_state": "other"}),
     "value without a number": ({}, {"new_value": None}),
     "negative value": ({}, {"new_value": -1}),
     "value without the dates it holds for": ({}, {"new_dates_holding": None}),
@@ -817,6 +818,44 @@ def test_every_coverage_status_has_its_reason(good):
             insert(good, "municipality_metric", wrong)
             assert [row[0] for row in broken(good, "line_coverage")] == ["reason_differs_from_l4"]
             good.execute("DELETE FROM municipality_metric WHERE bfs_nr = ? AND metric = 'first_departure'", [number])
+
+
+def in_totals(con, line_uid):
+    query = "SELECT in_totals FROM municipality_line_coverage WHERE comparison_id = 'c1' AND bfs_nr = 1 AND line_uid = ?"
+    return con.execute(query, [line_uid]).fetchall()
+
+
+def renamed_lift(con, relation="renumbered"):
+    insert(con, "operator", {"feed_id": "new", "operator_id": "o1", "name": "Test", **LINEAGE})
+    for table, row in runs_at_intervals("cabin", ["A", "B"], "new"):
+        insert(con, table, row)
+    pair = {"comparison_id": "c1", "old_uid": "bus", "new_uid": "cabin"}
+    insert(con, "line_candidate", {**pair, "segment_overlap": 1.0, "shared_trips": 0, "same_operator": True})
+    insert(con, "line_match", {
+        **pair, "relation": relation, "method": "overlap", "certain": True, "confidence": 1.0, "evidence_id": "ev1",
+    })
+
+
+def test_only_an_interval_in_a_timetable_takes_a_line_out_of_the_totals(good):
+    assert in_totals(good, "lift") == [(False,)]
+    assert in_totals(good, "bus") == [(True,)]
+    bus_shown_as_a_lift(good)
+    assert in_totals(good, "bus") == [(True,)]
+    renamed_lift(good)
+    assert in_totals(good, "bus") == [(False,)]
+
+
+def test_an_interval_of_another_comparison_changes_nothing(good):
+    good.execute("DELETE FROM trip_frequency")
+    assert in_totals(good, "lift") == [(True,)]
+    insert(good, "feed", feed("later", 2028, "final"))
+    insert(good, "comparison", {**OTHER_COMPARISON, "comparison_id": "c3", "old_feed_id": "later", "new_feed_id": "old"})
+    insert(good, "operator", {"feed_id": "later", "operator_id": "o1", "name": "Test", **LINEAGE})
+    for uid in ("A", "T"):
+        insert(good, "stop", {**stop(uid), "feed_id": "later"})
+    for table, row in runs_at_intervals("lift", ["A", "T"], "later"):
+        insert(good, table, row)
+    assert in_totals(good, "lift") == [(True,)]
 
 
 def test_only_a_consultation_needs_a_canton(good):

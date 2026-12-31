@@ -2,7 +2,7 @@ import datetime as dt
 
 import duckdb
 import pytest
-from conftest import CONTRACTS, FILE_HASH, LINEAGE, ORDER, feed, insert
+from conftest import CONTRACTS, FILE_HASH, LINEAGE, ONE_THREAD, ORDER, feed, insert
 from test_l3_identity import CHECKS, accepts, broken, build_world, problems, undone, without_constraints
 
 EVENT = {
@@ -301,7 +301,7 @@ def changes(con):
 
 @pytest.fixture(scope="session")
 def loose_changes(tmp_path_factory):
-    strict = duckdb.connect()
+    strict = duckdb.connect(config=ONE_THREAD)
     strict.begin()
     build_world(strict)
     changes(strict)

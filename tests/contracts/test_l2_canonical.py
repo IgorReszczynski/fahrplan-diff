@@ -369,8 +369,32 @@ def test_a_continuation_at_another_stop_does_not_count(con):
     assert len(broken(con, "last_call_boardable")) == 1
 
 
+@pytest.mark.parametrize(
+    "table", ["operator", "stop", "line", "trip", "trip_frequency", "trip_link", "call", "call_platform", "service_day"]
+)
+def test_every_row_names_the_file_of_its_feed(con, table):
+    load(con, timetable("x"))
+    insert(con, "trip_frequency", {
+        **LINEAGE, "feed_id": "x", "trip_uid": "a/s", "start_s": 21_600, "end_s": 25_200, "headway_s": 900, "exact": True,
+    })
+    platform = {"feed_id": "x", "trip_uid": "a/s", "seq": 0, "service_uid": "s", "platform_uid": "8503000/1"}
+    insert(con, "call_platform", {**LINEAGE, **platform})
+    assert broken(con, "row_of_another_file") == []
+    unused = "AND stop_uid = '8506302/1'" if table == "stop" else ""
+    con.execute(f"UPDATE {table} SET source_file_hash = 'typed in by hand' WHERE feed_id = 'x' {unused}")
+    assert {row["source"] for row in broken(con, "row_of_another_file")} == {table}
+
+
+@pytest.mark.parametrize("change, reported", [({}, 0), ({"kind": "draft"}, 1), ({"timetable_year": 2028}, 1), ({"format": "hrdf"}, 1)], ids=str)
+def test_one_file_cannot_play_two_roles(con, change, reported):
+    con.execute("DELETE FROM coverage; DELETE FROM comparison")
+    con.execute("DELETE FROM feed WHERE feed_id = 'new'")
+    insert(con, "feed", {**feed("again", 2027, "final"), **change})
+    assert len(broken(con, "one_file_one_role")) == reported
+
+
 def test_every_check_file_has_a_planted_error():
-    tested = {name for name, _ in PLANTED.values()} | {"same_timetable_differs"}
+    tested = {name for name, _ in PLANTED.values()} | {"same_timetable_differs", "row_of_another_file", "one_file_one_role"}
     assert tested == {path.stem.removeprefix("l2_") for path in CHECKS.glob("l2_*.sql")}
 
 

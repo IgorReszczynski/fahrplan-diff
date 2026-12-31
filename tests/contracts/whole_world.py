@@ -3,7 +3,7 @@ import hashlib
 from collections import Counter, defaultdict
 
 import duckdb
-from conftest import CONTRACTS, ORDER
+from conftest import CONTRACTS, ONE_THREAD, ORDER
 
 CHECKS = CONTRACTS / "checks"
 SIDES = ("old", "new")
@@ -458,7 +458,7 @@ class World:
         for change in self.after:
             change(self.rows)
         assert self.rows.keys() <= set(TABLES)
-        con = duckdb.connect(config={"threads": 1})
+        con = duckdb.connect(config=ONE_THREAD)
         for name in ORDER:
             con.execute((CONTRACTS / f"{name}.sql").read_text(encoding="utf-8"))
         for table in TABLES:

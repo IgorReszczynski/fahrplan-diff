@@ -2,7 +2,7 @@ import datetime as dt
 
 import duckdb
 import pytest
-from conftest import CONTRACTS, FILE_HASH, LINEAGE, ORDER, feed, insert
+from conftest import CONTRACTS, FILE_HASH, LINEAGE, ONE_THREAD, ORDER, feed, insert
 
 CHECKS = CONTRACTS / "checks"
 NEW_HASH = "b" * 64
@@ -201,7 +201,7 @@ def build_world(con):
 
 @pytest.fixture(scope="session")
 def strict_world():
-    connection = duckdb.connect()
+    connection = duckdb.connect(config=ONE_THREAD)
     connection.begin()
     build_world(connection)
     connection.commit()
@@ -215,7 +215,7 @@ def without_constraints(strict, path):
         strict.execute(f"CREATE TABLE copy.{table} AS FROM {table}")
     views = strict.execute("SELECT sql FROM duckdb_views() WHERE NOT internal AND database_name = 'memory' ORDER BY view_oid").fetchall()
     strict.execute("DETACH copy")
-    loose = duckdb.connect(path)
+    loose = duckdb.connect(path, config=ONE_THREAD)
     for (view,) in views:
         loose.execute(view)
     return loose

@@ -1,4 +1,5 @@
 import datetime as dt
+import shutil
 from pathlib import Path
 
 import duckdb
@@ -9,6 +10,7 @@ ORDER = ["l0_raw", "l2_canonical", "l3_identity", "l4_changes", "l5_municipal", 
 FILE_HASH = "a" * 64
 LINEAGE = {"source_file_hash": FILE_HASH, "source_row_ref": "stop_times.txt:2", "pipeline_version": "test"}
 REF_DATE = dt.date(2028, 1, 1)
+ONE_THREAD = {"threads": 1}
 
 
 def insert(con, table, row):
@@ -111,15 +113,26 @@ BASE = [
 ]
 
 
-@pytest.fixture
-def con():
-    connection = duckdb.connect()
+@pytest.fixture(scope="session")
+def prepared_file(tmp_path_factory):
+    path = tmp_path_factory.mktemp("contracts") / "prepared.duckdb"
+    connection = duckdb.connect(path, config={**ONE_THREAD, "default_block_size": 16_384})
     for name in ORDER:
         connection.execute((CONTRACTS / f"{name}.sql").read_text(encoding="utf-8"))
     for table, row in BASE:
         insert(connection, table, row)
+    connection.close()
+    return path
+
+
+@pytest.fixture
+def con(prepared_file, tmp_path):
+    path = tmp_path / "test.duckdb"
+    shutil.copyfile(prepared_file, path)
+    connection = duckdb.connect(path, config=ONE_THREAD)
     yield connection
     connection.close()
+    path.unlink()
 
 
 @pytest.fixture
