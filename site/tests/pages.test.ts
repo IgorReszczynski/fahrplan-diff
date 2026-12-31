@@ -250,7 +250,7 @@ async function lineRows(list: string): Promise<string[][]> {
 
 test("a page can say changed without a single named event", async () => {
   await open("/g/9009/");
-  assert.equal(await page.locator(".statement").innerText(), "Mehr Abfahrten als 2026");
+  assert.equal(await page.locator(".statement").innerText(), "Von Montag bis Freitag 2\u00a0Abfahrten mehr pro Tag");
   assert.equal(await page.locator(".events details").count(), 0);
   assert.equal(
     flat(await page.locator(".events").innerText()),
@@ -266,7 +266,11 @@ test("a page can say changed without a single named event", async () => {
 
 test("the line numbers come first, the largest difference on top, with what is gone and new", async () => {
   await open("/g/9001/");
-  assert.match(flat(await page.locator(".sentence").first().innerText()), /statt 41\. Nicht mehr in Testwil: 998\. Neu in Testwil: N7\.$/);
+  assert.equal(await page.locator(".statement").innerText(), "Von Montag bis Freitag 9\u00a0Abfahrten weniger pro Tag");
+  assert.equal(
+    flat(await page.locator(".sentence").first().innerText()),
+    "Im Schnitt sind es 32 statt 41. Am Samstag sind es gleich viele. Am Sonntag fährt 2027 nichts mehr. Nicht mehr in Testwil: 998. Neu in Testwil: N7.",
+  );
   assert.deepEqual(await lineRows(".by-line > .line-list > li"), [
     ["998", "Nicht mehr in Testwil", "Montag bis Freitag 14", "kein Angebot", "Samstag 7", "kein Angebot", "Sonntag 5", "kein Angebot"],
     ["N7", "Neu in Testwil", "Montag bis Freitag kein Angebot", "11", "Samstag kein Angebot", "7"],
@@ -322,9 +326,48 @@ test("every page with a drawing explains how departures are counted and names th
 test("every open line appears by name with its reason", async () => {
   await open("/g/9004/");
   const text = await page.locator(".coverage").innerText();
-  assert.match(text, /^0 von 2 Linien verglichen/);
+  assert.match(text, /^0 von 2 Linien sicher zugeordnet/);
   assert.match(text, /999\s+Testbus\s+Zuordnung unsicher/);
   assert.match(text, /S99\s+Testbahn\s+nicht in den Daten/);
+});
+
+const coverageRows = () => page.locator(".coverage li").evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent?.replace(/\s+/g, " ").trim())));
+
+test("in a final comparison lines with the same operator and reason share a row, in a draft each has its own", async () => {
+  await open("/g/9009/");
+  assert.deepEqual(await coverageRows(), [
+    ["7, 999", "Testbus, Zuordnung unsicher"],
+    ["20", "Testbus", "neu in den Daten"],
+    ["S1", "Testbahn", "Zuordnung unsicher"],
+  ]);
+  await open("/g/9007/");
+  assert.match(await page.locator(".coverage").innerText(), /^0 von 4 Linien verglichen/);
+  assert.deepEqual(await coverageRows(), [
+    ["5", "Testbus", "neu in den Daten, nicht bestätigt"],
+    ["6", "Testbus", "neu in den Daten, nicht bestätigt"],
+    ["998", "Testbus", "nicht im Entwurf, wie in früheren Jahren"],
+    ["999", "Testbus", "im Entwurf, Fahrten können fehlen"],
+  ]);
+});
+
+test("only a final comparison whose open lines are all uncertain or new says that every departure is counted", async () => {
+  const counted: number[] = [];
+  for (const { bfs_nr } of PLACES) {
+    await open(`/g/${bfs_nr}/`);
+    const text = flat(await page.locator("main").innerText());
+    if (text.includes("Die Abfahrten aller Linien sind gezählt. Offen ist nur, welche alte Linie welcher neuen entspricht.")) counted.push(bfs_nr);
+  }
+  assert.deepEqual(counted, [9001, 9009]);
+});
+
+test("a final comparison shows what changes first, a draft its coverage", async () => {
+  const blocks = () => page.locator(".graphic, .changes, .look-back, .coverage, .numbers, .destinations").evaluateAll((all) => all.map((one) => one.classList[0]));
+  for (const width of [360, 1100]) {
+    await open("/g/9001/", width);
+    assert.deepEqual(await blocks(), ["graphic", "changes", "look-back", "coverage", "numbers", "destinations"]);
+    await open("/g/9007/", width);
+    assert.deepEqual(await blocks(), ["graphic", "coverage", "changes", "numbers"]);
+  }
 });
 
 test("every number opens its source rows with the keyboard", async () => {

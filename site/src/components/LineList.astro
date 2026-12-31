@@ -1,6 +1,6 @@
 ---
 import { goneText, addedText, type NamedLine } from "../lib/by-line.ts";
-import { countDifference, number } from "../lib/format.ts";
+import { countDifference, lineNumber } from "../lib/format.ts";
 import { DAY_NAME } from "../lib/labels.ts";
 import type { Comparison } from "../lib/load.ts";
 import type { Side } from "../lib/types.ts";
@@ -46,8 +46,8 @@ const key = (dayType: string) => file.metrics.filter((row) => row.metric === "st
                       day[side] === null ? UNKNOWN : nothing(line, side)
                     ) : (
                       <Num
-                        text={number(day[side])}
-                        label={sourceLabel(`Linie ${line.name}, Abfahrten pro Tag`, number(day[side]), year(side), day.dayType)}
+                        text={lineNumber(day[side])}
+                        label={sourceLabel(`Linie ${line.name}, Abfahrten pro Tag`, lineNumber(day[side]), year(side), day.dayType)}
                         source={evidence.url}
                         keys={key(day.dayType)}
                         side={side}

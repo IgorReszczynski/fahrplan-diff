@@ -31,6 +31,7 @@ const more = lead.departures ? numbersSentence(file, lead.departures) : "";
 const sentence = [statement.sentence, more].filter(Boolean).join(" ");
 const comparisons = draft ? [lead, draft] : [lead];
 const scale = scaleOf(comparisons);
+const open = isDraft(file);
 const hasStop = file.headline !== "no_stop";
 ---
 
@@ -50,7 +51,7 @@ const hasStop = file.headline !== "no_stop";
       <div class="half new">
         <p><strong>Fahrplan {now.timetable_year}</strong></p>
         <p>Stand <span class="unbroken">{date(now.published_on)}</span></p>
-        {isDraft(file) && <p>Entwurf, kann noch ändern</p>}
+        {open && <p>Entwurf, kann noch ändern</p>}
       </div>
     </div>
   </header>
@@ -62,11 +63,12 @@ const hasStop = file.headline !== "no_stop";
     hasStop && (
       <Fragment>
         <Graphic comparison={lead} scale={scale} longFigures={longFigures([lead], number)} />
+        {!open && <Changes comparison={lead} />}
         <div class="two">
-          <Coverage file={file} />
           {draft && <LookBack draft={draft} final={lead} scale={scale} />}
+          <Coverage file={file} />
         </div>
-        <Changes comparison={lead} />
+        {open && <Changes comparison={lead} />}
         <Numbers comparison={lead} />
         <Destinations comparison={lead} />
       </Fragment>

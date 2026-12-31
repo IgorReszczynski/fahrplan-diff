@@ -461,6 +461,10 @@ section > h2 + *,
   gap: var(--block-gap) 5rem;
 }
 
+.coverage .intro {
+  margin-bottom: var(--space-3);
+}
+
 .lines li {
   display: grid;
   grid-template-columns: 3.5rem minmax(0, 1fr);
@@ -1542,6 +1546,9 @@ h1.statement + .sentence {
   .two {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 8mm;
+  }
+
+  .graphic + * {
     break-before: page;
   }
 

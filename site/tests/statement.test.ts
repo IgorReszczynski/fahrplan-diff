@@ -9,8 +9,10 @@ type Pairs = Record<DayType, [Side, Side]>;
 
 function value(side: Side): StateValue {
   if (side === "unknown") return { state: "unknown" };
-  return side === "no_service" ? { state: "no_service", dates_total: 10 } : { state: "value", value: Math.round(side * 10), dates_total: 10 };
+  return side === "no_service" ? { state: "no_service", dates_total: 10 } : { state: "value", value: Math.round(side * 100), dates_total: 100 };
 }
+
+const RARE = 0.04;
 
 function days(weekday: [Side, Side], saturday: [Side, Side] = [20, 20], sunday: [Side, Side] = [12, 12]): Pairs {
   return { weekday, saturday, sunday };
@@ -149,22 +151,80 @@ const MAIN: Record<string, [MunicipalityFile, string, string]> = {
     "Keine Abfahrten mehr im Fahrplan 2027",
     "2026 waren es am Samstag im Schnitt 20.5 pro Tag.",
   ],
-  fewer: [
+  "fewer, and the other two days joined": [
     page("final", days([42, 34])),
-    "Weniger Abfahrten als 2026",
-    "Von Montag bis Freitag sind es im Schnitt 34 Abfahrten pro Tag statt 42.",
+    "Von Montag bis Freitag 8\u00a0Abfahrten weniger pro Tag",
+    "Im Schnitt sind es 34 statt 42. Am Samstag und Sonntag sind es gleich viele.",
   ],
-  "more, on the first day with a change": [
-    page("final", days([42, 42], [20, 21])),
-    "Mehr Abfahrten als 2026",
-    "Am Samstag sind es im Schnitt 21 Abfahrten pro Tag statt 20.",
+  "more, each other day with its own result": [
+    page("final", days([4451, 4454], [3593, 3614], [2895, 2895])),
+    "Von Montag bis Freitag 3\u00a0Abfahrten mehr pro Tag",
+    "Im Schnitt sind es 4’454 statt 4’451. Am Samstag sind es 21 mehr, am Sonntag gleich viele.",
   ],
-  "service ended on Saturday": [page("final", days([42, 42], [0.4, "no_service"])), "Weniger Abfahrten als 2026", "Am Samstag fährt 2027 nichts mehr."],
-  "service started on Sunday": [page("final", days([42, 42], [20, 20], ["no_service", 0.3])), "Mehr Abfahrten als 2026", "Am Sonntag gibt es neu Abfahrten."],
-  mixed: [
+  "one departure on weekdays": [
+    page("final", days([42, 41], [20, 21])),
+    "Von Montag bis Freitag 1\u00a0Abfahrt weniger pro Tag",
+    "Im Schnitt sind es 41 statt 42. Am Samstag ist es 1 mehr, am Sonntag sind es gleich viele.",
+  ],
+  "one departure more on both other days": [
+    page("final", days([481, 484], [453, 454], [452, 453])),
+    "Von Montag bis Freitag 3\u00a0Abfahrten mehr pro Tag",
+    "Im Schnitt sind es 484 statt 481. Am Samstag ist es 1 mehr, am Sonntag 1 mehr.",
+  ],
+  "one departure left": [
+    page("final", days([3, 1], [2, 1], [12, "no_service"])),
+    "Von Montag bis Freitag 2\u00a0Abfahrten weniger pro Tag",
+    "Im Schnitt ist es 1 statt 3. Am Samstag ist es 1 weniger. Am Sonntag fährt 2027 nichts mehr.",
+  ],
+  "a difference with a decimal": [
+    page("final", days([20.4, 22.9], [20, 18.9])),
+    "Von Montag bis Freitag 2.5\u00a0Abfahrten mehr pro Tag",
+    "Im Schnitt sind es 22.9 statt 20.4. Am Samstag sind es 1.1 weniger, am Sonntag gleich viele.",
+  ],
+  "first change on Saturday": [
+    page("final", days([42, 42], [20, 17])),
+    "Am Samstag 3\u00a0Abfahrten weniger",
+    "Im Schnitt sind es 17 statt 20. Von Montag bis Freitag und am Sonntag sind es gleich viele.",
+  ],
+  "first change on Sunday, one departure": [
+    page("final", days([42, 42.4], [20, 20], [12, 11])),
+    "Am Sonntag 1\u00a0Abfahrt weniger",
+    "Im Schnitt sind es 11 statt 12. Von Montag bis Freitag sind es fast gleich viele, am Samstag gleich viele.",
+  ],
+  "two days with the same difference are not added up": [
+    page("final", days([42, 34], [20, 17], [12, 9])),
+    "Von Montag bis Freitag 8\u00a0Abfahrten weniger pro Tag",
+    "Im Schnitt sind es 34 statt 42. Am Samstag sind es 3 weniger, am Sonntag 3 weniger.",
+  ],
+  "days in different directions": [
     page("final", days([34, 42], [20, 25], [12, 10])),
-    "Je nach Tag mehr oder weniger Abfahrten als 2026",
-    "Mehr: Montag bis Freitag und Samstag. Weniger: Sonntag.",
+    "Von Montag bis Freitag 8\u00a0Abfahrten mehr pro Tag",
+    "Im Schnitt sind es 42 statt 34. Am Samstag sind es 5 mehr, am Sonntag 2 weniger.",
+  ],
+  "service ended on Saturday": [
+    page("final", days([42, 42], [20, "no_service"])),
+    "Am Samstag 20\u00a0Abfahrten weniger",
+    "Am Samstag fährt 2027 nichts mehr. Von Montag bis Freitag und am Sonntag sind es gleich viele.",
+  ],
+  "service started on Sunday": [
+    page("final", days([42, 42], [20, 20], ["no_service", 1])),
+    "Am Sonntag 1\u00a0Abfahrt mehr",
+    "Am Sonntag gibt es neu Abfahrten. Von Montag bis Freitag und am Samstag sind es gleich viele.",
+  ],
+  "service ended on a day after the first change": [
+    page("final", days([42, 34], [20, 20], [12, "no_service"])),
+    "Von Montag bis Freitag 8\u00a0Abfahrten weniger pro Tag",
+    "Im Schnitt sind es 34 statt 42. Am Samstag sind es gleich viele. Am Sonntag fährt 2027 nichts mehr.",
+  ],
+  "a day without service in both years is not called equal": [
+    page("final", days([42, 34], [20, 20], ["no_service", "no_service"])),
+    "Von Montag bis Freitag 8\u00a0Abfahrten weniger pro Tag",
+    "Im Schnitt sind es 34 statt 42. Am Samstag sind es gleich viele.",
+  ],
+  "a new service too rare for a shown number": [
+    page("final", days([42, 42], [20, 20], ["no_service", RARE])),
+    "Am Sonntag gibt es neu Abfahrten",
+    "Von Montag bis Freitag und am Samstag sind es gleich viele.",
   ],
   "almost equal, just below one departure": [
     page("final", days([42, 42.9], [20, 19.1]), { changes: ["trip_shifted"] }),
@@ -188,8 +248,8 @@ const MAIN: Record<string, [MunicipalityFile, string, string]> = {
   ],
   "changed without any event": [
     page("final", days([42, 44]), { unexplained: 7 }),
-    "Mehr Abfahrten als 2026",
-    "Von Montag bis Freitag sind es im Schnitt 44 Abfahrten pro Tag statt 42.",
+    "Von Montag bis Freitag 2\u00a0Abfahrten mehr pro Tag",
+    "Im Schnitt sind es 44 statt 42. Am Samstag und Sonntag sind es gleich viele.",
   ],
 };
 

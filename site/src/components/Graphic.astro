@@ -41,6 +41,6 @@ const reason = file.timetables.new.kind === "final" ? drawnReasons(file).join(" 
   </div>
   <div class="caption">
     {reason && <p><strong>{reason}</strong></p>}
-    <p>{caption(file, scale)} {HOLIDAYS}</p>
+    <p>{caption(comparison, scale)} {HOLIDAYS}</p>
   </div>
 </section>

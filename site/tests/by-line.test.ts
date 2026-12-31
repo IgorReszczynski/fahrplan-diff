@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { goneAndNew, namedLines, numbersSentence, splitByDifference } from "../src/lib/by-line.ts";
+import { lineNumber } from "../src/lib/format.ts";
 import type { DayType, DeparturesFile, MunicipalityFile, NamedDepartures } from "../src/lib/types.ts";
 import { FOLDER, inventedFiles } from "./invented.ts";
 
 const page = (name: string) => JSON.parse(JSON.stringify(inventedFiles().get(name))) as MunicipalityFile;
 
-function row(name: string, old: number, now: number, day_type: DayType = "weekday", operator = "Testbus"): NamedDepartures {
+function row(name: string, old: number, now: number, day_type: DayType = "weekday", operator = "Testbus", mode = "bus"): NamedDepartures {
   const side = (perDay: number) => ({ value: Math.round(perDay * 250), dates_total: 250 });
-  return { name, operator, day_type, mode: "bus", old: side(old), new: side(now) };
+  return { name, operator, day_type, mode, old: side(old), new: side(now) };
 }
 
 const list = (...by_name: NamedDepartures[]) => ({ by_name }) as unknown as DeparturesFile;
@@ -25,6 +26,16 @@ test("a number that only one timetable has is rounded like a pair", () => {
   assert.deepEqual(namedLines(page(`${FOLDER.final}/9001.json`), list(row("10", 2893.1, 0), row("7", 20.4, 0))).map(({ days }) => days[0]?.old), [20.4, 2893]);
 });
 
+test("a line that runs once a year is not shown as no service", () => {
+  const rare = row("S", 0, 0.004);
+  assert.deepEqual([rare.old.value, rare.new.value], [0, 1]);
+  const [day] = namedLines(page(`${FOLDER.final}/9001.json`), list(rare))[0]?.days ?? [];
+  assert.ok(day?.new);
+  assert.equal(day.old, 0);
+  assert.equal(lineNumber(day.new), "unter 0.1");
+  assert.deepEqual([0.05, 0.1, 2894].map(lineNumber), ["0.1", "0.1", "2’894"]);
+});
+
 test("gone and new need one departure a day on some day type, and none at all on the other side", () => {
   const file = page(`${FOLDER.final}/9001.json`);
   const departures = list(row("10", 34, 0), row("EXT", 0.01, 0), row("20", 5, 0.1), row("15", 0, 34), row("N1", 0, 0), row("N1", 0, 2, "saturday"), row("30", 5, 0), row("30", 4, 4, "sunday"));
@@ -35,6 +46,38 @@ test("gone and new need one departure a day on some day type, and none at all on
 test("a number that changes its operator is neither gone nor new", () => {
   const file = page(`${FOLDER.final}/9001.json`);
   assert.equal(numbersSentence(file, list(row("12", 30, 0), row("12", 0, 30, "weekday", "Anderer Testbus"))), "");
+});
+
+const FINAL = page(`${FOLDER.final}/9001.json`);
+const operators = (...rows: NamedDepartures[]) => namedLines(FINAL, list(...rows)).map(({ operator }) => operator);
+
+test("a number that passes from one operator to another has one row with both", () => {
+  const rows = [row("12", 30, 0), row("12", 0, 28, "weekday", "Neubus"), row("12", 0, 0, "saturday"), row("12", 0, 9, "saturday", "Neubus"), row("12", 0, 0, "sunday", "Altbus")];
+  assert.deepEqual(namedLines(FINAL, list(...rows)), [
+    {
+      name: "12",
+      operator: "Testbus, neu Neubus",
+      days: [
+        { dayType: "weekday", old: 30, new: 28 },
+        { dayType: "saturday", old: 0, new: 9 },
+      ],
+      largest: 9,
+    },
+  ]);
+});
+
+test("the rows of a number stay apart with a third operator, another mode, or one operator in both years", () => {
+  const neubus = row("12", 0, 28, "weekday", "Neubus");
+  assert.deepEqual(operators(row("12", 30, 0), neubus, row("12", 0, 5, "weekday", "Drittbus")), ["Drittbus", "Neubus", "Testbus"]);
+  assert.deepEqual(operators(row("12", 30, 0, "weekday", "Testbus", "tram"), neubus), ["Neubus", "Testbus"]);
+  assert.deepEqual(operators(row("12", 30, 0), row("12", 0, 1, "sunday"), neubus), ["Neubus", "Testbus"]);
+  assert.deepEqual(operators(row("12", 30, 0), row("12", 8, 0, "weekday", "Neubus")), ["Neubus", "Testbus"]);
+});
+
+test("a number without a departure on any day of both years has no row, and an empty day is left out", () => {
+  const rows = [row("N1", 0, 0), row("N1", 0, 0, "saturday"), row("N1", 0, 0, "sunday"), row("7", 0, 0), row("7", 0, 3, "sunday")];
+  const lines = namedLines(FINAL, list(...rows)).map(({ name, days }) => [name, days.map(({ dayType }) => dayType)]);
+  assert.deepEqual(lines, [["7", ["sunday"]]]);
 });
 
 test("a number that is missing in the data is not called gone", () => {

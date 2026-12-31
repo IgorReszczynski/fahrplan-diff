@@ -64,7 +64,7 @@ const COVERAGE: Record<Exclude<CoverageStatus, "complete" | "absent_unexplained"
 export function coverageText(line: Line, draft: boolean): string {
   if (line.coverage === null) return draft ? "neu in den Daten, nicht bestätigt" : "neu in den Daten";
   const { status, confirmation } = line.coverage;
-  if (status === "complete") return confirmation ? `bestätigt am ${date(confirmation.on)}` : "verglichen";
+  if (status === "complete") return confirmation ? `bestätigt am ${date(confirmation.on)}` : "sicher zugeordnet";
   if (status === "absent_unexplained") return draft ? "nicht im Entwurf" : "nicht in den Daten";
   return COVERAGE[status];
 }
