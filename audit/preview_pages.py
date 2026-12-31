@@ -25,7 +25,7 @@ COMPARISONS = {
     "final2026-draft2027": ("final2026", "draft2027", "backtest"),
     "final2026-final2027": ("final2026", "final2027", "annual_change"),
 }
-OPERATORS_JOINED_BY_A_PERSON = {("final2026", "final2027"): {"3849": "849"}}
+OPERATORS_ASSUMED_JOINED = {("final2026", "final2027"): {"3849": "849"}}
 STOP_REGISTER = "full-swiss-service-point.csv"
 MUNICIPALITY_REGISTER = "dz-b-00.04-hgv-01.zip"
 DRAFT_USAGE = {
@@ -295,7 +295,7 @@ def scopes(edges):
 
 def joined_operators(con, old, new):
     present = {feed: {row[0] for row in con.execute(f"SELECT DISTINCT agency_id FROM {feed}.line").fetchall()} for feed in (old, new)}
-    joined = {a: b for a, b in OPERATORS_JOINED_BY_A_PERSON.get((old, new), {}).items() if a in present[old]}
+    joined = {a: b for a, b in OPERATORS_ASSUMED_JOINED.get((old, new), {}).items() if a in present[old]}
     lost = {a: b for a, b in joined.items() if a in present[new] or b not in present[new]}
     if lost:
         raise SystemExit(f"{new} does not show that these operators were joined: {lost}")
