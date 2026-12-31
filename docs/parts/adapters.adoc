@@ -20,7 +20,7 @@ Column rules are constraints. Rules over several rows are queries in `contracts/
 |The calls of a trip equal its pattern. |`l2_calls_equal_pattern`
 |The last call is not boardable, unless a link continues on every date of the trip. |`l2_last_call_boardable`
 |A continuation is not counted as two departures. |`l2_departure_counted_twice`
-|Times never decrease along a trip. |`l2_times_decrease`
+|Times never decrease along a trip, also in the night when the clock goes back. |`l2_times_decrease`
 |Every service has a date inside the validity of the feed. |`l2_service_without_date`
 |A platform has a station as parent, and a station has no parent. |`l2_parent_chain`
 |Calls are at stations. Their platform depends on the date and stands in `call_platform`. |`l2_call_level`
@@ -51,31 +51,36 @@ Checked against the https://www.oev-info.ch/sites/default/files/2024-12/hrdf_2_0
 |BITFELD |`service_day` |Bits `11`, then one per day, then `11`. Holds for all 4 487 fields.
 |DURCHBI |`trip_link` |Names trips by number, which is not unique.
 |INFOTEXT, ATTRIBUT |`sjyid`, meaning of the codes |
-|LINIE, ZUGART |`slnid`, `line.mode` |LINIE has only 51 lines.
+|LINIE, ZUGART |`slnid`, `line.mode` |LINIE has 51 lines in the draft and 454 in the final file.
 |BETRIEB |`operator` |Master list of 596 codes, no proof of coverage.
 |FEIERTAG |No table here. Input for the day types. |National holidays only
+|ZEITVS |Check of the clock change, see <<clock,below>> |Empty in the draft. The final file holds the time zones and the moments of each change.
 |===
 
-Not read: RICHTUNG, METABHF, UMSTEIG*, BFPRIOS, KMINFO. An unknown line type, a `*KW` line or a filled ZEITVS file ends the import with an error.
+Not read: RICHTUNG, METABHF, UMSTEIG*, BFPRIOS, KMINFO. Known line types are `*Z`, `*G`, `*A`, `*I`, `*L` and `*R`, and in final files also `*CI` and `*CO` (26 836 lines, not used). Any other type ends the import with an error, and so does a stop outside the time zone of Switzerland. Neither file for 2027 has one, in 5.85 and 19.33 million stop rows.
 
 Only HRDF has:: stops on request, days of a platform within one trip, SLNID, country and SBOID, and an earlier date.
-Only GTFS has:: `direction_id` with a meaning (HRDF says `H` for all 4 838 trips read) and tidy line names.
+Only GTFS has:: `direction_id` with a meaning (HRDF says `H` for the 4 838 trips of the first sample), tidy line names and a line key that lasts longer than a year.
 Neither has:: the timetable field number.
 
 === The four unknowns, read in real lines
 
-Read were the first 5.7 of 562.8 MB of FPLAN: 4 838 trips, all of operator 000011 (SBB). DURCHBI, ATTRIBUT, INFOTEXT_DE and LINIE were read in full. Buses are not in this sample.
+The examples come from the first 5.7 of 562.8 MB of FPLAN: 4 838 trips, all of operator 000011 (SBB). The link:../audit/hrdf-against-gtfs.adoc[audit] then read all 347 999 trips of the draft and all 1 180 706 of the final file.
 
-On request:: Carried. 424 lines such as `*A X  8501580 8501580 010340` in 103 trips. All have the same dates as their trip. Code `XR` means that booking is required, so `on_request` has the value `booking_required`. In HRDF a missing code means `no`, in GTFS `unknown`.
+On request:: Carried. 424 lines such as `*A X  8501580 8501580 010340` in 103 trips. All have the same dates as their trip. Code `XR` means that booking is required, so `on_request` has the value `booking_required`. In HRDF a missing code means `no`, in GTFS `unknown`. Mostly trains have such stops: 9 765 trips in the draft and 25 504 in the final file, of these 778 and 1 318 of operators that mainly run buses.
 Train splits:: Carried in DURCHBI (24 783 rows). In the sample 9 splits and 8 joins resolve to trips. Worked example, real: train 3652 arrives in Sonceboz-Sombeval at 05:59 and continues as 3654 to La Chaux-de-Fonds and as 7354 to Moutier, both on 29 common days. This gives three trips and two `trip_link` rows of kind `split`. The stop in Sonceboz-Sombeval counts one departure per successor, and none for 3652.
-SJYID:: Carried as `*I JY` with the number of an INFOTEXT row. All 4 838 trips have exactly one. Several trips can share it, so it is no key.
+SJYID:: Carried as `*I JY` with the number of an INFOTEXT row. 87.4 % of the trips in the draft and 95.8 % in the final file have one. PostAuto has none in the draft for 42 134 of 42 138 trips. Several trips can share it, so it is no key.
 Timetable field number:: Not found. The specification has no field for it, and no text in INFOTEXT_DE has the form of one. It must come from the https://data.opentransportdata.swiss/dataset/timetable-field-number-v2[atlas list], which has no key to a line.
 
-Three more traps in the same lines:
+More traps in the same lines:
 
 * Trip number and operator repeat for 602 of 4 158 pairs. TGV 9777 even has two variants on the same 71 days. GLEISE and DURCHBI must be joined by number, operator, stop and dates. No match, or two matches on one date, stops the import.
 * A minus sign before a time means no boarding or no alighting. It must be read as text, because `-00000` is midnight and an integer loses the sign.
 * Two equal negative times mean "passes through" (1 133 rows, all with numbers below 1 000 000). They are no calls.
+* `PF` (provisional) is on every trip of the draft and on none of the final file. It marks the file and says nothing about a single trip.
+* A trip can have other dates per section: 28 trips in the draft, 159 in the final file. It is cut by dates.
+* A section can name a stop that the trip serves twice. Its time decides which one is meant.
+* Columns count characters, not bytes.
 
 === Identity of a stop
 
@@ -90,7 +95,10 @@ The GTFS adapter reads the SLOID from `original_stop_id` and the number from `di
 
 === Times and frequencies
 
-Times are seconds from the start of the service day, so `02409` is 86 940. The first arrival and the last departure are NULL. GTFS gives them a value, which the adapter drops together with the right to board. A frequency runs from `start_s` up to, but not including, `end_s`. HRDF counts the *further* trips, so 30 further trips every 30 minutes give `end_s = start_s + 31 × 1800`.
+Times are seconds from the start of the service day, so `02409` is 86 940. The first arrival and the last departure are NULL. GTFS gives them a value, which the adapter drops together with the right to board. A frequency runs from `start_s` up to, but not including, `end_s`. HRDF counts the *further* trips, so 30 further trips every 30 minutes give `end_s = start_s + 31 × 1800`. GTFS writes the last departure itself as `end_time`, which is not included. So it has one trip less per cycle, in all 131 cycles of the draft and all 1 717 of the final file.
+
+[#clock]
+In the night when the clock goes back, the hour from 02:00 to 03:00 comes twice. HRDF then writes times that go back: SN30 14604 leaves Romanshorn at 02:39 and reaches Winterthur at 02:29. GTFS leaves such trips out. The adapter adds one hour from the point where the times go back, because the table counts seconds that really pass. It accepts this only at the change of Europe/Zurich, compares that moment with ZEITVS if the file has it, and stops at any other time that goes back. A page that shows such a time takes the hour off again.
 
 === Same content in both formats
 
@@ -102,12 +110,14 @@ Times are seconds from the start of the service day, so `02409` is 86 940. The f
 
 |Internal keys, number of trips and services |Each format cuts them in its own way.
 |`on_request`, `slnid`, `country` |GTFS does not have them.
+|Nothing, these must be explained by cause |At a stop on request GTFS allows boarding where HRDF forbids it, 5 959 departures a year in Thurgau. One trip less per cycle. No trips in the hour that comes twice.
+|Dates of `trip_link` |The GTFS draft has no dates for links and lacks 2 270 of 16 845. In the final files 826 links have other dates, and nobody knows why yet.
 |`direction`, platforms, `sjyid` |HRDF direction has no meaning. The others get their own report.
 |Stops without a call, operators without a line |HRDF files are master lists.
 |Coordinates |At most 1.3 m apart for 20 768 Swiss stations. HRDF gives whole metres.
 |===
 
-First measurement with the 2027 drafts of 22 May (HRDF) and 1 June (GTFS): all 21 154 GTFS stations are in HRDF with the same name, and all 203 agencies are in BETRIEB. Of 106 SBB category and line pairs, 103 give the GTFS name by one rule. The others are `TGV 3`, `RB 27` and `R L7`. Trips were not compared. Two exports from different days are not the same timetable, so `same_timetable` names the basis for each pair.
+First measurement with the 2027 drafts of 22 May (HRDF) and 1 June (GTFS): all 21 154 GTFS stations are in HRDF with the same name, and all 203 agencies are in BETRIEB. Of 106 SBB category and line pairs, 103 give the GTFS name by one rule. The others are `TGV 3`, `RB 27` and `R L7`. The departures of a whole year were then compared in Thurgau, and no difference is left without a cause (link:../audit/hrdf-against-gtfs.adoc[audit, check 4]). Two exports from different days are not the same timetable, so `same_timetable` names the basis for each pair.
 
 === Order of the rows
 
@@ -146,9 +156,9 @@ The clock after midnight:: In the draft for 2026 PostAuto wrote a trip as 00:15 
 |===
 |Question |Measurement |Who can answer
 
-|Do buses carry on request, SJYID and frequencies in the same way? |Count over the whole FPLAN |Work package 1
-|Is `PF` (provisional timetable) dropped trip by trip in the annual file? All 4 838 draft trips have it. If yes, it marks unfinished trips. |Share of `PF` in the draft, June and December files |Work package 1
-|DURCHBI has 526 pairs of successors on a common day, for 453 trip numbers. Are they all splits? |Resolve each pair against its trips |Work package 3
+|What does it mean if a bus has two next trips on one date that end at different stops? A bus cannot split. The draft has 6 457 such arrivals, the final file 5 125 in HRDF and 15 013 in GTFS. |Ask for ten of them |The operators
+|Why do HRDF and GTFS give 826 links of the final file other dates? Where PostAuto differs, HRDF nearly always names fewer. |Look up the dates of ten trips |The publisher of the files
+|Outside Thurgau, 104 trip dates of the draft and 24 194 of the final file differ without a known cause. |Follow them up by operator |Work package 4
 |Does the national `call` table fit in memory with its keys? |Peak memory on one annual file |Work package 6
 |===
 

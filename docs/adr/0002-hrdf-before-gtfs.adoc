@@ -2,13 +2,15 @@
 
 == Status
 
-Proposed
+Accepted on 31 December 2026, after the audit
 
 == Context
 
 The timetable is published in HRDF, a fixed-width text format, and in GTFS. GTFS is easier to read. During the consultation the date matters more. In 2025 the HRDF draft was in the catalogue https://opendata.swiss/en/dataset/fahrplanentwurf-54-hrdf[12 days] before the consultation closed, the https://data.opentransportdata.swiss/dataset/timetable-draft-gtfs[GTFS draft] 3 days before. In 2026 it was 14 days against 6.
 
 The first lines of the 2027 HRDF draft also show content that GTFS does not carry: stops on request and the days of each platform. Train splits and SJYID are present too.
+
+The audit read both HRDF files for 2027 in full and compared them with GTFS (link:../audit/hrdf-against-gtfs.adoc[checks 4 and 9]). In Thurgau every departure of the HRDF draft is also in the GTFS draft, and each difference has a cause. The GTFS draft lacks 2,270 of the 16,845 links between trips, so it can hide direct journeys.
 
 == Decision
 
@@ -23,11 +25,11 @@ The evidence for our own parser: hrdf-parser takes times modulo 24 hours. In the
 * The adapter must handle repeated trip numbers, signs before times and calendars as bit fields. The rules are in link:../parts/adapters.adoc[adapters.adoc].
 * Drafts made before 21 January 2025 follow an older realisation. The version is set per file and never guessed.
 * The gap in the drafts stays. City networks such as Zurich, Winterthur and Geneva are missing in the spring drafts of both formats.
-* HRDF has no line key that survives the year. In GTFS it is `route_id` without the year at the end, the same for 3,820 of 4,401 lines (link:../data-audit-results.adoc[audit]). It was not found in the first 80 MB of FPLAN, in LINIE or in INFOTEXT. Until the GTFS draft is out, lines must be matched by operator, public number and stops.
-* Two adapters cost more than one. In return, an error in one of them shows as a difference.
+* HRDF has no line key that survives the year. In GTFS it is `route_id` without the year at the end, the same for 3,820 of 4,401 lines (link:../data-audit-results.adoc[audit]). HRDF has none in FPLAN, LINIE or INFOTEXT. Until the GTFS draft is out, lines must be matched by operator, public number and stops.
+* Two adapters cost more than one. In return, an error in one of them shows as a difference. This finds errors of ours, not errors of the publisher: both files probably come from the same data.
 
 == What would change it
 
 * The publisher releases the GTFS draft on the same day as the HRDF draft.
-* Counting the whole FPLAN shows content that cannot be read reliably.
+* A new file has content that cannot be read reliably. The two files for 2027 had none.
 * hrdf-parser keeps the day offset and the frequencies, and its licence fits the project.

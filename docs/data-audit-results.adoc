@@ -1,6 +1,6 @@
 = Data audit: results
 
-Status on 31 December 2026: checks 2 and 3 of the link:data-audit.adoc[plan] are done. The time of day and checks 5, 6, 7, 8 and 10 are on the page link:audit/stops-lines-days.adoc[stops, lines and days]. The other checks are open. A second agent calculated checks 2 and 3 again from the raw files, without reading the first code. What changed since the first version is listed under <<corrections,Corrections>>.
+Status on 31 December 2026: checks 2 and 3 of the link:data-audit.adoc[plan] are done. The time of day and checks 5, 6, 7, 8 and 10 are on the page link:audit/stops-lines-days.adoc[stops, lines and days], checks 4 and 9 on the page link:audit/hrdf-against-gtfs.adoc[HRDF against GTFS]. Checks 1 and 11 and the check by hand are open. A second agent calculated checks 2 and 3 again from the raw files, without reading the first code. What changed since the first version is listed under <<corrections,Corrections>>.
 
 == Check 2: can a loss be read from a draft?
 
