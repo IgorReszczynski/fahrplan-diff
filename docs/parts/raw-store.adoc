@@ -1,0 +1,125 @@
+= Raw store: keep every source file unchanged
+
+== What it does
+
+This part fetches source files and keeps them unchanged under the name of their SHA-256. It writes down where each file came from, when, and under which terms. A number on the website can then be traced to one file, even after the publisher has replaced it.
+
+== Reads and writes
+
+Reads:: link:../../sources/register.json[sources/register.json]: the sources, the robots rules of their hosts, and the list of files to fetch first.
+Writes:: `source`, `raw_file`, `raw_file_copy`, `terms_copy` and `retrieval` in link:../../contracts/l0_raw.sql[l0_raw.sql]. These tables are the manifest. The files lie outside the repository (link:../adr/0009-raw-files-outside-the-repository.adoc[ADR 0009]).
+
+The parser version is not in the manifest. One file can be read by several parser versions, so it stands in `feed.pipeline_version`.
+
+== Rules that must always hold
+
+All checks are in `tests/contracts/test_l0_raw.py`. The three views must be read before each release.
+
+[cols="3,2"]
+|===
+|Rule |Check
+
+|A file enters the store only if its source is registered. |"file from a source that is not registered"
+|A cut download is logged and never becomes a file. |`test_a_cut_download_is_logged_and_leaves_no_file`
+|Received bytes equal the announced bytes. Without an announced length, the archive test must pass. |"stored with neither a length nor an archive test"
+|New content under an old URL keeps the old file. |`test_the_same_url_with_new_content_keeps_both_files`
+|Every retrieval points to a copy of the terms, at most one day older. |`test_old_or_later_terms_are_reported`, view `retrieval_without_current_terms`
+|Every file has a second copy. |`test_a_file_needs_two_copies`, view `raw_file_without_two_copies`
+|A signed address is never stored, because it is dead after 60 seconds. |"signed address that expires after a minute"
+|No registered address lies on a path that robots.txt forbids. |`test_robots_status_follows_from_the_rules_of_the_host`
+|===
+
+== How it works
+
+. Read robots.txt of the host. If it differs from the register, stop and report it.
+. Fetch the terms page and store it like any other file.
+. Find the newest file. For opentransportdata.swiss, read https://data.opentransportdata.swiss/catalog.xml[catalog.xml] once. It needs no key and lists all datasets. The CKAN path `/api/` is forbidden by robots.txt.
+. Ask for the file with `If-None-Match` and the last ETag. The answer 304 is logged as `not_modified`. Tested on 31 December 2026 with one draft file: the known ETag gave 304, another one gave the content. `catalog.xml` sends no ETag, so it is fetched each time (3 035 375 bytes).
+. Write to a temporary name. Compare the length, read every ZIP member against its CRC, and compute the SHA-256. Only then rename the file to its hash and write the rows.
+. Copy it to the second location, read it back and compare the hash.
+
+Requests to one host run one after another, with the crawl delay of its robots.txt (10 seconds on opentransportdata.swiss). After a timeout, 429 or 5xx the delay doubles from 10 seconds up to 10 minutes, with random jitter. A `Retry-After` header wins. After five failures the run ends with an error. These four numbers are starting values, not measurements. A 403 or 404 is not retried. The user agent names the project and has no e-mail address.
+
+A cut download:: The temporary file is kept for the next try. It continues with `Range` and `If-Range`, so a file that changed in between starts again. The hash is always computed over the whole file.
+The same URL gives a new file:: A new hash means a new `raw_file` row and a new `retrieval` row. The view `current_file` shows the latest one. The old file stays, and feeds built from it keep their `source_file_hash`.
+atlas:: Its files are rebuilt daily under one name. The five files we use have 128 131 638 bytes together. Daily copies would be 46.8 GB a year. We keep one copy per timetable feed we import, one per month, and one now. The publisher https://data.opentransportdata.swiss/dataset/service-point-v2[plans to round all coordinates] in December 2026 or January 2027. A comparison across that date must ignore changes below the rounding step.
+
+Worked example, invented: on 24 May a draft of 80 MB stops after 52 MB. The log gets a row with outcome `incomplete`. The next try continues at byte 52 000 001, the length and all CRCs fit, and the file gets its name. On 25 May the same URL answers 304. On 26 May it answers with new content: the store now has two files, and an alert names both hashes.
+
+=== What to fetch first
+
+The list `corpus` in the register has 56 files with exact sizes, in this order. The audit set is 22 of them.
+
+[cols="1,5,2,2"]
+|===
+|Order |Files |Bytes |Of these audit set
+
+|1 to 6 |Annual files for 2026, GTFS and HRDF: at the change, last, first |1 267 014 570 |141 734 934
+|7 to 11 |atlas: service points, traffic points, organisations, timetable field numbers, lines |128 131 638 |128 131 638
+|12 to 18 |Drafts for 2026 and 2027, annual files for 2027 |737 116 859 |737 116 859
+|19 to 27 |Boundaries, municipality register, population grid, closures |102 513 988 |102 513 988
+|28 to 30 |More annual files for 2027 |502 941 321 |0
+|31 to 53 |Older drafts, spring first |973 014 075 |0
+|54 to 56 |Boundaries 2025, 2024, 2023 |110 547 935 |0
+|*Total* | |*3 821 280 386* |*1 109 497 419*
+|===
+
+The 2026 files come first because they will probably move to the archive host, which is closed to robots. This is a guess from the note on the https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020[2027 page]. The atlas files follow on the same day because of the rounding.
+
+=== Not in the raw store
+
+Answers of the cantons to requests:: They contain texts by residents. A store that never deletes cannot hold them (link:../adr/0008-answer-documents-stay-private.adoc[ADR 0008]).
+Pages of Verkehrsbetriebe Glattal (VBG):: The https://www.vbg.ch/impressum/[imprint] forbids copying and public use without written consent. We only link to them.
+
+Neither has a `source_id`, so the foreign key rejects a retrieval. For change reports and closure lists no reuse terms were found. They may be stored, and must not be republished before the publisher answers.
+
+== Decisions
+
+[cols="2,3,3,2"]
+|===
+|Decision |Reason |Trade-off |What would change it
+
+|catalog.xml instead of the CKAN API |Allowed for robots, no key, one request for all datasets |3 MB per poll, no size for draft files |The publisher closes it
+|A hash as the file name |Equal files are stored once. The first annual HRDF file for 2027 is the draft. |Names mean nothing without the manifest, so the manifest needs a second copy too |A weakness in SHA-256
+|Keep selected snapshots |Everything online for GTFS and HRDF is 79.5 GB in more than 400 files, the selection is 3.8 GB |The development between two snapshots is lost |A question that needs each snapshot
+|Poll drafts hourly from 18 May to 17 June, else daily |HRDF for 2027 was generated on the evening the consultation opened |About 2 GB of catalogue requests in that month |The publisher offers a notification
+|===
+
+Second copy, *decision of the owner*. Prices read on 31 December 2026, without tax:
+
+[cols="2,2,3"]
+|===
+|Option |Cost for 3.82 GB |Note
+
+|https://developers.cloudflare.com/r2/pricing/[Cloudflare R2] |0, the first 10 GB are free. 79.5 GB: about 1.30 USD a month at 0.0185 USD per GB |Bucket must stay private
+|https://www.backblaze.com/cloud-storage/pricing[Backblaze B2] |0, the first 10 GB are free. 79.5 GB: about 0.50 USD a month at 6.95 USD per TB |Bucket must stay private
+|https://www.hetzner.com/storage/storage-box/[Hetzner Storage Box BX11] |3.20 EUR a month |Fixed price, European provider
+|External disk |Price not checked |Protects only if it lies in another place and is read back regularly
+|===
+
+Recommendation: a private bucket at R2 or B2. The size fits the free tier, and the copy is not in the same room.
+
+== Not known yet
+
+[cols="3,3,2"]
+|===
+|Question |Measurement |Who can answer
+
+|Do the terms allow an archive of old years? Clause 5.2 asks for regular updates. |None |https://opentransportdata.swiss/de/terms-of-use/[opentransportdata.swiss]
+|May the annual files for 2021 to 2025 be fetched from the archive host? |None. Its robots.txt forbids it. |opentransportdata.swiss
+|When do the 2026 files leave the open host? |Watch the dataset in catalog.xml |opentransportdata.swiss
+|How well do the CSV files compress? |Size after compression of one atlas copy |Work package 3
+|===
+
+== Work packages
+
+[cols="1,2,1,2,2,3,1"]
+|===
+|No. |Title |Release |Input |Output |Done when |Depends on
+
+|1 |Command that stores one file |v0.1 |l0_raw.sql, a URL |File, manifest rows |A server that cuts, changes or refuses the file produces the right `outcome`, in tests without the internet |none
+|2 |Find the newest file per source |v0.1 |register.json |List of URLs with size and date |Each `newest_file` rule returns one URL, and a changed robots.txt stops the run |1
+|3 |Fetch the corpus |v0.1 |`corpus` in the register |56 files, manifest |Sizes equal the register, or the difference is listed |1, 2
+|4 |Second copy and read-back |v0.1 |Owner's choice |`raw_file_copy` rows |The view for missing copies is empty, and a restored file has its hash |1, owner
+|5 |Watch for a new draft |v0.4 |catalog.xml |Alert with URL and hash |A replay of a catalogue with a new entry raises one alert, not two |2
+|===
