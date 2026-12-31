@@ -1,0 +1,134 @@
+= Changes and coverage: what may be said
+
+== What it does
+
+This part turns matches into named changes. It also decides for every old line whether the new file is complete enough to state a loss. Whatever cannot be explained stays visible as a residual.
+
+== Reads and writes
+
+Reads:: link:../../contracts/l2_canonical.sql[l2_canonical.sql] and link:../../contracts/l3_identity.sql[l3_identity.sql].
+Writes:: All tables in link:../../contracts/l4_changes.sql[l4_changes.sql].
+
+== Rules that must always hold
+
+[cols="3,2"]
+|===
+|Rule |Proof
+
+|A loss needs a line with status `complete`, and the event cannot claim another status than the line has. |`CHECK` and composite foreign key on `change_event`
+|A closed stop needs a complete stop, which means that all its old lines are complete. |Second composite foreign key, `l4_stop_coverage`
+|A new event type is blocked on incomplete lines until somebody adds it to the list of harmless types. |`ELSE` branch of the `CHECK`, `test_no_loss_without_complete_coverage`
+|A line with an uncertain match has no event at all. |`CHECK` on `change_event`
+|The status follows from data. |`l4_coverage_rule` computes it again
+|Every change is in an event or in `residual`, never in both. |`l4_changes_accounted`
+|Event type, line, day type and number of dates agree with the matches. |`l4_event_type`, `l4_event_dates`
+|A trip that only runs on other dates is no removed trip. |`l4_moved_dates`
+|An event about an old trip has a row from the old file, and the same for new. |`l4_event_evidence`
+|===
+
+Each `CHECK`, unique key, multi-column foreign key and query was disabled once to confirm that a test fails without it. Primary keys, `NOT NULL` and single-column references were not all tested this way. A query that finds lost through services is still missing, see package 3.
+
+== How it works
+
+=== Coverage status of an old line
+
+The first rule that fits decides.
+
+[cols="2,5"]
+|===
+|Status |Rule
+
+|`line_match_uncertain` |The line has no match row, or one of its match rows is not certain.
+|`complete` |The new file has the role of a final timetable.
+|`absent_voluntary` |The line has no counterpart, its operator has no trip in this draft, and in at least two earlier years the operator was missing in the draft and present in the final. It was in none of the earlier drafts.
+|`absent_unexplained` |The line has no counterpart, for any other reason.
+|`trips_may_be_missing` |The line is a railway, or its kind of vehicle is unknown.
+|`complete` |Earlier drafts of this operator and kind of vehicle were checked on enough departures, and few enough were missing.
+|`trips_may_be_missing` |Everything else.
+|===
+
+Then the scope is applied. If a line shares a scope with an uncertain line, it becomes uncertain. If it shares one with another incomplete line, it becomes `trips_may_be_missing`.
+
+* *Railways* are never complete in a draft. Trains without a conflict-free path https://www.bav.admin.ch/dam/de/sd-web/sT2ZuG0U28oh/termine-fristen-fahrplan-bestellverfahren-trassenvergabe.pdf[are left out of the draft].
+* *Recurring absence.* 247 of 446 operators of the final file for 2026 were missing in the spring draft, and 251 of 452 for 2027. 208 were missing in both years. Source: `agency.txt` in the https://data.opentransportdata.swiss/dataset/timetable-draft-gtfs[drafts] and in the final files of 10 December 2025 and 2026. VBG, VBZ, VZO, Stadtbus Winterthur, SZU bus, TPG and tl are in no spring draft from 2023 to 2027.
+* *The name `absent_voluntary`* says more than the data. It means "missing as in earlier years". Some of these networks are publicly financed. The reason for their absence is unknown.
+* *Stops in earlier drafts* are a cross-check. If the operator is missing but its stations are served, the operator number may have changed. Line matching then finds a candidate, and the line becomes uncertain.
+* *Only earlier years count.* A draft is never judged with its own final file.
+
+=== Events
+
+A matched pair gives a shift, a faster or slower trip, or a skipped call. An unmatched whole trip is removed, an unmatched part is shortened. `trip_replaced` pairs a lost trip with a new one at a very different time, so the net count stays right. A lost through service has its own type.
+
+On a line with `trips_may_be_missing`, "leaves 20 minutes later" would hide a claim: the old train is gone. The type is then `nearest_trip_differs`. A missing trip is `not_in_draft`.
+
+Example, invented: line S99 has 34 trains in the old file and 32 in the draft. As a railway it is `trips_may_be_missing`. The result is two events `not_in_draft`. The database refuses `trip_removed`.
+
+=== Draft against final
+
+Three files per year have a role: the draft, the first file on or after the publication of the definitive timetable, and the last file before the timetable change. The annual files of June are drafts in content: the first one for 2027 has 218 operators, the file of 10 December 2026 has 452.
+
+[cols="3,3,2,2"]
+|===
+|Comparison |Question |2026 |2027
+
+|Final of the year before, against the draft |What would the tool have said? |Not possible |Possible, *needed in February*
+|Final of the year before, against the final at publication |Was it right in September? |Not possible |Possible, if the catalogue still lists a file from September 2026
+|Final of the year before, against the final at the change |Was it right in the end? |Not possible |Possible, *needed in February*
+|===
+
+All three start from the same old file, so claim and truth join on the old trip and date. For 2026 the old file is the final of 2025. It is only in an https://archive.opentransportdata.swiss/robots.txt[archive that is closed to programs]. For 2026 the draft can only be compared directly with its own final, with purpose `backtest`. This gives the operators, and no false cuts.
+
+[cols="2,4"]
+|===
+|Error class |Definition
+
+|False cut |Stated as lost on a complete line, and in the final
+|Missed cut |Not in the final, and not stated as lost
+|Coverage error |A false cut where the draft had left out the departure
+|Matching error |A false cut where the departure was in the draft
+|Wrong day type |The loss is real, on other dates than stated
+|===
+
+`draft_outcome` counts departures on dates per old line. `draft_cut_count` gives the counts. *False-cut rate = false cuts divided by stated cuts.* It is shown with and without the coverage rule, and never as a rate if nothing was stated. Coverage and matching errors look the same in these counts. A person separates them by looking for the departure in the draft file.
+
+For 2027 no earlier year is checked, so no draft line can be complete and no cut is stated. Only the rate without the rule can be measured. The first real test of the rule is timetable 2028.
+
+== Decisions
+
+[cols="2,3,3,2"]
+|===
+|Decision |Reason |Trade-off |What would change it
+
+|`complete` must be earned (link:../adr/0005-coverage-before-any-loss.adoc[ADR 0005]) |An operator can be in the draft and still miss lines: PostAuto has 890 route rows in the draft for 2027 and 1,003 in the final |Real cuts are shown as "not in the draft" |A low missing share in several years
+|Shifts are guarded like losses |They state that the old departure is gone |More careful wording for railways |A stable train number between draft and final
+|No loss from an absent line in a draft |A draft cannot show the difference between ended and missing |Official closures need the operator's report |A machine-readable list of ended lines
+|Own rules (link:../adr/0003-own-comparison-rules.adoc[ADR 0003]) |Existing engines have no coverage rule |More own code |Evidence at GATE C
+|===
+
+== Not known yet
+
+[cols="3,3,2"]
+|===
+|Question |Measurement |Who can answer
+
+|Limits in `coverage_rule` |Share of kept departures missing in the draft for 2027, per operator and kind of vehicle |Package 2, then the owner
+|Is one checked year enough for 2028? |None before autumn 2027 |The owner
+|Why are the city networks missing? |None |SKI, the publisher of the data
+|May the final file of 2025 be fetched? |None |SKI
+|Share of lines without a certain match |`line_match`, 2026 against 2027, and again after the line registers are corrected in February 2027 |Package 1
+|===
+
+== Work packages
+
+[cols="1,2,1,2,2,4,1"]
+|===
+|No. |Title |Release |Input |Output |Done when |Depends on
+
+|1 |Absent operators and coverage status |v0.2 |Drafts and finals of 2026 and 2027 |`draft_presence`, `coverage`, `stop_coverage` |`l4_coverage_rule` and `l4_stop_coverage` are empty, and the 208 recurring operators are found again |Identity 3
+|2 |Check the draft for 2027 |v0.2 |Final 2026, draft 2027, final 2027 at the change |`draft_outcome`, table of missing shares |Counts per operator and kind of vehicle are reported, with 30 false cuts read by hand |1, Identity 6
+|3 |Name the changes |v0.3 |`trip_match`, `coverage` |`change_event`, `event_match`, `residual`, query for lost through services |All L4 checks are empty for Thurgau, a lost through service without an event is reported, and known changes put into a real file are found |1, Identity 6
+|4 |Compare with two other engines |v0.2 |Cut of a few Thurgau bus operators |Report for GATE C |The steps in ADR 0003 are done and the owner has decided |Identity 6
+|5 |Rehearse the draft for 2027 |v0.4 |Package 3, coverage limits |Results as they would have looked in May 2026 |No loss event on an incomplete line, and the largest results are read by hand |2, 3
+|6 |Report draft against final |v1.1 |All three comparisons for 2027 |Counts per error class |Rates have numerator and denominator, and the closed years are named |2, 3
+|7 |First independent test of the rule |v1.2 |Draft and final for 2028 |False-cut rate with the coverage rule |The limits were fixed before the final file was read |5, 6
+|===

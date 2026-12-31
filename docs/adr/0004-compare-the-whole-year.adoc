@@ -1,0 +1,34 @@
+= 0004: Compare the whole year, in groups of dates
+
+== Status
+
+Proposed
+
+== Context
+
+A usual method compares one typical day per year. This gives false cuts. A bus that runs on Wednesday and Friday disappears if the typical day is a Tuesday. A building site on half of the weekdays can make the smaller timetable the typical one.
+
+Comparing each date with the same week of the next year also fails, because school holidays move.
+
+== Decision
+
+* Every date of both files is paired with a date of the same weekday and day type, or listed as unpaired with a reason.
+* Among the allowed pairings, the one with the fewest unmatched departures is taken. The distance to the same week of the year has a limit. A stated loss is therefore the smallest one the calendar allows.
+* Dates with the same trips on both sides form a day group. Trips are matched once per group.
+* An event names the dates it affects and the dates compared. A single date is only an example.
+* Public holidays are excluded per canton. School holidays and building sites stay in.
+* Counts per day type are the mean per weekday first, then the mean of the weekdays. Clock times are the most common value with its share of dates.
+
+== Consequences
+
+* Queries prove that no departure is lost or counted twice.
+* A trip that moves to other dates is its own event type and no loss.
+* A shift of season inside the date limit stays invisible.
+* The number of groups on the national file is not measured. In the worst case every date is its own group.
+
+Tests on invented years: a Wednesday and Friday bus gave no change. 1,040 trips lost to a building site were all found. School holidays moved by one week gave 45 false removals with fixed weeks, and none with a limit of 3 weeks.
+
+== What would change it
+
+* Too many groups for memory or time. Then the national run is split by scope.
+* Offices need public holidays. Then they become a day type of their own.
