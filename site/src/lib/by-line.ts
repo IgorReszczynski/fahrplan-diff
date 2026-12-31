@@ -1,5 +1,5 @@
-import { ROUND_FROM, list, natural, shownDifference, shownPerDay } from "./format.ts";
-import { DAY_TYPES } from "./labels.ts";
+import { ROUND_FROM, lineNumber, list, natural, shownDifference, shownPerDay } from "./format.ts";
+import { DAY_NAME, DAY_TYPES, ON_DAY } from "./labels.ts";
 import { departuresOf } from "./statement.ts";
 import type { DayType, DeparturesFile, MunicipalityFile, NamedDepartures, Side } from "./types.ts";
 
@@ -111,11 +111,22 @@ export function addedText(file: MunicipalityFile): string {
   return `Neu in ${file.municipality.name}`;
 }
 
+function withAmount(name: string, departures: DeparturesFile, side: Side): string {
+  const rows = departures.by_name.filter((row) => row.name === name);
+  for (const day of DAY_TYPES) {
+    const amount = rows.filter((row) => row.day_type === day).reduce((sum, row) => sum + perDay(row)[side], 0);
+    if (amount < DIFFERS_FROM) continue;
+    return `Linie\u00a0${name} (${lineNumber(amount)} ${day === "weekday" ? `pro Tag, ${DAY_NAME[day]}` : ON_DAY[day]})`;
+  }
+  throw new Error(`Linie ${name} hat an keinem Tag eine Abfahrt`);
+}
+
 export function numbersSentence(file: MunicipalityFile, departures: DeparturesFile): string {
   const { gone, added } = goneAndNew(file, departures);
+  const amounts = (names: string[], side: Side) => list(names.map((name) => withAmount(name, departures, side)));
   const sentences = [
-    ...(gone.length > 0 ? [`${goneText(file)}: ${list(gone)}.`] : []),
-    ...(added.length > 0 && !openDraft(file) ? [`${addedText(file)}: ${list(added)}.`] : []),
+    ...(gone.length > 0 ? [`${goneText(file)}: ${amounts(gone, "old")}.`] : []),
+    ...(added.length > 0 && !openDraft(file) ? [`${addedText(file)}: ${amounts(added, "new")}.`] : []),
   ];
   return sentences.join(" ");
 }

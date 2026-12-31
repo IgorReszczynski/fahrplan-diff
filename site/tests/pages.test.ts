@@ -269,7 +269,11 @@ test("the line numbers come first, the largest difference on top, with what is g
   assert.equal(await page.locator(".statement").innerText(), "Von Montag bis Freitag 9\u00a0Abfahrten weniger pro Tag");
   assert.equal(
     flat(await page.locator(".sentence").first().innerText()),
-    "Im Schnitt sind es 32 statt 41. Am Samstag sind es gleich viele. Am Sonntag fährt 2027 nichts mehr. Nicht mehr in Testwil: 998. Neu in Testwil: N7.",
+    "Im Schnitt sind es 32 statt 41. Am Samstag sind es gleich viele. Am Sonntag fährt 2027 nichts mehr.",
+  );
+  assert.equal(
+    flat(await page.locator(".sentence").nth(1).innerText()),
+    "Nicht mehr in Testwil: Linie 998 (14 pro Tag, Montag bis Freitag). Neu in Testwil: Linie N7 (11 pro Tag, Montag bis Freitag).",
   );
   assert.deepEqual(await lineRows(".by-line > .line-list > li"), [
     ["998", "Nicht mehr in Testwil", "Montag bis Freitag 14", "kein Angebot", "Samstag 7", "kein Angebot", "Sonntag 5", "kein Angebot"],
@@ -291,7 +295,7 @@ test("a line that is missing in the data is never called gone", async () => {
 
 test("in an open draft the line numbers show both values, no difference, by number", async () => {
   await open("/g/9007/");
-  assert.match(flat(await page.locator(".sentence").first().innerText()), /Im Entwurf nicht in Entwurfingen: 998\.$/);
+  assert.match(flat(await page.locator(".sentence").nth(1).innerText()), /^Im Entwurf nicht in Entwurfingen: Linie 998 \(\d+ pro Tag, Montag bis Freitag\)\.$/);
   const rows = await lineRows(".by-line > .line-list > li");
   assert.deepEqual(rows.map(([name, state]) => [name, state]), [["5", ""], ["998", "Im Entwurf nicht in Entwurfingen"], ["999", ""]]);
   assert.equal(await page.locator(".line-difference").count(), 0);

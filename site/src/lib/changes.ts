@@ -59,6 +59,16 @@ export function placesWith(file: MunicipalityFile, status: Destination["status"]
   return [...places.values()].sort((a, b) => natural(a.name, b.name));
 }
 
+export function destinationsSentence(file: MunicipalityFile): string {
+  if (file.timetables.new.kind === "draft") return "";
+  const count = (status: Destination["status"], word: string) => {
+    const places = placesWith(file, status).filter(({ everyDay }) => everyDay).length;
+    if (places === 0) return [];
+    return [`${places === 1 ? "1 Gemeinde ist" : `${places} Gemeinden sind`} ${word} ohne Umsteigen erreichbar.`];
+  };
+  return [...count("lost", "nicht mehr"), ...count("gained", "neu")].join(" ");
+}
+
 export function openLines(file: MunicipalityFile): Line[] {
   return file.lines.filter((line) => line.coverage?.status !== "complete").toSorted((a, b) => natural(a.name, b.name));
 }

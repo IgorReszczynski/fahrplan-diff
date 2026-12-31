@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { goneAndNew, namedLines, numbersSentence, splitByDifference } from "../src/lib/by-line.ts";
+import { destinationsSentence } from "../src/lib/changes.ts";
 import { lineNumber } from "../src/lib/format.ts";
 import type { DayType, DeparturesFile, MunicipalityFile, NamedDepartures } from "../src/lib/types.ts";
 import { FOLDER, inventedFiles } from "./invented.ts";
@@ -40,7 +41,28 @@ test("gone and new need one departure a day on some day type, and none at all on
   const file = page(`${FOLDER.final}/9001.json`);
   const departures = list(row("10", 34, 0), row("EXT", 0.01, 0), row("20", 5, 0.1), row("15", 0, 34), row("N1", 0, 0), row("N1", 0, 2, "saturday"), row("30", 5, 0), row("30", 4, 4, "sunday"));
   assert.deepEqual(goneAndNew(file, departures), { gone: ["10"], added: ["15", "N1"] });
-  assert.equal(numbersSentence(file, departures), "Nicht mehr in Testwil: 10. Neu in Testwil: 15 und N1.");
+  assert.equal(numbersSentence(file, departures), "Nicht mehr in Testwil: Linie\u00a010 (34 pro Tag, Montag bis Freitag). Neu in Testwil: Linie\u00a015 (34 pro Tag, Montag bis Freitag) und Linie\u00a0N1 (2 am Samstag).");
+});
+
+test("the amount of a gone number adds up its operators and is rounded like the list", () => {
+  const file = page(`${FOLDER.final}/9001.json`);
+  const departures = list(row("7", 20.4, 0), row("7", 5, 0, "weekday", "Neubus"), row("10", 2893.1, 0), row("S13", 0, 1));
+  assert.equal(
+    numbersSentence(file, departures),
+    "Nicht mehr in Testwil: Linie\u00a07 (25.4 pro Tag, Montag bis Freitag) und Linie\u00a010 (2’893 pro Tag, Montag bis Freitag). Neu in Testwil: Linie\u00a0S13 (1 pro Tag, Montag bis Freitag).",
+  );
+});
+
+test("lost and new direct connections are counted only if they hold on every day type, and never in a draft", () => {
+  const file = page(`${FOLDER.final}/9001.json`);
+  const place = (id: string, status: string, days: DayType[]) => days.map((day_type) => ({ place: { id, name: id }, status, day_type, evidence: "e" }));
+  const all: DayType[] = ["weekday", "saturday", "sunday"];
+  const says = (...rows: ReturnType<typeof place>[]) => destinationsSentence({ ...file, direct_destinations: rows.flat() } as unknown as MunicipalityFile);
+  assert.equal(says(place("A", "lost", all), place("B", "lost", all), place("C", "lost", ["weekday"])), "2 Gemeinden sind nicht mehr ohne Umsteigen erreichbar.");
+  assert.equal(says(place("A", "lost", all), place("B", "gained", all)), "1 Gemeinde ist nicht mehr ohne Umsteigen erreichbar. 1 Gemeinde ist neu ohne Umsteigen erreichbar.");
+  assert.equal(says(place("A", "not_comparable", all), place("B", "kept", all)), "");
+  const draft = { ...page(`${FOLDER.open}/9007.json`), direct_destinations: place("A", "lost", all) } as unknown as MunicipalityFile;
+  assert.equal(destinationsSentence(draft), "");
 });
 
 test("a number that changes its operator is neither gone nor new", () => {
@@ -83,12 +105,12 @@ test("a number without a departure on any day of both years has no row, and an e
 test("a number that is missing in the data is not called gone", () => {
   const file = page(`${FOLDER.final}/9001.json`);
   file.lines = page(`${FOLDER.final}/9004.json`).lines;
-  assert.equal(numbersSentence(file, list(row("S99", 30, 0), row("999", 30, 0))), "Nicht mehr in Testwil: 999.");
+  assert.equal(numbersSentence(file, list(row("S99", 30, 0), row("999", 30, 0))), "Nicht mehr in Testwil: Linie\u00a0999 (30 pro Tag, Montag bis Freitag).");
 });
 
 test("an open draft only says what is not in it", () => {
   const file = page(`${FOLDER.open}/9007.json`);
-  assert.equal(numbersSentence(file, list(row("998", 30, 0), row("5", 0, 30))), "Im Entwurf nicht in Entwurfingen: 998.");
+  assert.equal(numbersSentence(file, list(row("998", 30, 0), row("5", 0, 30))), "Im Entwurf nicht in Entwurfingen: Linie\u00a0998 (30 pro Tag, Montag bis Freitag).");
 });
 
 test("a day nobody knows is no difference, and nothing is called gone because of it", () => {
