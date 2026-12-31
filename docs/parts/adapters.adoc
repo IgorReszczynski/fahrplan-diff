@@ -133,6 +133,13 @@ A `uid` is the SHA-256 of this key. Rows with an equal key get a running number.
 |If an attribute covers only some dates of a trip, cut the trip by dates |One row has one truth. |More trips |Many such cases, none in the sample
 |===
 
+=== Two faults the adapter has to repair
+
+Measured on the GTFS files, link:../audit/stops-lines-days.adoc[audit page] and link:../data-audit-results.adoc#repeated[audit results].
+
+The same trip several times:: A file can hold a trip two or more times on one date, with the same line, stations and times. The draft for 2027 has trips of bus line 9 in Fribourg twice on 185 dates. The final file has trips of eight PostAuto lines in the north of the canton of Zurich three times on eight Fridays. For a passenger this is one departure. Without a rule, the copies in a draft hide a loss. The canonical tables keep one trip per date and record the copies with their source rows.
+The clock after midnight:: In the draft for 2026 PostAuto wrote a trip as 00:15 of the next day, in the final file as 24:15 of the day before. By the clock of the file, 17.7 % of the departures after midnight look missing on 10 March 2026, by real time 2.6 %. The comparison uses real moments. L5 already cuts the day at `day_cut_s`.
+
 == Not known yet
 
 [cols="3,3,2"]

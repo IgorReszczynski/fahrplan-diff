@@ -1,0 +1,622 @@
+= Data audit: stops, lines and days
+
+Status on 31 December 2026: checks 2 (time of day), 5, 6, 7, 8 and 10 of the link:../data-audit.adoc[plan] are measured. Compared are the final timetables of 10 December 2025 and 10 December 2026, called 2026 and 2027, and the drafts of 29 May 2025 and 1 June 2026. No limit is set on this page. Classes are for reading only.
+
+[cols="2,6"]
+|===
+|Check |Answer
+
+|<<hours,2 time of day>> |The draft misses 1.36 % (2026) and 1.71 % (2027) of the departures on its own lines. The share is higher before 06:00, after 22:00 and highest after midnight (3.6 and 3.0 %).
+|<<stops,5 stops>> |The stop number matches 25,169 of 25,382 Swiss stations. The SLOID adds none after it, and the register file names no successors. 560 matched stations moved by more than 1 m, 64 by more than 100 m.
+|<<lines,6 line numbers>> |2,203 of 3,105 lines (71 %) keep operator, number and stops. 51 keep operator and number and share no stop. Operator and number are no key: 357 such names stand for 1,050 lines.
+|<<ids,7 SJYID>> |Not stable in general. Of the unchanged journeys, 43 % keep it between the years and 73 % between draft and final timetable 2027. It is stable for some operators, listed below.
+|<<days,8 Monday to Friday>> |One weekday type is enough for 1,383 of 3,008 lines (46 %). For 1,109 (37 %) no week is equal. The usual reason is Friday night.
+|<<places,10 municipality>> |No difference with the boundaries of 2026, 151 with those of 2027. Mergers explain 149, a moved boundary 2.
+|===
+
+== Words used on this page
+
+Station:: A stop number with at least one call in the file. Platforms of one number are one station. Its place is the average position of its platforms.
+Switzerland:: The station lies in the polygon of a municipality, edition of 1 January 2027. Liechtenstein, lakes, enclaves (Büsingen, Campione) and foreign stations are counted apart.
+Line:: The `route_id` without the year at the end, for example `96-188-5`. A line is Swiss if it has a station in a Swiss municipality or lake.
+Bus, rail, tram:: The mode in the timetable file. Cable cars, ships and lifts are left out where a table says "bus, rail and tram".
+
+[#hours]
+== Check 2: at which times does the draft miss departures?
+
+*Early, late and after midnight more often than by day.* Rail after midnight in 2026 is the exception. A departure of the final timetable is missing if the draft has no departure of the same line, from the same stop to the same next stop, within 15 minutes. Four dates per year are added up: 10, 14 and 15 March and 8 September 2026, and 9, 13 and 14 March and 7 September 2027. These are two Tuesdays, a Saturday and a Sunday. A day runs from 04:00 to 04:00.
+
+[cols="1,2,1,1,2,1,1"]
+|===
+|Hour |Departures 2026 |Missing |Share |Departures 2027 |Missing |Share
+
+|04 |11,897 |679 |5.71 % |12,075 |680 |5.63 %
+|05 |116,099 |1,552 |1.34 % |119,204 |2,675 |2.24 %
+|06 |291,779 |3,598 |1.23 % |296,258 |4,914 |1.66 %
+|07 |343,468 |4,165 |1.21 % |348,653 |5,119 |1.47 %
+|08 |336,345 |4,456 |1.32 % |341,942 |5,069 |1.48 %
+|09 |321,495 |4,274 |1.33 % |325,215 |4,924 |1.51 %
+|10 |317,628 |4,052 |1.28 % |321,196 |4,946 |1.54 %
+|11 |330,685 |4,421 |1.34 % |333,561 |4,960 |1.49 %
+|12 |336,830 |4,785 |1.42 % |339,475 |4,959 |1.46 %
+|13 |335,808 |4,654 |1.39 % |338,491 |5,305 |1.57 %
+|14 |321,440 |4,266 |1.33 % |324,516 |5,653 |1.74 %
+|15 |337,541 |4,359 |1.29 % |341,566 |5,775 |1.69 %
+|16 |368,584 |4,663 |1.27 % |371,989 |5,320 |1.43 %
+|17 |372,400 |4,403 |1.18 % |375,499 |5,040 |1.34 %
+|18 |352,778 |3,937 |1.12 % |356,473 |5,101 |1.43 %
+|19 |303,968 |3,533 |1.16 % |307,881 |4,818 |1.56 %
+|20 |236,487 |3,191 |1.35 % |241,887 |5,305 |2.19 %
+|21 |190,292 |2,838 |1.49 % |193,881 |4,600 |2.37 %
+|22 |169,586 |2,814 |1.66 % |173,318 |4,838 |2.79 %
+|23 |149,164 |2,377 |1.59 % |153,116 |4,460 |2.91 %
+|00 |78,877 |1,923 |2.44 % |81,119 |2,070 |2.55 %
+|01 |14,841 |630 |4.24 % |15,908 |785 |4.93 %
+|02 |9,835 |829 |8.43 % |9,976 |303 |3.04 %
+|03 |7,937 |611 |7.70 % |8,178 |251 |3.07 %
+|All |5,655,764 |77,010 |1.36 % |5,731,377 |97,870 |1.71 %
+|===
+
+By mode, the share of missing departures:
+
+[cols="3,1,1,1,1,1,1"]
+|===
+|Part of the day |Bus 2026 |Bus 2027 |Rail 2026 |Rail 2027 |Tram 2026 |Tram 2027
+
+|04:00 to 06:00 |1.53 % |2.52 % |1.42 % |2.34 % |4.04 % |3.22 %
+|06:00 to 09:00 |1.25 % |1.52 % |1.00 % |1.79 % |1.76 % |1.27 %
+|09:00 to 16:00 |1.35 % |1.60 % |0.80 % |1.52 % |1.91 % |1.24 %
+|16:00 to 19:00 |1.20 % |1.39 % |0.69 % |1.60 % |1.77 % |1.26 %
+|19:00 to 22:00 |1.32 % |1.97 % |0.87 % |2.19 % |1.84 % |1.70 %
+|22:00 to 24:00 |1.65 % |3.02 % |1.29 % |2.56 % |1.99 % |1.48 %
+|00:00 to 04:00 |4.16 % |3.08 % |0.74 % |2.36 % |3.40 % |2.88 %
+|===
+
+What other definitions change, over all hours:
+
+[cols="4,1,1"]
+|===
+|Missing means |2026 |2027
+
+|No departure of the line at the same minute |11.31 % |15.78 %
+|None of the line within 15 minutes (used above) |1.36 % |1.71 %
+|None of any line within 15 minutes |0.99 % |1.02 %
+|Fewer departures of the line in the same hour |1.46 % |2.07 %
+|===
+
+The pattern for the evening holds with each of the last three. With "any line" it is weaker in 2027: 1.41 % from 22:00 to 24:00 against 0.99 % from 09:00 to 16:00.
+
+The last departure matters most for a municipality. At 18,690 stations all lines of Tuesday 9 March 2027 are in the draft. The last departure of the draft is too early at 1,437 of them, by more than 15 minutes at 487 and by more than an hour at 137. The first departure is too late at 1,496, by more than 15 minutes at 218. At 60 stations the draft has no departure. For Tuesday 10 March 2026 the numbers are 18,649 stations, 1,218, 305 and 166, then 1,448 and 136, then 91.
+
+=== A trap: how a file writes the time after midnight
+
+In the draft for 2026, PostAuto wrote a trip after midnight as 00:15 of the next day. The final timetable has 24:15 of the day before. With the clock of the file, 17.7 % of the departures after midnight look missing on Tuesday 10 March 2026. With real moments it is 2.6 %. The table above uses real moments.
+
+=== Ten departures to check
+
+The draft has no departure to the same next stop within 30 minutes. Shown are the ten lines with the most such departures before 06:00 or after 21:00.
+
+[cols="2,1,4,1,4"]
+|===
+|Date |Time |Stop |Line |To
+
+|2027-03-09 |23:51 |La Chaux-de-Fonds, Citadelle |304 (`92-304`) |La Chaux-de-Fonds, gare
+|2027-03-09 |05:21 |Langenthal Gaswerk |S12 (`91-12-L`) |St. Urban
+|2027-03-10 |00:06 |Chur, Kalchbühl |10 (`92-10-S`) |Chur, Bahnhofplatz
+|2027-03-09 |23:38 |La Chaux-de-Fonds, Grand-Pont |303 (`92-303`) |La Chaux-de-Fonds, Foulets
+|2027-03-10 |00:30 |Saas i.P., Dorfplatz |N34 (`92-N34-A`) |Davos Wiesen, Kirche
+|2027-03-09 |23:48 |La Chaux-de-F, Combe-à-l'Ours |302 (`92-302`) |La Chaux-de-Fonds, gare
+|2027-03-09 |04:25 |Münchenstein, Spengler |11 (`91-11`) |Aesch BL, Dorf
+|2027-09-08 |03:22 |Mies |RL4 (`91-L4-A`) |Coppet
+|2027-03-09 |22:43 |Läufelfingen, Herrenmatt |110 (`92-110-A`) |Läufelfingen, Bahnhof
+|2027-03-09 |05:44 |Sorens, Vers-les-Masson |471 (`92-471-A`) |Bulle, gare routière
+|===
+
+Left out:: Lines that are not in the draft, so nothing here speaks about them. Cable cars, ships and trips with an interval. Stops where boarding is not allowed, and the last stop of a trip. A trip that is twice in the file with the same times counts once. Liechtenstein is not in the tables. There the draft for 2026 had 14.9 % fewer bus departures on 10 March 2026, the draft for 2027 had 3.1 % fewer on 9 March 2027.
+Weak point:: The draft is cut at 04:00 too, so a departure moved from 03:55 to 04:05 looks missing. This explains little of the high value at 4 o'clock: 4.8 and 4.7 % are missing there even with a limit of 30 minutes.
+
+[#stops]
+== Check 5: which rule matches the stops?
+
+*The stop number does nearly all of it.*
+
+[cols="3,1,1,1,1,1"]
+|===
+|Stations |2026 |2027 |Same number |Only 2026 |Only 2027
+
+|All |33,519 |34,631 |32,963 |556 |1,668
+|Switzerland |25,382 |25,539 |25,169 |213 |370
+|Abroad |7,884 |8,833 |7,542 |342 |1,291
+|Liechtenstein |231 |238 |231 |0 |7
+|Enclaves |15 |15 |15 |0 |0
+|Lakes |7 |6 |6 |1 |0
+|===
+
+Rules after the stop number:
+
+SLOID:: Nothing. 30,958 stations have a SLOID that is in both files, and the number had matched each of them already. For 2 of them the SLOID points to another number. In the stop register 74,139 SLOIDs and 74,139 numbers form 74,139 pairs. The two are one identifier written twice, so an equal SLOID does not confirm a match.
+Successor in atlas:: Not possible. The service point file of the register has no column for a successor.
+Similarity:: Few cases, and no clear ones. 213 Swiss stations are only in 2026. A station that is only in 2027 lies within 100 m for 2 of them, within 200 m for 8 and within 500 m for 21. With a shared line it is 1, 5 and 11. None has the same name.
+
+Of the 213, the register still lists 202 as valid on 10 December 2026. They have no service, and are not closed. So "not in the timetable" and "closed" are two different things.
+
+Ten pairs that only similarity could match, both numbers in one year only, with a shared line. Whether they are the same stop is for a person to decide:
+
+[cols="1,4,1,4,1"]
+|===
+|Number 2026 |Name |Number 2027 |Name |Metres
+
+|8580983 |Gordola, Municipio |8511199 |Gordola, Centro |73
+|8588040 |Rüti ZH, Moosstrasse |8512139 |Rüti ZH, Sonnenplatz |129
+|8580982 |Gordola, Gnesa |8511199 |Gordola, Centro |132
+|8511605 |La Tzoumaz, centre Patinoire |8512983 |La Tzoumaz, Les Rocailles |179
+|8583379 |Sursee, Rathaus |8512657 |Sursee, Badrain |199
+|8577052 |Entlebuch, Drei Könige |8583897 |Entlebuch, Pfrundmatt |217
+|8581127 |Jonschwil, Sonne |8512717 |Jonschwil, Burg |223
+|8511908 |Sursee, Schnydermatt |8513018 |Sursee, Leopold |247
+|8512147 |Châtel-St-Denis, Pontille |8512799 |Châtel-St-Denis, Dally |255
+|8592156 |Lutry, port |8593858 |Lutry, Culturaz |386
+|===
+
+=== How far did matched stations move?
+
+Distance between the positions in the two timetable files, 25,169 Swiss stations with the same number:
+
+[cols="3,2,2,2,2"]
+|===
+|Distance |Switzerland |Of these with a new name |Liechtenstein |Abroad
+
+|exactly 0 |24,604 |219 |215 |7,454
+|under 1 m |5 |0 |1 |2
+|1 to 10 m |124 |4 |3 |32
+|10 to 25 m |160 |5 |5 |21
+|25 to 50 m |125 |9 |4 |17
+|50 to 100 m |87 |8 |2 |12
+|100 to 200 m |42 |7 |1 |2
+|200 to 500 m |21 |3 |0 |1
+|500 m and more |1 |0 |0 |1
+|===
+
+The 6 lake landings and 15 stations in enclaves did not move.
+
+What a limit for "moved" would do. Ten stations changed the municipality by moving:
+
+[cols="1,2,3,3"]
+|===
+|Limit in metres |Stations over it |Of these with a new name |Of the ten with a new municipality
+
+|0 |565 |36 |10
+|1 |560 |36 |10
+|10 |436 |32 |10
+|25 |276 |27 |9
+|40 |180 |20 |5
+|50 |151 |18 |4
+|75 |90 |13 |4
+|100 |64 |10 |3
+|150 |36 |6 |2
+|200 |22 |3 |1
+|300 |8 |1 |0
+|500 |1 |0 |0
+|===
+
+[cols="1,4,1,3,3"]
+|===
+|Number |Name 2027 |Metres |Municipality 2026 |Municipality 2027
+
+|8592207 |Renens VD, Vorsiaz |11.1 |Prilly |Renens (VD)
+|8572687 |Oftringen, alte Strasse |27.6 |Aarburg |Oftringen
+|8574039 |Werdenberg, Städtli |27.7 |Buchs (SG) |Grabs
+|8501716 |Neubrück VS |39.0 |Visperterminen |Stalden (VS)
+|8592049 |Prilly-Malley, Galicien |39.8 |Lausanne |Prilly
+|8593869 |Chavannes-R., Glycines |45.3 |Chavannes-près-Renens |Ecublens (VD)
+|8570975 |Martigny-Croix, croisée |99.5 |Martigny-Combe |Martigny
+|8592178 |Renens VD, Temple de Broye |110.6 |Prilly |Renens (VD)
+|8592217 |Renens VD, Perrelet |153.9 |Prilly |Renens (VD)
+|8596092 |La Rippe, Tranchepied |244.7 |La Rippe |Chéserex
+|===
+
+Four things make the distance unsafe as a sign:
+
+* The largest move is 1,156 m (8570694 Verbier, Savoleyres). Number 8571271 went from "Grund b. Gstaad, Grundbrücke" to "Feutersoey, Lädi", 374 m away: probably another stop with the same number.
+* In 296 cases only the timetable shows a move, and the position in the register stayed the same. In 6 cases only the register shows one. Both show it in 257 cases. For 100 stations the register has no position to compare.
+* Counted by platform, matched by SLOID, 32,758 of 33,769 did not move, in all countries. 3 moved by 500 m or more.
+* 18,933 of 25,164 register positions are already whole metres. An effect of rounding could therefore not be separated.
+
+Between the draft and the final timetable 2027 the number matches 20,461 of the 20,519 Swiss stations of the draft.
+
+[#lines]
+== Check 6: how far can a line number be trusted?
+
+*As a label for people, yes. As a key, no.* In the file for 2026, 3,549 Swiss lines of all modes have 2,856 different pairs of operator and number. 357 pairs stand for more than one line, together 1,050 lines, and one pair for 29. In 2027 it is 341 of 2,914 pairs, with 1,021 lines. Two bus lines of 2026 with the same operator and number share no stop in 1,138 of 1,234 pairs.
+
+For each bus, rail and tram line of 2026 the best line of 2027 with the same operator name and number is taken. Overlap is the number of shared stations divided by all stations of both lines.
+
+[cols="4,1,1,1,1"]
+|===
+|Overlap with the best line |Bus |Rail |Tram |All
+
+|No such line |111 |49 |19 |179
+|No common station |40 |11 |0 |51
+|Under 0.25 |22 |21 |0 |43
+|0.25 to 0.5 |43 |24 |1 |68
+|0.5 to 0.75 |55 |30 |3 |88
+|0.75 to 0.9 |142 |44 |4 |190
+|0.9 to 1 |243 |33 |7 |283
+|The same stations |1,892 |299 |12 |2,203
+|===
+
+[cols="4,1,1,1,1,1,1"]
+|===
+|Operator |Lines |Same stops |Half or more |Under half |Nothing shared |No such line
+
+|PostAuto AG |970 |804 |144 |8 |9 |5
+|Schweizerische Bundesbahnen SBB |244 |133 |63 |37 |5 |6
+|Service d'automobiles TPF |91 |62 |15 |1 |0 |13
+|Verkehrsbetriebe Zürich |86 |69 |15 |0 |0 |2
+|SBB Infrastruktur AG Bahnersatz |79 |6 |14 |30 |27 |2
+|Transports Publics Genevois |79 |47 |26 |0 |0 |6
+|Verkehrsbetriebe Glattal |65 |40 |17 |4 |0 |4
+|Verkehrsbetriebe Zürichsee und Oberland |63 |51 |12 |0 |0 |0
+|Bus Ostschweiz |58 |44 |12 |0 |0 |2
+|Städtische Verkehrsbetriebe Bern |51 |40 |10 |1 |0 |0
+|Zugerland Verkehrsbetriebe |46 |34 |12 |0 |0 |0
+|Transports Publics de la Région Lausannoise sa |45 |24 |18 |1 |0 |2
+|BLS AG (bls) |42 |30 |9 |2 |0 |1
+|STI Bus AG |42 |32 |7 |0 |0 |3
+|THURBO |39 |26 |8 |1 |3 |1
+|Rhätische Bahn |35 |14 |12 |1 |0 |8
+|Verkehrsbetriebe Luzern AG |33 |14 |3 |5 |2 |9
+|Automobildienst SZU |31 |20 |9 |2 |0 |0
+|Transports Publics du Chablais (Bus) |30 |18 |11 |0 |0 |1
+|Baselland Transport |26 |19 |7 |0 |0 |0
+|===
+
+"Half or more" does not include "same stops". The 20 operators with the most lines are shown, the script counts all.
+
+What other definitions change, for the same 3,105 lines:
+
+[cols="4,1,1,1,1"]
+|===
+|Same line means |No such line |The same |Half or more, with the same |Nothing shared
+
+|Operator name and number, by stations (used above) |179 |2,203 |2,764 |51
+|Operator code and number, by stations |179 |2,203 |2,764 |51
+|Operator name and number, by pairs of neighbouring stations |179 |2,011 |2,732 |83
+|Number and mode without operator, by stations |46 |2,222 |2,804 |129
+|Route key without the year, by stations |283 |2,174 |2,728 |27
+|===
+
+"The same" moves between 65 and 72 %. For 147 lines, another line of 2027 fits better than the one with the same number. The number is most useful if exactly one line of 2027 has it: 1,937 of these 1,993 lines share at least half of the stations, and 15 share none.
+
+The route key is not safe between years either. It is unique within a file, but 27 keys name lines with no common station. Example: `92-21-C` is line 21 of Verkehrsbetriebe Luzern in both years, with 44 and 22 stations and none in common.
+
+Ten lines that keep operator, number and stations, the longest of ten operators:
+
+[cols="4,1,2,2,1"]
+|===
+|Operator |Line |Key 2026 |Key 2027 |Stations
+
+|Südbadenbus |7301 |`92-730-1` |`92-730-1` |92
+|Auto AG Schwyz |502 |`92-502-A` |`92-502-A` |79
+|Stadtbus Frauenfeld |NT |`92-NT-A` |`92-NT-A` |71
+|Verkehrsbetrieb LIECHTENSTEINmobil |11 |`92-11-F` |`92-11-F` |68
+|PostAuto AG |536 |`96-243-6` |`96-243-6` |64
+|STI Bus AG |M27 |`92-M27` |`92-M27` |62
+|Autolinee Bleniesi |140 |`92-140-A` |`92-140-A` |59
+|Verkehrsbetrieb der Landschaft Davos |N34 |`92-N34-A` |`92-N34-A` |58
+|Busbetrieb Rapperswil-Eschenbach-Rüti ZH |623 |`92-623-A` |`92-623` |57
+|Verkehrsbetriebe Luzern AG |N1 |`92-N1` |`92-N1` |57
+|===
+
+Ten lines with the same operator and number and no common station:
+
+[cols="4,1,2,1,2,1"]
+|===
+|Operator |Line |Key 2026 |Stations |Key 2027 |Stations
+
+|PostAuto AG |384 |`96-397-A` |46 |`96-213` |14
+|Verkehrsbetriebe Luzern AG |21 |`92-21-C` |44 |`92-21-C` |22
+|SBB Infrastruktur AG Bahnersatz |EV |`92-5-Y` |21 |`92-EV-L` |6
+|Schweizerische Bundesbahnen SBB |S40 |`91-40-C` |18 |`91-40-A` |10
+|THURBO |S |`91-CH-Y` |11 |`91-47-Y` |11
+|Regionalps |R81 |`91-81-D` |7 |`91-81-B` |7
+|Schweizerische Südostbahn (sob) |IR |`91-21-Y` |6 |`91-4D-Y` |2
+|BLS Netz AG Ersatzverkehr |EV |`92-A04-D` |6 |`92-EV-D` |4
+|Bus und Service AG (Engadin) |610 |`92-610-C` |3 |`92-610-B` |45
+|Matterhorn Gotthard Bahn (fo) |EXT |`91-EXT-A` |2 |`91-EXT` |10
+|===
+
+Left out:: Cable cars, ships and other modes in the tables: 444 of the 3,549 lines. 24 lines only in Liechtenstein and 828 lines abroad.
+
+[#ids]
+== Check 7: is the SJYID stable?
+
+*Only for some operators.* A journey is unchanged if line, stations and all departure times are the same in both files. The first table asks whether such a journey keeps its SJYID. Only journeys with an SJYID in both files count.
+
+[cols="2,2,2,1,2,2,1"]
+|===
+|Swiss lines |2026 and 2027 |Same SJYID |Share |Draft and final 2027 |Same SJYID |Share
+
+|Bus |74,366 |23,517 |31.6 % |67,683 |46,085 |68.1 %
+|Rail |12,818 |9,961 |77.7 % |15,259 |14,051 |92.1 %
+|Tram |4,754 |354 |7.4 % |1,095 |364 |33.2 %
+|Cable |12,377 |10,416 |84.2 % |5,289 |4,358 |82.4 %
+|Ship |1,268 |900 |71.0 % |448 |336 |75.0 %
+|Other |31 |0 |0.0 % |31 |31 |100.0 %
+|All |105,614 |45,148 |42.7 % |89,805 |65,225 |72.6 %
+|===
+
+What other definitions of an unchanged journey change, all Swiss lines:
+
+[cols="4,2,1,2,1"]
+|===
+|Unchanged means the same |Journeys 2026 and 2027 |Same SJYID |Journeys draft and final 2027 |Same SJYID
+
+|line, stations and times (used above) |105,614 |42.7 % |89,805 |72.6 %
+|stations and times, on any line |121,748 |42.7 % |92,871 |72.7 %
+|line, first and last station, start and end |132,149 |37.3 % |98,308 |69.6 %
+|line, trip number and start |117,286 |50.5 % |95,272 |75.1 %
+|===
+
+Between draft and final timetable 2026 no such answer is possible for most modes: only 19,504 of the 250,380 trips of that draft have an SJYID. Rail keeps it for 11,965 of 12,018 journeys (99.6 %).
+
+The opposite question is whether an SJYID that is in both files names the same journey. "Same" here means same first and last station, and a start within 10 minutes. On Swiss lines this holds for 70,599 of 73,934 between the years (95.5 %), and for 165,939 of 171,834 between draft and final 2027 (96.6 %). With line, all stations and all times equal it is 56,646 and 125,748 (76.6 and 73.2 %).
+
+Operators by the share of unchanged journeys that keep the SJYID. In brackets those with at least 100 such journeys:
+
+[cols="2,2,2"]
+|===
+|Share |2026 and 2027 |Draft and final 2027
+
+|None |62 (43) |31 (22)
+|Under 5 % |9 (9) |3 (3)
+|5 to 50 % |14 (11) |4 (1)
+|50 to 95 % |36 (17) |19 (17)
+|95 to 100 % |9 (6) |13 (12)
+|All of them |158 (20) |94 (35)
+|===
+
+Stable between the years, 95 % or more and at least 100 journeys (26 operators):: Aufzug Matte-Plattform (Bern), Marbach-Marbachegg, Bergbahnen Sörenberg AG, Kriens-Fräkmüntegg, Bergbahnen Meiringen-Hasliberg, Bergbahnen Wildhaus AG, Busbetrieb Solothurn und Umgebung, Mouettes genevoises SA, Regionalverkehr Bern-Solothurn, Rhätische Bahn, Elektrobus Zermatt, Niederhornbahn AG, Aare Seeland mobil (snb), Aare Seeland mobil (bti), Adliswil-Felsenegg, Wengen-Männlichen, Chalais-Briey-Vercorin, Alpbus Fournier, Vierwaldstättersee, Stanserhornbahn, Regionale Verkehrsbetriebe Baden-Wettingen, Autobusbetrieb RBS, Verkehrsbetrieb der Landschaft Davos, Schweizerische Südostbahn (sob), Zentralbahn, Transports Publics du Chablais.
+Never kept between the years, at least 100 journeys (43 operators):: Transports Publics de la Région Lausannoise sa, Zugerland Verkehrsbetriebe, STI Bus AG, Verkehrsbetriebe Schaffhausen, Verkehrsbetriebe Luzern AG, Automobiles MBC, Transports Publics Neuchâtelois SA (tc), Transports Publics Genevois, Transports Publics Neuchâtelois SA (tn), Busbetrieb Olten-Gösgen-Gäu, Busland AG, Baselland Transport, Transports publics Vevey-Montreux-Chillon-Villeneuve, Autolinee FART, Stadtbus Winterthur, Automobildienste Aare Seeland mobil, Bus Sierrois, Regiobus Gossau SG, Funiculaire Neuchâtel-Université - Neuchâtel-Gare, Bus und Service AG (Engadin), Regionalbus Lenzburg, Transports de la Région Morges-Bière-Cossonay, Automobil Rottal AG, Autolinea Mendrisiense SA, Transports Publics Neuchâtelois SA, Auto AG Uri, Service d'automobiles TRN (vr), Engelberger Auto-Betriebe, Bus und Service AG (Chur), Autolinee Bleniesi, Bus Nyon-Prangins, Transports Publics Neuchâtelois SA (cmn), Bamert Bus, Transports Publics de la Région Nyonnaise, Autobus AG Liestal, Autobusbetrieb Freienbach, Service d'automobiles TMR, Autolinee Regionali Luganesi, Lugano-Ponte Tresa, Transports de la région Morges-Bière-Cossonay, Bus urbain de Martigny, Zürichsee-Schifffahrtsgesellschaft AG (ZSG), Transports Vallée de Joux-Yverdon-Ste-Croix.
+Stable between draft and final timetable 2027, 95 % or more and at least 100 journeys (47 operators):: Schweizerische Bundesbahnen SBB, Verkehrsbetriebe Schaffhausen, Verkehrsbetriebe der Stadt St.Gallen, Autobusbetrieb RBS, THURBO, Busland AG, Bus und Service AG (Chur), Verkehrsbetrieb der Landschaft Davos, Auto AG Uri, Verkehrsbetrieb LIECHTENSTEINmobil, CGN SA, Berner Oberland-Bahnen, Bus Ostschweiz, Regionale Verkehrsbetriebe Baden-Wettingen, BLS AG (bls), Bergbahnen Meiringen-Hasliberg, Busbetrieb Solothurn Grenchen und Umgebung, Regiobus Gossau SG, Stadtbus Frauenfeld, Rhätische Bahn, Bus Sierrois, Schweizerische Südostbahn (sob), Zentralbahn, Funiculaire Neuchâtel-Université - Neuchâtel-Gare, Appenzeller Bahnen (ab), Regionalverkehr Bern-Solothurn, Sierre-Montana-Crans, Sihltal-Zürich-Uetliberg-Bahn, Regionalps, Busbetrieb Rapperswil-Eschenbach-Rüti ZH, Transports Publics Neuchâtelois SA, Service d'automobiles TRN (vr), Engelberger Auto-Betriebe, Elektrobus Zermatt, Transports Publics Neuchâtelois SA (cmn), Niederhornbahn AG, Bamert Bus, Autobusbetrieb Freienbach, Wengernalpbahn, Autobetrieb Sernftal, Lauterbrunnen-Mürren, Aare Seeland mobil (snb), Aare Seeland mobil (bti), Vierwaldstättersee, Jungfraubahn, Chalais-Briey-Vercorin, Alpbus Fournier.
+
+* PostAuto gave an SJYID to 4 of the 29,758 trips that did not change between draft and final 2027. For the largest bus operator it cannot be used on a draft.
+* On lines outside Switzerland the SJYID misleads between years: 10,142 are in both files for Verkehrsverbund Vorarlberg, and 10,123 name another journey.
+* An SJYID is no key within a file. In 2027, 4,855 of 32,907 on Swiss rail lines stand for more than one journey.
+* The trip number is no better in general. It is equal for 97,802 of 134,912 unchanged journeys between the years (72.5 %), but for only 185 of 4,754 on trams.
+
+Ten SJYIDs that name another journey, one per operator:
+
+[cols="3,3,4,4"]
+|===
+|Operator |SJYID |2026 |2027
+
+|Schweizerische Bundesbahnen SBB |`ch:1:sjyid:100001:10865-001` |IC2, 09:05, Zürich HB to Lugano |IR56, 11:59, Grenchen Nord to Basel SBB
+|BLS AG (bls) |`ch:1:sjyid:100015:15189-001` |S1, 23:08, Fribourg/Freiburg to Bern |S1, 23:12, Fribourg/Freiburg to Thun
+|Baselland Transport |`ch:1:sjyid:100019:SKI-19008` |19, 05:54, Liestal, Bahnhof to Waldenburg, Station |19, 05:38, Liestal, Bahnhof to Waldenburg, Station
+|Sihltal-Zürich-Uetliberg-Bahn |`ch:1:sjyid:100058:12413-002` |SN4, 02:41, Zürich HB to Langnau-Gattikon |SN4, 02:27, Zürich Selnau to Langnau-Gattikon
+|Verkehrsbetriebe Kreuzlingen |`ch:1:sjyid:100529:SKI-1007` |901, 05:53, Kreuzlingen, Bärenplatz to Kreuzlingen, Besmer |901, 06:08, Kreuzlingen, Bärenplatz to Kreuzlingen, Besmer
+|Transports Publics du Chablais (Bus) |`ch:1:sjyid:100617:plan1:101020` |101, 09:12, Yvorne, Le Torrent to Aigle, Grand-Pré |101, 09:00, Yvorne, Le Torrent to Aigle, Grand-Pré
+|Städtische Verkehrsbetriebe Bern |`ch:1:sjyid:100626:plan:00164a62-25da-44f9-8cd9-e0fe175cec76` |331, 08:24, Belp, Bahnhof to Belp, Bahnhof |331, 08:24, Belp, Bahnhof to Belp, Riedli
+|Verkehrsbetriebe der Stadt St.Gallen |`ch:1:sjyid:100684:SKI-10013` |10, 07:34, St. Gallen, Bahnhof to St. Gallen, Oberhofstetten |10, 07:36, St. Gallen, Röteli to St. Gallen, Oberhofstetten
+|SBB Infrastruktur AG Bahnersatz |`ch:1:sjyid:1100021:SKI-45700` |EV, 03:33, Satigny, gare to La Plaine, gare |EV, 03:20, Satigny, gare to La Plaine, gare
+|Verkehrsverbund Vorarlberg |`ch:1:sjyid:AT81_VVV:SKI-1239` |414, 17:02, Ruggell, Industriering to Feldkirch, Bahnhof |425, 17:43, Rankweil, Mittelschule to Meiningen, Hadeldorfstrasse
+|===
+
+Left out:: Trips without an SJYID, and journeys that changed in any minute. A stable SJYID of a changed journey would be the useful case, and it can only be judged by the second question. One pair of years says nothing about the next one: an operator that changed its planning system in 2026 looks unstable here.
+
+[#days]
+== Check 8: do lines run equally on Monday to Friday?
+
+*Less than half of them.* Two weekdays are equal if the line has the same trips, with the same stations and times. Compared are the weeks without a holiday: 36 of 52 in the timetable for 2027, 37 of 52 in 2026. A week is left out if any canton has a holiday in it, or 24 or 31 December. School holidays stay in.
+
+[cols="4,1,1,1,1,1"]
+|===
+|Weeks in which Monday to Friday are equal, 2027 |Bus |Rail |Tram |Bus, rail and tram |Cable
+
+|In no week |917 |159 |33 |1,109 |21
+|In under half of the weeks |202 |20 |0 |222 |15
+|In 50 to 90 % |36 |48 |1 |85 |43
+|In 90 to 100 % |161 |46 |2 |209 |43
+|In every week |1,235 |140 |8 |1,383 |235
+|===
+
+In 2026 it was 1,400 lines in every week and 1,078 in none, of 2,967.
+
+[cols="4,1,1,1"]
+|===
+|Definition, bus, rail and tram 2027 |Lines |Every week |No week
+
+|Same trips, stations and times (used above) |3,008 |1,383 |1,109
+|The same, and repeated trips count |3,008 |1,377 |1,109
+|Same number of trips |3,008 |1,561 |1,036
+|Monday to Thursday only |3,008 |1,884 |428
+|All 52 weeks, holidays included |3,095 |197 |1,147
+|===
+
+Why the 1,109 lines are equal in no week:
+
+[cols="4,1"]
+|===
+|Reason |Lines
+
+|They never run on all five days of a week |410
+|Only Friday differs, in every week |401
+|Only Friday differs, in some weeks |246
+|Monday to Thursday differ too |49
+|Same number of trips, other times or stations |3
+|===
+
+The Friday difference comes from the night. In the week of 8 March 2027, 5,020 trips run only on Friday. 1,270 of them start between 20:00 and 24:00 and 3,615 after midnight (97 % together). Wednesday is the second day: it stands alone in 4,011 of 86,949 line-weeks with service on all five days, Friday in 21,758.
+
+Most trips are not affected. In the same week 131,753 of 137,498 bus trips run on all five days (96 %).
+
+Ten lines to check, week of 8 March 2027, one per operator:
+
+[cols="4,1,2,1,1,1,1,1"]
+|===
+|Operator |Line |Key |Mon |Tue |Wed |Thu |Fri
+
+|Bus Ostschweiz |700 |`92-700` |189 |189 |189 |189 |413
+|THURBO |S14 |`91-14-B` |121 |121 |121 |121 |143
+|Basler Verkehrsbetriebe |6 |`91-6` |311 |311 |311 |311 |333
+|PostAuto AG |922 |`96-300-7` |33 |33 |33 |33 |51
+|Baselland Transport |11 |`91-11` |309 |309 |309 |309 |326
+|Transports Publics Genevois |12 |`91-12-B` |415 |415 |415 |415 |431
+|Transports Vallée de Joux-Yverdon-Ste-Croix |603 |`92-603` |137 |137 |137 |137 |153
+|Wengernalpbahn |64 |`93-64` |48 |48 |48 |48 |63
+|Städtische Verkehrsbetriebe Bern |15 |`92-15-F` |512 |512 |512 |512 |526
+|STI Bus AG |1 |`92-1-H` |249 |249 |249 |262 |262
+|===
+
+=== A fault in the data: the same trip several times
+
+The final timetable 2027 holds some trips of PostAuto two or three times on Fridays, with the same line, stations and times and different SJYIDs, for example on line 676 (`96-186-0`). Over the weekdays of the year these are 6,912 extra trips on 12 lines, 6,700 of them on Fridays. Without removing them these lines seem to gain departures. In this check, 6 lines move from "every week" to a lower class if they stay in. The draft for 2027 has 258 extra trips on 9 March 2027, with 5,294 departures.
+
+Left out:: 165 of the 3,173 Swiss bus, rail and tram lines. They run only at weekends or only in weeks with a holiday. Lines outside Switzerland are not counted.
+
+[#places]
+== Check 10: do the register and the location agree?
+
+*Yes, if both are of the same date.* The municipality number of the stop register (rows valid on 31 December 2026) is compared with the polygon in which the point lies.
+
+[cols="3,2,2,2"]
+|===
+|Points of the register with a position |Points |Other number, boundaries 2026 |Other number, boundaries 2027
+
+|Swiss municipalities |30,872 |0 |151 (135 of them stops)
+|Liechtenstein |248 |0 |0
+|Lakes |6 |0 |0
+|Enclaves |19 |0 |0
+|Abroad |28,314 |no number |no number
+|===
+
+Zero differences among 30,872 points suggest that the register takes its number from the same polygons. This is a conclusion, the register does not say so. If it is right, the number is no independent check of the location.
+
+All 151 differences by municipality. The script lists each point:
+
+[cols="1,3,1,3,1"]
+|===
+|Register |Name |Location 2027 |Name |Points
+
+|2528 |Obergerlafingen |2519 |Gerlafingen |1
+|2542 |Bellach |2550 |Langendorf |1
+|5872 |Le Chenit |5940 |La Vallée de Joux |35
+|6057 |Fiesch |6078 |Unnergoms |23
+|6004 |Eggerberg |6297 |Visp |19
+|5871 |L'Abbaye |5940 |La Vallée de Joux |17
+|6281 |Baltschieder |6297 |Visp |12
+|5873 |Le Lieu |5940 |La Vallée de Joux |10
+|6052 |Bellwald |6078 |Unnergoms |10
+|703 |Reconvilier |718 |Clairval |5
+|6061 |Lax |6078 |Unnergoms |5
+|5919 |Mathod |5941 |Mathod-Suscévaz |4
+|5930 |Suscévaz |5941 |Mathod-Suscévaz |3
+|1056 |Greppen |1069 |Weggis |2
+|707 |Saules (BE) |718 |Clairval |1
+|5436 |Saint-Oyens |5428 |Gimel |1
+|5437 |Saubraz |5428 |Gimel |1
+|5669 |Curtilles |5675 |Lucens |1
+|===
+
+The first two are the only ones without a merger. The boundary moved past the stops 8588334 Gerlafingen, Fluryhof and 8588587 Bellach, Zielweg. They lie 4.4 and 1.5 m from the old boundary.
+
+With another date for the register the result changes. Its rows valid on 1 January 2026 have 44 differences from the boundaries of the same day. 25 of them are points in Moutier (21 stops), still with the number 700 in place of 6831. The number of a row can therefore be older than the date on which the row is valid.
+
+=== Positions in the timetable
+
+The timetable has its own positions. For these stations they lead to another place than the register, in one edition (2027):
+
+[cols="1,1,4,3,3"]
+|===
+|File |Number |Name in the register |Place by timetable |Place by register
+
+|2027 |8509683 |Parpaner Rothorn |Lantsch/Lenz |Vaz/Obervaz
+|2027 |8530647 |Fällanden (See) |Greifensee |Fällanden
+|2026 |8501716 |Neubrück VS |Visperterminen |Stalden (VS)
+|2026 |8509683 |Parpaner Rothorn |Lantsch/Lenz |Vaz/Obervaz
+|2026 |8530647 |Fällanden (See) |Greifensee |Fällanden
+|2026 |8570975 |Martigny-Croix, croisée |Martigny-Combe |Martigny
+|2026 |8572687 |Oftringen, alte Strasse |Aarburg |Oftringen
+|2026 |8574039 |Werdenberg, Städtli |Buchs (SG) |Grabs
+|2026 |8592049 |Prilly-Malley, Galicien |Lausanne |Prilly
+|2026 |8592178 |Renens VD, Temple de Broye |Prilly |Renens (VD)
+|2026 |8592207 |Renens VD, Vorsiaz |Prilly |Renens (VD)
+|2026 |8592217 |Renens VD, Perrelet |Prilly |Renens (VD)
+|2026 |8593869 |Chavannes-R., Glycines |Chavannes-près-Renens |Ecublens (VD)
+|2026 |8596092 |La Rippe, Tranchepied |La Rippe |Chéserex
+|===
+
+Stations of the final timetable 2027 near a boundary of a municipality, lake or country:
+
+[cols="3,1,1,1,1,1,1,1"]
+|===
+|Distance up to |1 m |5 m |10 m |20 m |40 m |100 m |200 m
+
+|Switzerland, of 25,539 |55 |273 |504 |711 |1,073 |2,155 |4,115
+|Liechtenstein, of 238 |0 |1 |5 |9 |9 |20 |52
+|Lakes, of 6 |3 |4 |5 |5 |6 |6 |6
+|===
+
+=== Proposed rule for stops near a boundary
+
+. The position in the timetable file and the polygons of one edition decide, for both years.
+. The number in the register is not used, also not as a confirmation. It can only show that an edition has changed.
+. A matched station that lies in two municipalities in the two years is listed for a person. Between 2026 and 2027 these are ten stations in all of Switzerland, so a list is possible. How far it may move without such a look (`joint_stop_shift_m`) stays open. The table in <<stops,check 5>> shows what each value does.
+. A landing in the polygon of a lake gets its municipality by hand. In 2027 there are six: Mammern, Ermatingen, Güttingen and Uttwil in "Bodensee (TG)", Greifensee and Fällanden in "Greifensee".
+. Stations in Büsingen and Campione are foreign, although the boundary file contains both.
+
+Left out:: 1,964 points of the register without a position. They have no number either. Three points marked as Swiss lie outside every polygon. They are border points and no stops: Kreuzlingen Hafen Grenze, Campocologno Confine and Chiasso Confine Smistamento.
+
+== Limits
+
+* One pair of years, and for the draft two years with four dates each.
+* The example rows come from the files. Nobody has looked them up in the official timetable yet.
+* Only GTFS was read. Whether HRDF has the same faults is open.
+* The reasons at the operators are not known. "Friday night" and "changed planning system" are readings of the numbers.
+* The times of day use a day from 04:00 to 04:00. This is a choice for this page and no proposal for `day_cut_s`.
+* With the older way of counting (`--file-day`, Liechtenstein included) check 2 gives 1.45 % for bus and 0.61 % for rail on 10 March 2026, and 1.71 % and 1.49 % on 9 March 2027. The link:../data-audit-results.adoc[first report] has 1.46, 0.61, 1.71 and 1.49 %. The difference of 0.01 is not explained.
+
+== Sources
+
+Quelle / Bezugsort der Rohdaten: opentransportdata.swiss
+
+* Timetables: https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020[2026], https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020[2027] and https://data.opentransportdata.swiss/dataset/timetable-draft-gtfs[drafts].
+* Stop register: https://data.opentransportdata.swiss/dataset/service-point-v2[service points of atlas].
+* Municipal boundaries: https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swissboundaries3d/items[swissBOUNDARIES3D], editions 2026-01 and 2027-01, ©swisstopo.
+* The positions are converted to Swiss coordinates with the approximate formula of swisstopo. Against the pairs in the register the largest error is 0.42 m.
+* The holidays are written by rule in `audit/weekday_lines.py`. They were not compared with an official list.
+
+== Run it again
+
+`STORE` is the raw store, `WORK` the tables of `audit/load_gtfs.py` for the four files, `OUT` an empty folder. Every command prints its tables. DuckDB is limited to 1 GB of memory and 3 threads. The times are from a PC with 6 cores while other programs were running.
+
+[source]
+----
+uv run python audit/trip_tables.py STORE WORK OUT final2026=GTFS_FP2026_20251210.zip draft2026=GTFS_FP2026_2025-05-29.zip final2027=GTFS_FP2027_20261210.zip draft2027=GTFS_FP2027_2026-06-01.zip
+uv run python audit/municipality_by_location.py STORE WORK OUT 2026-12-31 2026-01=swissboundaries3d_2026-01_2056_5728.gpkg.zip 2027-01=swissboundaries3d_2027-01_2056_5728.gpkg.zip --feeds final2026 draft2026 final2027 draft2027
+uv run python audit/missing_by_hour.py WORK OUT 2027-01 draft2026:final2026:2026-03-10,2026-03-14,2026-03-15,2026-09-08
+uv run python audit/missing_by_hour.py WORK OUT 2027-01 draft2027:final2027:2027-03-09,2027-03-13,2027-03-14,2027-09-07
+uv run python audit/stop_matching.py STORE WORK OUT final2026:2025-12-10 final2027:2026-12-10 2027-01
+uv run python audit/line_numbers.py OUT final2026 final2027 2027-01
+uv run python audit/journey_ids.py OUT final2026 final2027 2027-01
+uv run python audit/journey_ids.py OUT draft2027 final2027 2027-01
+uv run python audit/weekday_lines.py OUT final2027 2027-01
+uv run python audit/municipality_report.py OUT final2027 2027-01
+----
+
+[cols="3,1,3"]
+|===
+|Script |Seconds |For
+
+|`trip_tables.py` |25 |all checks
+|`municipality_by_location.py` |33 |all checks
+|`missing_by_hour.py` |48 and 67 |check 2, one year each
+|`stop_matching.py` |4 |check 5
+|`line_numbers.py` |2 |check 6
+|`journey_ids.py` |25 and 16 |check 7, two years, then draft and final
+|`weekday_lines.py` |20 |check 8
+|`municipality_report.py` |1 |check 10
+|===
+
+The numbers for 2026 in checks 7 and 8 come from the same scripts with `draft2026 final2026` and `final2026`. The 44 differences in check 10 come from the second script with the date 2026-01-01 and another folder.

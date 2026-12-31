@@ -85,7 +85,52 @@ def lines(con, bases):
         con.executemany("INSERT INTO same_line VALUES (?, ?)", moved)
 
 
-def active_days(base, date):
+def repeated_trips(con, bases):
+    for name, base in bases.items():
+        frequencies = f"{base}/frequencies.parquet"
+        single = f"ANTI JOIN '{frequencies}' USING (trip_id)" if Path(frequencies).exists() else ""
+        con.execute(
+            f"""
+            CREATE OR REPLACE TEMP TABLE {name}_twin AS
+            WITH timed AS (
+              SELECT trip_id, count(*) AS calls, sum(hash(stop_number, dep_s)) AS content
+              FROM '{base}/stop_times.parquet' JOIN '{base}/stops.parquet' USING (stop_id) {single}
+              GROUP BY trip_id
+            )
+            SELECT trip_id, service_id, coalesce(joined_key, k.line_key) AS line_key,
+                   min(trip_id) OVER same AS kept_id
+            FROM (SELECT trip_id, service_id, {LINE_KEY} AS line_key FROM '{base}/trips.parquet') k
+            JOIN timed USING (trip_id)
+            LEFT JOIN same_line ON same_line.line_key = k.line_key
+            WINDOW same AS (PARTITION BY coalesce(joined_key, k.line_key), calls, content)
+            QUALIFY count(*) OVER same > 1
+            """
+        )
+
+
+def extra_days(con, name, base, date):
+    first, days = con.execute(
+        f"""
+        SELECT min(date), date_diff('day', min(date), max(date))
+        FROM (
+          SELECT unnest([start_date, end_date]) AS date FROM '{base}/calendar.parquet'
+          UNION ALL SELECT date FROM '{base}/calendar_dates.parquet'
+        )
+        """
+    ).fetchone()
+    return f"""
+      SELECT kept_id AS trip_id, any_value(line_key) AS line_key, sum(bit_count(dates)) - bit_count(bit_or(dates)) AS extra
+      FROM {name}_twin
+      JOIN (
+        SELECT service_id, bitstring_agg(date_diff('day', DATE '{first}', date), 0, {days}) AS dates
+        FROM ({active_dates(base, date)}) GROUP BY service_id
+      ) USING (service_id)
+      GROUP BY kept_id
+      HAVING extra > 0
+    """
+
+
+def active_dates(base, date):
     if date is None:
         planned = (
             "SELECT service_id, unnest(range(start_date::TIMESTAMP, end_date::TIMESTAMP + INTERVAL 1 DAY, INTERVAL 1 DAY))::DATE AS date, runs "
@@ -97,12 +142,14 @@ def active_days(base, date):
         only = f"date = DATE '{date}' AND"
     exceptions = f"SELECT service_id, date FROM '{base}/calendar_dates.parquet' WHERE {only} exception_type ="
     return f"""
-      SELECT service_id, count(*) AS days FROM (
-        SELECT service_id, date FROM ({planned}) WHERE runs[isodow(date)] = 1
-        EXCEPT {exceptions} 2
-        UNION {exceptions} 1
-      ) GROUP BY service_id
+      SELECT service_id, date FROM ({planned}) WHERE runs[isodow(date)] = 1
+      EXCEPT {exceptions} 2
+      UNION {exceptions} 1
     """
+
+
+def active_days(base, date):
+    return f"SELECT service_id, count(*) AS days FROM ({active_dates(base, date)}) GROUP BY service_id"
 
 
 def departures(con, base, date, table):
@@ -118,8 +165,9 @@ def departures(con, base, date, table):
         CREATE OR REPLACE TEMP TABLE {table} AS
         WITH active AS ({active_days(base, date)}),
         repeats AS ({repeats}),
+        twins AS ({extra_days(con, table, base, date)}),
         running AS (
-          SELECT trip_id, coalesce(joined_key, k.line_key) AS line_key, mode, coalesce(repeats.runs, 1) * days AS weight
+          SELECT trip_id, coalesce(joined_key, k.line_key) AS line_key, mode, coalesce(repeats.runs, 1) * days - coalesce(twins.extra, 0) AS weight
           FROM (
             SELECT trip_id, {LINE_KEY} AS line_key, {MODE} AS mode, days
             FROM '{base}/trips.parquet'
@@ -128,6 +176,7 @@ def departures(con, base, date, table):
           ) k
           LEFT JOIN same_line ON same_line.line_key = k.line_key
           LEFT JOIN repeats USING (trip_id)
+          LEFT JOIN twins USING (trip_id)
         ),
         calls AS (
           SELECT line_key, mode, stop_number, pickup_type, weight,
@@ -149,15 +198,8 @@ def journeys(con, bases, target):
         con.execute(
             f"""
             CREATE OR REPLACE TEMP TABLE {name}_year AS
-            WITH planned AS (
-              SELECT service_id, unnest(range(start_date::TIMESTAMP, end_date::TIMESTAMP + INTERVAL 1 DAY, INTERVAL 1 DAY))::DATE AS date, runs
-              FROM '{base}/calendar.parquet'
-            ),
-            active AS (
-              SELECT service_id, date FROM planned WHERE runs[isodow(date)] = 1
-              EXCEPT SELECT service_id, date FROM '{base}/calendar_dates.parquet' WHERE exception_type = 2
-              UNION SELECT service_id, date FROM '{base}/calendar_dates.parquet' WHERE exception_type = 1
-            ),
+            WITH active AS ({active_dates(base, None)}),
+            twins AS (SELECT line_key, sum(extra) AS extra FROM ({extra_days(con, name, base, None)}) GROUP BY 1),
             service_line AS (
               SELECT coalesce(joined_key, k.line_key) AS line_key, service_id, count(*) AS trips
               FROM (
@@ -167,8 +209,8 @@ def journeys(con, bases, target):
               LEFT JOIN same_line ON same_line.line_key = k.line_key
               GROUP BY ALL
             )
-            SELECT line_key, count(DISTINCT date) AS days, sum(trips)::BIGINT AS journeys
-            FROM service_line JOIN active USING (service_id)
+            SELECT line_key, count(DISTINCT date) AS days, (sum(trips) - coalesce(any_value(extra), 0))::BIGINT AS journeys
+            FROM service_line JOIN active USING (service_id) LEFT JOIN twins USING (line_key)
             GROUP BY line_key
             """
         )
@@ -342,6 +384,7 @@ if __name__ == "__main__":
     folder.mkdir(parents=True, exist_ok=True)
     bases = {name: (arguments.work / getattr(arguments, name)).as_posix() for name in ("old", "draft", "final")}
     lines(con, bases)
+    repeated_trips(con, bases)
     con.execute(f"COPY successor TO '{(folder / 'successor.csv').as_posix()}' (HEADER)")
     if arguments.journeys:
         journeys(con, bases, (folder / "journeys.parquet").as_posix())

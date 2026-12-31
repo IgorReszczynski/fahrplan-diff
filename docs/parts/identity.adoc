@@ -44,10 +44,10 @@ The matching program must also pass three property tests:
 
 == How it works
 
-. *Stops.* Use the first rule that fits: stop number, SLOID, successor in atlas, similarity (name, distance, shared lines), then manual review. The raw `stop_id` is never used: between the final files of 2026 and 2027 only 4.4% of the old values are found again, against 98.3% of the stop numbers. Atlas names successors from old to new, so the rule reads the list in both directions.
+. *Stops.* The stop number matches 25,169 of the 25,382 Swiss stations of 2026 (link:../audit/stops-lines-days.adoc#stops[check 5]). The other 213 go to a person, with similarity (name, distance, shared lines) as a suggestion. SLOID and successor in atlas stay allowed as methods, but they found nothing here: the SLOID is the stop number written in another way, and the service point file names no successors. The raw `stop_id` is never used: between the final files of 2026 and 2027 only 4.4% of the old values are found again, against 98.3% of the stop numbers.
 . *Kinds of stop change.* One to many is "split", many to one is "merged". One to one is "moved" above the distance limit, else "renamed" if the name differs, else "same". No counterpart is `only_old`. Whether that means "closed" is decided in the next part.
 . *Candidate lines.* A segment is a pair of neighbouring stations, without direction. The overlap of two lines is the number of shared segments divided by all segments of both. `line_candidate` lists every pair above the lower limit and every pair with the same route key.
-. *Lines.* The best candidate is taken if it has enough overlap and a clear lead. If the lead is too small, the same route key decides, but only if this pair also shares the most trips. Otherwise the match stays uncertain, or a person decides. Operator and public number are never used to join.
+. *Lines.* The best candidate is taken if it has enough overlap and a clear lead. If the lead is too small, the same route key decides, but only if this pair also shares the most trips. Otherwise the match stays uncertain, or a person decides. Operator and public number are never used to join. An operator whose number is gone in a final timetable is looked up by a person: between 2026 and 2027 these are 28 operators with 58 lines. "Verkehrsbetriebe Zürich INFO+" (3849, with 18 lines) became part of "Verkehrsbetriebe Zürich" (849).
 . *Scopes.* Lines connected by a candidate pair, by `trip_link` or by a trip with the same ends and times form one scope. Trips are matched only inside a scope.
 . *Dates.* Pair each old date with a new date of the same weekday and day type. Choose the pairs with the fewest unmatched departures, within a limit of some weeks around the same week of the year. Dates with the same trips on both sides form a day group.
 . *Trips.* Align the calls of two trips by station. The cost in seconds is the mean difference of the departure times, plus a fixed cost for each skipped call and each cut end. Pairs above the shift limit or with fewer than two shared stations are not allowed. The program minimises cost plus a fixed cost per unmatched trip.
@@ -55,7 +55,7 @@ The matching program must also pass three property tests:
 
 === The route key
 
-The key is the GTFS `route_id` without the year at the end, for example `96-188-5`. Each line has one, and no key stands for two lines in one file. HRDF has none, so `line_route_key` is then empty and `same_route_key` is unknown. Operator and number are no key: in the final file for 2027, 463 such pairs stand for 1,314 lines, and 90% of the line pairs behind them share no segment. PostAuto has a 520 near Embrach and one near Tuggen.
+The key is the GTFS `route_id` without the year at the end, for example `96-188-5`. Each line has one, and no key stands for two lines in one file. Between two years it can be used again: 27 keys name lines with no common station in 2026 and 2027, for example `92-21-C` in Lucerne (link:../audit/stops-lines-days.adoc#lines[check 6]). So the key only decides between candidates that already share segments. HRDF has none, so `line_route_key` is then empty and `same_route_key` is unknown. Operator and number are no key: in the final file for 2027, 463 such pairs stand for 1,314 lines, and 90% of the line pairs behind them share no segment. PostAuto has a 520 near Embrach and one near Tuggen.
 
 Measured on the GTFS files of 10 December 2025, 1 June 2026 and 10 December 2026, for all of Switzerland. The limits are trial values: overlap 0.5, lead 0.1, candidates from 0.3.
 
@@ -133,7 +133,6 @@ All limits are columns of `matching_rule`. They have no default, so a run withou
 |Limit for date offsets |Movement of non-school dates between two years |Package 4
 |Size of scopes for railways |Trips per scope in both final files |Package 3
 |Source for public holidays per canton |Compare an official list with dates on which weekday lines run like on Sunday |Package 4
-|Does atlas publish successors in the open file? |Read the columns of the service point file |Package 2
 |Meaning of `confidence` |Share of correct matches per method in the labelled sample. Until then: 1 for identical identifiers and content, 0 for all others. |Packages 2, 3 and 6
 |===
 
