@@ -8,7 +8,7 @@ Proposed. The owner decides at GATE C.
 
 https://github.com/niyalist/gtfs-semantic-diff[gtfs-semantic-diff] and https://github.com/MobilityData/gtfs-diff-engine[gtfs-diff-engine] compare two GTFS files. Both are under the MIT licence. Read in their code and documents, not run:
 
-* gtfs-semantic-diff groups lines by public number and ignores the operator. Three Swiss operators have an "S10". It assigns trips greedily. A line missing in a draft becomes "discontinued".
+* gtfs-semantic-diff groups lines by public number and ignores the operator. Three Swiss operators have an "S10", and PostAuto alone has two lines 520. It assigns trips greedily. A line missing in a draft becomes "discontinued".
 * gtfs-diff-engine matches by content and declines unclear pairs. If matching fails, it falls back to identifiers. It does not explain what a change means for service.
 * Neither reads HRDF, the first draft format, and neither knows incomplete drafts.
 
@@ -16,7 +16,7 @@ https://github.com/niyalist/gtfs-semantic-diff[gtfs-semantic-diff] and https://g
 
 Write own rules on the canonical tables. Run both engines on a small cut as references:
 
-. Cut the final files of 2026 and 2027 to a few Thurgau bus operators with `agency_id`. This keeps equal numbers of different operators apart.
+. Cut the final files of 2026 and 2027 to a few Thurgau bus operators with `agency_id`. This keeps equal numbers of different operators apart. Leave out numbers that one operator uses for several lines, and report how many these are.
 . Reduce every result to one form: line, direction, day type, stop, old departure, new departure.
 . Put equal rows aside. Label a sample of the differences by hand, without showing which engine said what. Label a sample of equal rows too, because all three can be wrong.
 . Count false cuts, missed cuts and wrong matches per engine. Run each engine with a file against itself, swapped, and with rows reordered.

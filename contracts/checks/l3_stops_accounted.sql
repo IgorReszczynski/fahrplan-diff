@@ -62,9 +62,9 @@ WHERE r.comparison_id IS NULL
     AND (m.relation = 'moved') <> (sqrt(power(o.e_lv95 - n.e_lv95, 2) + power(o.n_lv95 - n.n_lv95, 2)) > r.moved_over_m)
   )
   OR (m.method = 'stop_number' AND o.stop_number IS DISTINCT FROM n.stop_number)
-  OR (m.method = 'sloid' AND o.sloid IS DISTINCT FROM n.sloid)
+  OR (m.method = 'sloid' AND o.station_sloid IS DISTINCT FROM n.station_sloid)
   OR (m.method = 'stop_number' AND o.stop_number IS NULL)
-  OR (m.method = 'sloid' AND o.sloid IS NULL)
+  OR (m.method = 'sloid' AND o.station_sloid IS NULL)
   OR (
     m.method = 'atlas_successor'
     AND NOT EXISTS (

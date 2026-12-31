@@ -25,12 +25,43 @@ CREATE TABLE draft_presence (
   CHECK (in_draft OR in_final)
 );
 
+CREATE TABLE line_confirmation (
+  old_feed_id TEXT NOT NULL,
+  old_line_uid TEXT NOT NULL,
+  draft_feed_id TEXT NOT NULL REFERENCES feed (feed_id),
+  confirmed_by TEXT NOT NULL CHECK (confirmed_by IN (
+    'operator',
+    'AG', 'AI', 'AR', 'BE', 'BL', 'BS', 'FR', 'GE', 'GL', 'GR', 'JU', 'LU', 'NE',
+    'NW', 'OW', 'SG', 'SH', 'SO', 'SZ', 'TG', 'TI', 'UR', 'VD', 'VS', 'ZG', 'ZH'
+  )),
+  confirmed_on DATE NOT NULL,
+  answer TEXT NOT NULL CHECK (answer IN ('as_drafted', 'draft_incomplete')),
+  has_replacement BOOLEAN NOT NULL,
+  evidence_id TEXT NOT NULL,
+  PRIMARY KEY (old_feed_id, old_line_uid, draft_feed_id, confirmed_by, confirmed_on),
+  FOREIGN KEY (old_feed_id, old_line_uid) REFERENCES line (feed_id, line_uid)
+);
+
+CREATE TABLE line_replacement (
+  old_feed_id TEXT NOT NULL,
+  old_line_uid TEXT NOT NULL,
+  draft_feed_id TEXT NOT NULL,
+  confirmed_by TEXT NOT NULL,
+  confirmed_on DATE NOT NULL,
+  public_name TEXT NOT NULL,
+  draft_line_uid TEXT,
+  PRIMARY KEY (old_feed_id, old_line_uid, draft_feed_id, confirmed_by, confirmed_on, public_name),
+  FOREIGN KEY (old_feed_id, old_line_uid, draft_feed_id, confirmed_by, confirmed_on)
+    REFERENCES line_confirmation (old_feed_id, old_line_uid, draft_feed_id, confirmed_by, confirmed_on),
+  FOREIGN KEY (draft_feed_id, draft_line_uid) REFERENCES line (feed_id, line_uid)
+);
+
 CREATE TABLE coverage (
   comparison_id TEXT NOT NULL REFERENCES comparison (comparison_id),
   old_line_uid TEXT NOT NULL,
   operator_id TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN (
-    'complete', 'trips_may_be_missing', 'absent_voluntary', 'absent_unexplained', 'line_match_uncertain'
+    'complete', 'unconfirmed', 'replacement_not_in_draft', 'trips_may_be_missing', 'absent_voluntary', 'absent_unexplained', 'line_match_uncertain'
   )),
   basis TEXT NOT NULL,
   evidence_id TEXT NOT NULL,
@@ -80,7 +111,8 @@ CREATE TABLE change_event (
         'trip_added', 'trip_extended', 'call_added', 'line_added', 'line_renumbered', 'through_running_added',
         'stop_opened', 'stop_moved', 'stop_renamed'
       ) THEN true
-      WHEN type = 'nearest_trip_differs' THEN coalesce(coverage_status = 'trips_may_be_missing', false)
+      WHEN type = 'nearest_trip_differs'
+        THEN coalesce(coverage_status IN ('unconfirmed', 'replacement_not_in_draft', 'trips_may_be_missing'), false)
       WHEN type = 'not_in_draft' THEN coalesce(coverage_status <> 'complete', false)
       WHEN type = 'stop_closed' THEN coalesce(stop_coverage_status = 'complete', false)
       ELSE coalesce(coverage_status = 'complete', false)

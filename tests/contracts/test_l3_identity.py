@@ -72,6 +72,7 @@ def seconds(clock):
 def timetable(con, feed_id, trips, suffix):
     for line in sorted({line for line, _, _ in trips.values()}):
         insert(con, "line", {"feed_id": feed_id, "line_uid": line, "operator_id": "o1", "public_name": line, "mode": "bus", **LINEAGE})
+        insert(con, "line_route_key", {"feed_id": feed_id, "line_uid": line, "route_key": f"92-{line}", **LINEAGE})
     for name, metres in STATIONS.items():
         place = {"feed_id": feed_id, "name": name, "country": "CH", "e_lv95": 2_700_000.0 + metres, "n_lv95": 1_270_000.0, **LINEAGE}
         insert(con, "stop", {**place, "stop_uid": name + suffix, "level": "station", "stop_number": 8_500_000 + metres})
@@ -88,7 +89,7 @@ def timetable(con, feed_id, trips, suffix):
                 insert(con, "service_day", {"feed_id": feed_id, "service_uid": uid, "date": date, **LINEAGE})
         for seq, (stop, clock) in enumerate(calls):
             insert(con, "call", {
-                "feed_id": feed_id, "trip_uid": uid, "seq": seq, "stop_uid": f"{stop}{suffix}:1",
+                "feed_id": feed_id, "trip_uid": uid, "seq": seq, "stop_uid": stop + suffix,
                 "arr_s": seconds(clock), "dep_s": seconds(clock), "can_board": True, "can_alight": True,
                 "on_request": "unknown", **LINEAGE,
             })
@@ -117,11 +118,14 @@ def identity(con, comparison_id):
             "comparison_id": comparison_id, "old_uid": name, "new_uid": name + "2", "relation": "same",
             "method": "stop_number", "confidence": 1.0, **evidence,
         })
-    for old, new, relation in (("bus", "bus", "same"), ("west", "through", "merged"), ("east", "through", "merged")):
-        insert(con, "line_match", {
-            "comparison_id": comparison_id, "old_uid": old, "new_uid": new, "relation": relation, "method": "similarity",
-            "station_overlap": 1.0, "runner_up_overlap": 0.0, "same_operator": True, "certain": True, "confidence": 1.0, **evidence,
+    for old, new, relation, overlap, trips in (
+        ("bus", "bus", "same", 2 / 3, 3), ("west", "through", "merged", 1 / 2, 0), ("east", "through", "merged", 1 / 2, 0),
+    ):
+        pair = {"comparison_id": comparison_id, "old_uid": old, "new_uid": new}
+        insert(con, "line_candidate", {
+            **pair, "segment_overlap": overlap, "shared_trips": trips, "same_route_key": old == new, "same_operator": True,
         })
+        insert(con, "line_match", {**pair, "relation": relation, "method": "overlap", "certain": True, "confidence": 1.0, **evidence})
     for scope, (old_lines, new_lines) in SCOPES.items():
         insert(con, "match_scope", {"comparison_id": comparison_id, "scope_id": scope, "calendar_id": "TG"})
         for side, lines in (("old", old_lines), ("new", new_lines)):
@@ -251,12 +255,11 @@ def problems(con, name):
 
 MATCH = {"comparison_id": "c1", "old_uid": "A", "new_uid": "A", "relation": "same", "confidence": 1.0, "evidence_id": "ev1"}
 STOP_MATCH = {**MATCH, "method": "sloid"}
-LINE_MATCH = {**MATCH, "method": "similarity", "station_overlap": 0.9, "runner_up_overlap": 0.1, "same_operator": True, "certain": True}
+LINE_MATCH = {**MATCH, "method": "overlap", "certain": True}
+CANDIDATE = {"comparison_id": "c1", "old_uid": "A", "new_uid": "A", "segment_overlap": 0.9, "shared_trips": 5, "same_operator": True}
 CLOSED_STOP = {**STOP_MATCH, "new_uid": None, "relation": "only_old", "method": "unmatched"}
 OPENED_STOP = {**STOP_MATCH, "old_uid": None, "relation": "only_new", "method": "unmatched"}
-ENDED_LINE = {
-    **LINE_MATCH, "new_uid": None, "relation": "only_old", "method": "unmatched", "station_overlap": None, "same_operator": None,
-}
+ENDED_LINE = {**LINE_MATCH, "new_uid": None, "relation": "only_old", "method": "unmatched"}
 NEW_LINE = {**ENDED_LINE, "old_uid": None, "new_uid": "A", "relation": "only_new"}
 DAY = {
     "feed_id": "old",
@@ -279,6 +282,13 @@ SNAPSHOT = {
     "definitive_on": dt.date(2026, 9, 9), "starts_on": dt.date(2026, 12, 13),
 }
 
+
+@pytest.fixture
+def con(con):
+    insert(con, "line_candidate", CANDIDATE)
+    return con
+
+
 REJECTED = {
     "feed compared with itself": ("comparison", COMPARISON, {"new_feed_id": "new"}),
     "final timetable that is definitive after it starts": ("timetable_snapshot", SNAPSHOT, {"definitive_on": dt.date(2026, 12, 13)}),
@@ -289,12 +299,13 @@ REJECTED = {
     "unmatched method on a matched stop": ("stop_match", STOP_MATCH, {"method": "unmatched"}),
     "stop matched by its raw file identifier": ("stop_match", STOP_MATCH, {"method": "stop_id"}),
     "line matched by its public number": ("line_match", LINE_MATCH, {"method": "public_name"}),
-    "certain line without a measured overlap": ("line_match", LINE_MATCH, {"station_overlap": None}),
-    "line match that hides a change of operator": ("line_match", LINE_MATCH, {"same_operator": None}),
+    "line matched by its route key alone": ("line_match", LINE_MATCH, {"method": "route_key"}),
+    "line match without a measured candidate": ("line_match", LINE_MATCH, {"old_uid": "B"}),
+    "candidate line without a measured overlap": ("line_candidate", {**CANDIDATE, "old_uid": "B"}, {"segment_overlap": None}),
+    "candidate line that hides a change of operator": ("line_candidate", {**CANDIDATE, "old_uid": "B"}, {"same_operator": None}),
     "line that ends and has a successor": ("line_match", ENDED_LINE, {"new_uid": "A"}),
     "new line that existed before": ("line_match", NEW_LINE, {"old_uid": "A"}),
-    "ended line found by similarity": ("line_match", ENDED_LINE, {"method": "similarity"}),
-    "unmatched line with an overlap": ("line_match", ENDED_LINE, {"station_overlap": 0.9}),
+    "ended line found by overlap": ("line_match", ENDED_LINE, {"method": "overlap"}),
     "excluded day without a reason": ("day_type_member", DAY, {"day_type": "excluded", "shown_as_example": False}),
     "excluded day shown as an example": (
         "day_type_member", {**DAY, "day_type": "excluded", "exclusion": "public_holiday", "shown_as_example": False}, {"shown_as_example": True},
@@ -342,8 +353,9 @@ VALUES = {
     ("stop_match", "relation"): ("split", ["closed"]),
     ("stop_match", "confidence"): (1.0, [-0.1, 1.1]),
     ("line_match", "relation"): ("split", ["other"]),
-    ("line_match", "station_overlap"): (1.0, [0.0, 1.1]),
-    ("line_match", "runner_up_overlap"): (0.0, [-0.1, 1.1]),
+    ("line_route_key", "route_key"): ("96-188-5", ["96-188-5-j27-1"]),
+    ("line_candidate", "segment_overlap"): (0.0, [-0.1, 1.1]),
+    ("line_candidate", "shared_trips"): (0, [-1]),
     ("line_match", "confidence"): (1.0, [-0.1, 1.1]),
     ("scope_line", "side"): ("old", ["reference"]),
     ("date_pair", "unpaired_reason"): ("no_counterpart_date", ["other"]),
@@ -410,6 +422,10 @@ def test_rejects_the_false_row_in_a_scope(world, case):
 ORPHANS = {
     "comparison without its old file": ("comparison", {**COMPARISON, "old_feed_id": "nowhere"}),
     "comparison without its new file": ("comparison", {**COMPARISON, "new_feed_id": "nowhere"}),
+    "route key of a line that does not exist": (
+        "line_route_key", {"feed_id": "old", "line_uid": "nowhere", "route_key": "92-9", **LINEAGE},
+    ),
+    "candidate without a comparison": ("line_candidate", {**CANDIDATE, "comparison_id": "nowhere"}),
     "scope without a comparison": ("match_scope", {"comparison_id": "nowhere", "scope_id": "x", "calendar_id": "TG"}),
     "line in a scope that does not exist": ("scope_line", {"comparison_id": "year", "side": "old", "line_uid": "tram", "scope_id": "nowhere"}),
     "group in a scope that does not exist": (
@@ -441,12 +457,16 @@ def test_rejects_a_row_without_its_parent(world, case):
         ("scope_line", {"comparison_id": "year", "side": "old", "line_uid": "tram", "scope_id": "bus"}, {"scope_id": "extra"}),
         ("stop_match", {**STOP_MATCH, "comparison_id": "year"}, {"method": "stop_number"}),
         ("line_match", {**LINE_MATCH, "comparison_id": "year"}, {"method": "manual"}),
+        ("line_route_key", {"feed_id": "draft", "line_uid": "A", "route_key": "92-9", **LINEAGE}, {"line_uid": "B"}),
         ("comparison", {**COMPARISON, "old_feed_id": "old", "new_feed_id": "draft"}, {"comparison_id": "c3"}),
     ],
-    ids=["old date", "new date", "old trip", "new trip", "removed trip", "added trip", "line", "stop match", "line match", "comparison"],
+    ids=["old date", "new date", "old trip", "new trip", "removed trip", "added trip", "line", "stop match", "line match", "route key", "comparison"],
 )
 def test_nothing_is_used_twice(world, table, first, second):
     open_scope(world)
+    insert(world, "line_candidate", {**CANDIDATE, "comparison_id": "year"})
+    for line in ("A", "B"):
+        insert(world, "line", {"feed_id": "draft", "line_uid": line, "operator_id": "o1", "public_name": "9", "mode": "bus", **LINEAGE})
     insert(world, table, first)
     refused(world, table, {**first, **second})
 
@@ -523,7 +543,7 @@ BROKEN = {
         "counterpart_was_left_over",
     ),
     "calls facing each other at different stations": (
-        "l3_alignment", "UPDATE call SET stop_uid = 'Z2:1' WHERE feed_id = 'new' AND trip_uid = 'n1' AND seq = 1", "facing_calls_at_different_stations",
+        "l3_alignment", "UPDATE call SET stop_uid = 'Z2' WHERE feed_id = 'new' AND trip_uid = 'n1' AND seq = 1", "facing_calls_at_different_stations",
     ),
     "skipped call that is not listed": ("l3_alignment", "DELETE FROM skipped_call", "facing_calls_at_different_stations"),
     "shifted trip called the same": (
@@ -578,22 +598,94 @@ BROKEN = {
     "line without a scope": ("l3_lines_accounted", "DELETE FROM scope_line WHERE side = 'old' AND line_uid = 'bus'", "in_no_scope"),
     "line both matched and ended": (
         "l3_lines_accounted",
-        "INSERT INTO line_match VALUES ('year', 'bus', NULL, 'only_old', 'unmatched', NULL, 0, NULL, false, 0, 'ev1')",
+        "INSERT INTO line_match VALUES ('year', 'bus', NULL, 'only_old', 'unmatched', false, 0, 'ev1')",
         "matched_and_unmatched",
     ),
-    "matched lines compared apart": (
-        "l3_lines_accounted", "UPDATE scope_line SET scope_id = 'bus' WHERE line_uid = 'west'", "matched_lines_in_two_scopes",
+    "candidate lines compared apart": (
+        "l3_lines_accounted", "UPDATE scope_line SET scope_id = 'bus' WHERE line_uid = 'west'", "candidates_in_two_scopes",
     ),
     "through service compared apart": (
         "l3_lines_accounted",
         "INSERT INTO trip_link SELECT 'old', 'w1', 't1', 'M', 'w1', 'through', source_file_hash, 'x', 'test' FROM feed WHERE feed_id = 'old'",
         "linked_lines_in_two_scopes",
     ),
+    "likely line that nobody measured": ("l3_line_candidates", "DELETE FROM line_candidate WHERE old_uid = 'west'", "candidate_not_listed"),
+    "line whose key lives on elsewhere left out": (
+        "l3_line_candidates",
+        "UPDATE line_route_key SET route_key = '92-east' WHERE feed_id = 'new' AND line_uid = 'bus'",
+        "candidate_not_listed",
+    ),
+    "overlap that the timetable does not show": (
+        "l3_line_candidates", "UPDATE line_candidate SET segment_overlap = 1 WHERE old_uid = 'bus'", "measurement_differs",
+    ),
+    "shared trips that the timetable does not show": (
+        "l3_line_candidates", "UPDATE line_candidate SET shared_trips = 9 WHERE old_uid = 'bus'", "measurement_differs",
+    ),
+    "equal route keys that differ": (
+        "l3_line_candidates", "UPDATE line_candidate SET same_route_key = true WHERE old_uid = 'west'", "measurement_differs",
+    ),
+    "unknown route key called different": (
+        "l3_line_candidates", "DELETE FROM line_route_key WHERE feed_id = 'old' AND line_uid = 'west'", "measurement_differs",
+    ),
+    "change of operator that is not shown": (
+        "l3_line_candidates", "UPDATE operator SET operator_id = 'o2' WHERE feed_id = 'new'; UPDATE line SET operator_id = 'o2' WHERE feed_id = 'new'",
+        "measurement_differs",
+    ),
     "certain line with too little overlap": (
-        "l3_lines_accounted", "UPDATE line_match SET station_overlap = 0.4 WHERE old_uid = 'bus'", "certain_without_the_measured_margin",
+        "l3_line_certain", "UPDATE line_candidate SET segment_overlap = 0.4 WHERE old_uid = 'bus'", "too_little_overlap",
     ),
     "certain line with a close second": (
-        "l3_lines_accounted", "UPDATE line_match SET runner_up_overlap = 0.95 WHERE old_uid = 'bus'", "certain_without_the_measured_margin",
+        "l3_line_certain", "INSERT INTO line_candidate VALUES ('year', 'bus', 'other', 0.6, 9, false, true)", "close_second_line",
+    ),
+    "second old line close to the same new one": (
+        "l3_line_certain", "INSERT INTO line_candidate VALUES ('year', 'other', 'bus', 0.6, 9, false, true)", "close_second_line",
+    ),
+    "close second that has more of the trips": (
+        "l3_line_certain",
+        "UPDATE line_match SET method = 'route_key_and_trips' WHERE old_uid = 'bus'; "
+        "INSERT INTO line_candidate VALUES ('year', 'bus', 'other', 0.6, 9, false, true)",
+        "close_second_line",
+    ),
+    "close second settled without a route key": (
+        "l3_line_certain",
+        "UPDATE line_match SET method = 'route_key_and_trips' WHERE old_uid = 'bus'; UPDATE line_candidate SET same_route_key = NULL",
+        "close_second_line",
+    ),
+    "route key that points to another line": (
+        "l3_line_certain",
+        "UPDATE line_candidate SET same_route_key = false; INSERT INTO line_candidate VALUES ('year', 'bus', 'other', 0.1, 0, true, true)",
+        "route_key_points_to_another_line",
+    ),
+    "ended line with a likely successor": (
+        "l3_line_certain",
+        "UPDATE line_match SET new_uid = NULL, relation = 'only_old', method = 'unmatched' WHERE old_uid = 'bus'; "
+        "UPDATE line_candidate SET same_route_key = NULL",
+        "ended_or_new_with_a_likely_counterpart",
+    ),
+    "ended line whose route key lives on": (
+        "l3_line_certain",
+        "UPDATE line_match SET new_uid = NULL, relation = 'only_old', method = 'unmatched' WHERE old_uid = 'bus'; "
+        "UPDATE line_candidate SET segment_overlap = 0 WHERE old_uid = 'bus'",
+        "ended_or_new_with_a_likely_counterpart",
+    ),
+    "merger of one line": (
+        "l3_line_certain", "UPDATE line_match SET relation = 'merged' WHERE old_uid = 'bus'", "relation_contradicts_count",
+    ),
+    "split into one line": (
+        "l3_line_certain", "UPDATE line_match SET relation = 'split' WHERE old_uid = 'bus'", "relation_contradicts_count",
+    ),
+    "two old lines that are the same new one": (
+        "l3_line_certain", "UPDATE line_match SET relation = 'same', method = 'manual' WHERE new_uid = 'through'", "relation_contradicts_count",
+    ),
+    "lost trip that runs on a line nobody compared": (
+        "l3_same_trip_elsewhere",
+        "INSERT INTO trip SELECT * REPLACE ('new' AS feed_id, 'n3' AS trip_uid) FROM trip WHERE trip_uid = 't3'; "
+        "INSERT INTO call SELECT * REPLACE ('new' AS feed_id, 'n3' AS trip_uid, stop_uid || '2' AS stop_uid) FROM call WHERE trip_uid = 't3'; "
+        "INSERT INTO trip_match SELECT * REPLACE ('found' AS match_id, NULL AS old_uid, NULL AS old_from_seq, NULL AS old_to_seq, 'n3' AS new_uid, "
+        "0 AS new_from_seq, 2 AS new_to_seq, 'only_new' AS relation, "
+        "(SELECT min(day_group_id) FROM day_group WHERE scope_id = 'through' AND day_type = 'weekday') AS day_group_id) "
+        "FROM trip_match WHERE old_uid = 't3' LIMIT 1",
+        "n3",
     ),
     "June file taken as the final timetable": (
         "l3_snapshot_date", "UPDATE feed SET published_on = DATE '2027-06-17' WHERE feed_id = 'new'", "final_at_publication",
@@ -628,6 +720,43 @@ def test_a_successor_counts_in_both_directions(loose):
     assert broken(loose, "l3_stops_accounted") == []
     loose.execute("UPDATE stop_successor SET from_number = 1, to_number = 8500000")
     assert broken(loose, "l3_stops_accounted") == []
+
+
+def test_lines_match_without_any_route_key(loose):
+    loose.execute("DELETE FROM line_route_key; UPDATE line_candidate SET same_route_key = NULL")
+    assert broken(loose, "l3_line_candidates") == []
+    assert broken(loose, "l3_line_certain") == []
+
+
+def test_a_route_key_settles_a_close_second_only_with_the_trips(loose):
+    loose.execute("INSERT INTO line_candidate VALUES ('year', 'bus', 'other', 0.6, 1, false, true)")
+    assert broken(loose, "l3_line_certain") == [("year", "bus", "bus", "close_second_line")]
+    loose.execute("UPDATE line_match SET method = 'route_key_and_trips' WHERE old_uid = 'bus'")
+    assert broken(loose, "l3_line_certain") == []
+
+
+def test_an_uncertain_line_needs_no_proof(loose):
+    loose.execute("UPDATE line_candidate SET segment_overlap = 0.1 WHERE old_uid = 'bus'")
+    assert broken(loose, "l3_line_certain") == [("year", "bus", "bus", "too_little_overlap")]
+    loose.execute("UPDATE line_match SET certain = false WHERE old_uid = 'bus'")
+    assert broken(loose, "l3_line_certain") == []
+
+
+def test_the_overlap_ignores_the_direction(loose):
+    loose.execute("UPDATE pattern SET stop_sequence = list_reverse(stop_sequence) WHERE feed_id = 'new' AND pattern_uid = 'n2'")
+    assert broken(loose, "l3_line_candidates") == []
+
+
+def test_equal_operator_and_number_make_no_candidate(loose):
+    loose.execute("UPDATE line SET public_name = '520'")
+    assert broken(loose, "l3_line_candidates") == []
+    loose.execute("INSERT INTO line_candidate VALUES ('year', 'bus', 'through', 0.5, 0, false, true)")
+    assert broken(loose, "l3_line_candidates") == [("year", "bus", "through", "measurement_differs")]
+
+
+def test_a_lower_candidate_leaves_the_best_line_certain(loose):
+    loose.execute("INSERT INTO line_candidate VALUES ('year', 'bus', 'through', 0.3, 0, false, true)")
+    assert broken(loose, "l3_line_certain") == []
 
 
 def test_every_table_with_an_evidence_id_is_checked(loose):

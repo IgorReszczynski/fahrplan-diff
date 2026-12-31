@@ -8,23 +8,26 @@ Proposed
 
 A draft leaves things out. Only long-distance and publicly financed lines must be in it, and trains without a conflict-free path are missing, as the https://www.bav.admin.ch/dam/de/sd-web/sT2ZuG0U28oh/termine-fristen-fahrplan-bestellverfahren-trassenvergabe.pdf[letter of the Federal Office of Transport] says. In 2026 and 2027 more than half of the operators in the final file were not in the spring draft. An omission looks exactly like a cut.
 
+For 2027, 80 municipalities had all lines in the draft and at least 2% fewer departures. In 31 of them no loss came. No sign in the draft separates the two groups. See the link:../data-audit-results.adoc[audit].
+
 == Decision
 
 * Every old line has one coverage status per comparison, and every old station has one too. Both follow from rules on archived files.
 * `change_event` points to the status with a composite foreign key. The database refuses a loss if the status is not `complete`.
 * The list in the contract names the harmless event types. Every other type counts as a loss. A forgotten type is blocked.
-* In a draft, a line is complete only if earlier drafts of its operator were checked against the final. Railways are never complete in a draft.
+* Between two final timetables, a line with a certain match is complete.
+* In a draft, a line is complete only if its operator or a canton confirmed it for this file, with date and document. The record names the organisation, never a person.
+* The confirmation must say what replaces the line. If the replacement is not in the draft, the line is not complete.
 * An uncertain line match allows no event. A shift on an incomplete line is worded as "the nearest trip".
 
 == Consequences
 
 * Real cuts in a draft are often shown only as "not in the draft". This is accepted, because a false cut is the worse error.
-* The draft for 2027 must be checked in February. Without this check no draft line is complete.
-* For timetable 2028 the rule rests on one checked year.
+* Somebody must ask during the consultation. Without an answer the result says "not confirmed".
+* A confirmed cut can still be withdrawn. The statement carries the date of the confirmation.
 * Line matching errors reduce what can be said. They do not create cuts.
 
 == What would change it
 
 * SKI publishes which lines and trains a draft leaves out.
-* The check of the 2027 draft shows that few departures are missing, or that the operators differ too much for a rule per operator.
 * The first independent test with timetable 2028 finds false cuts.

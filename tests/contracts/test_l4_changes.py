@@ -19,7 +19,15 @@ EVENT = {
     "evidence_id": "ev1",
     "pipeline_version": "test",
 }
-INCOMPLETE = {"rail": "trips_may_be_missing", "gondola": "absent_voluntary", "renumbered": "line_match_uncertain"}
+INCOMPLETE = {
+    "rail": "trips_may_be_missing", "gondola": "absent_voluntary", "renumbered": "line_match_uncertain",
+    "asked": "unconfirmed", "ten": "replacement_not_in_draft",
+}
+CONFIRMATION = {
+    "old_feed_id": "old", "old_line_uid": "bus", "draft_feed_id": "new", "confirmed_by": "operator", "confirmed_on": dt.date(2027, 6, 1),
+    "answer": "as_drafted", "has_replacement": False, "evidence_id": "ev1",
+}
+REPLACEMENT_KEY = ("old_feed_id", "old_line_uid", "draft_feed_id", "confirmed_by", "confirmed_on")
 OBSERVED = {
     "trip_added", "trip_extended", "call_added", "line_added", "line_renumbered", "through_running_added",
     "stop_opened", "stop_moved", "stop_renamed",
@@ -38,6 +46,15 @@ def types(contract):
 CONTRACT = (CONTRACTS / "l4_changes.sql").read_text(encoding="utf-8")
 TYPES = [kind for (kind,) in types(CONTRACT)]
 LOSSES = [kind for kind in TYPES if kind not in OBSERVED | CAUTIOUS]
+
+
+@pytest.fixture
+def con(con):
+    for line in ("asked", "ten"):
+        insert(con, "coverage", {
+            "comparison_id": "c1", "old_line_uid": line, "operator_id": "o1", "status": INCOMPLETE[line], "basis": "test", "evidence_id": "ev1",
+        })
+    return con
 
 
 @pytest.fixture
@@ -76,6 +93,8 @@ def test_rejects_the_false_row(rejects, stops, case):
 
 VALUES = {
     ("coverage_rule", "min_checked_departures"): (1, [0]),
+    ("line_confirmation", "confirmed_by"): ("TG", ["Test Person", "canton", "tg"]),
+    ("line_confirmation", "answer"): ("draft_incomplete", ["yes"]),
     ("coverage", "status"): ("complete", ["cut"]),
     ("stop_coverage", "status"): ("incomplete", ["cut"]),
     ("change_event", "day_type"): ("sunday", ["excluded"]),
@@ -99,6 +118,16 @@ ORPHANS = {
     "match of an event that does not exist": ("event_match", {"comparison_id": "c1", "event_id": "nowhere", "match_id": "m1"}),
     "event about a match that does not exist": ("event_match", {"comparison_id": "c1", "event_id": "e1", "match_id": "nowhere"}),
     "residual of a match that does not exist": ("residual", {"comparison_id": "c1", "match_id": "nowhere", "reason": "no_rule"}),
+    "confirmation of a line that does not exist": ("line_confirmation", {**CONFIRMATION, "old_line_uid": "nowhere"}),
+    "confirmation of a draft that does not exist": ("line_confirmation", {**CONFIRMATION, "draft_feed_id": "nowhere"}),
+    "replacement by a line that the draft does not contain": (
+        "line_replacement",
+        {**{name: CONFIRMATION[name] for name in REPLACEMENT_KEY}, "public_name": "15", "draft_line_uid": "nowhere"},
+    ),
+    "replacement without a confirmation": (
+        "line_replacement",
+        {**{name: CONFIRMATION[name] for name in REPLACEMENT_KEY}, "confirmed_by": "TG", "public_name": "15"},
+    ),
     "outcome of a line without coverage": (
         "draft_outcome",
         {
@@ -121,6 +150,7 @@ def linked(con):
         "relation": "only_old", "method": "unmatched", "counterpart_certain": True, "confidence": 1.0, "evidence_id": "ev1",
     })
     insert(con, "change_event", EVENT)
+    insert(con, "line_confirmation", CONFIRMATION)
     return con
 
 
@@ -183,12 +213,17 @@ def test_a_new_service_needs_no_coverage(con, kind):
 
 
 def test_a_draft_with_gaps_can_still_be_described(con):
-    unsure = {**EVENT, "old_line_uid": "rail", "coverage_status": "trips_may_be_missing"}
-    insert(con, "change_event", {**unsure, "type": "not_in_draft"})
-    insert(con, "change_event", {**unsure, "event_id": "e2", "type": "nearest_trip_differs", "new_ref": "x"})
+    for line in ("rail", "asked", "ten"):
+        unsure = {**EVENT, "old_line_uid": line, "coverage_status": INCOMPLETE[line]}
+        insert(con, "change_event", {**unsure, "event_id": f"{line}1", "type": "not_in_draft"})
+        insert(con, "change_event", {**unsure, "event_id": f"{line}2", "type": "nearest_trip_differs", "new_ref": "x"})
 
 
 REJECTED_IN_OTHER_TABLES = {
+    "confirmation without an organisation": ("line_confirmation", CONFIRMATION, {"confirmed_by": None}),
+    "confirmation without a date": ("line_confirmation", CONFIRMATION, {"confirmed_on": None}),
+    "confirmation without a document": ("line_confirmation", CONFIRMATION, {"evidence_id": None}),
+    "confirmation that leaves out the replacement": ("line_confirmation", CONFIRMATION, {"has_replacement": None}),
     "absence rule from a single year": (
         "coverage_rule",
         {"comparison_id": "c1", "min_absent_years": 2, "min_checked_departures": 1, "max_missing_share": 0.0, "basis": "test"},
@@ -359,7 +394,7 @@ def test_a_truly_closed_stop_passes(loose):
 
 def test_a_trip_that_only_changes_its_dates_is_no_loss(loose):
     loose.execute("INSERT INTO trip SELECT * REPLACE ('new' AS feed_id, 'n3' AS trip_uid) FROM trip WHERE trip_uid = 't3'")
-    loose.execute("INSERT INTO call SELECT * REPLACE ('new' AS feed_id, 'n3' AS trip_uid, replace(stop_uid, ':', '2:') AS stop_uid) FROM call WHERE trip_uid = 't3'")
+    loose.execute("INSERT INTO call SELECT * REPLACE ('new' AS feed_id, 'n3' AS trip_uid, stop_uid || '2' AS stop_uid) FROM call WHERE trip_uid = 't3'")
     loose.execute(
         "INSERT INTO trip_match SELECT * REPLACE (match_id || 'new' AS match_id, NULL AS old_uid, NULL AS old_from_seq, NULL AS old_to_seq, "
         "'n3' AS new_uid, 0 AS new_from_seq, 2 AS new_to_seq, 'only_new' AS relation) FROM trip_match WHERE old_uid = 't3' LIMIT 1"
@@ -387,6 +422,15 @@ def past_year(con, year, departures, missing, mode="bus"):
         })
 
 
+def confirm(con, by="operator", day=1, answer="as_drafted", replacements=None, line="bus"):
+    key = {
+        "old_feed_id": "old", "old_line_uid": line, "draft_feed_id": "draft", "confirmed_by": by, "confirmed_on": dt.date(2027, 6, day),
+    }
+    insert(con, "line_confirmation", {**key, "answer": answer, "has_replacement": bool(replacements), "evidence_id": "letter"})
+    for name, draft_line in (replacements or {}).items():
+        insert(con, "line_replacement", {**key, "public_name": name, "draft_line_uid": draft_line})
+
+
 def absent(con, *years, in_draft=False):
     for year in years:
         insert(con, "draft_presence", {
@@ -399,7 +443,34 @@ NO_LINE_IN_DRAFT = "DELETE FROM trip WHERE feed_id = 'draft'"
 RAIL = "UPDATE line SET mode = 'rail' WHERE line_uid = 'bus'"
 STATUS = {
     "line in a draft that was never checked": ([], "trips_may_be_missing"),
-    "line whose operator was checked in an earlier year": ([lambda c: past_year(c, 2027, 1_000, 10)], "complete"),
+    "line whose operator was checked in an earlier year": ([lambda c: past_year(c, 2027, 1_000, 10)], "unconfirmed"),
+    "line confirmed by its operator": ([confirm], "complete"),
+    "line confirmed by a canton": ([lambda c: confirm(c, by="TG")], "complete"),
+    "confirmed railway": ([confirm, RAIL], "complete"),
+    "confirmed line in a scope with one that is not": ([confirm, "UPDATE line SET mode = 'rail' WHERE line_uid = 'west'"], "complete"),
+    "line whose operator says that trips are missing": (
+        [lambda c: past_year(c, 2027, 1_000, 10), lambda c: confirm(c, answer="draft_incomplete")], "trips_may_be_missing",
+    ),
+    "operator and canton that disagree": ([confirm, lambda c: confirm(c, by="TG", answer="draft_incomplete")], "trips_may_be_missing"),
+    "operator that corrects its answer": ([confirm, lambda c: confirm(c, day=9, answer="draft_incomplete")], "trips_may_be_missing"),
+    "old correction that no longer holds": ([lambda c: confirm(c, answer="draft_incomplete"), lambda c: confirm(c, day=9)], "complete"),
+    "confirmed cut with a new line that the draft lacks": ([lambda c: confirm(c, replacements={"15": None})], "replacement_not_in_draft"),
+    "confirmed cut with a new line in the draft": ([lambda c: confirm(c, replacements={"15": "through"})], "complete"),
+    "two new lines, one of them not in the draft": (
+        [lambda c: confirm(c, replacements={"15": None, "16": "through"})], "replacement_not_in_draft",
+    ),
+    "new line that the draft lacked in an answer since corrected": (
+        [lambda c: confirm(c, replacements={"15": None}), lambda c: confirm(c, day=9)], "complete",
+    ),
+    "new line that only the canton names": (
+        [confirm, lambda c: confirm(c, by="TG", replacements={"15": None})], "replacement_not_in_draft",
+    ),
+    "confirmation of another line": ([lambda c: confirm(c, line="west")], "trips_may_be_missing"),
+    "confirmation of another draft": ([confirm, "UPDATE line_confirmation SET draft_feed_id = 'new'"], "trips_may_be_missing"),
+    "confirmed line that the draft does not contain": ([UNMATCHED, confirm], "absent_unexplained"),
+    "confirmed line with an uncertain match": (
+        [confirm, "UPDATE line_match SET certain = false WHERE comparison_id = 'claim'"], "line_match_uncertain",
+    ),
     "operator that left out too many departures": ([lambda c: past_year(c, 2027, 1_000, 11)], "trips_may_be_missing"),
     "operator checked on too few departures": ([lambda c: past_year(c, 2027, 999, 1)], "trips_may_be_missing"),
     "check that uses the year it should predict": ([lambda c: past_year(c, 2028, 1_000, 10)], "trips_may_be_missing"),
@@ -419,12 +490,8 @@ STATUS = {
     ),
     "line without any match row": (["DELETE FROM line_match WHERE comparison_id = 'claim'"], "line_match_uncertain"),
     "complete line tied to an uncertain one": (
-        [lambda c: past_year(c, 2027, 1_000, 10), "UPDATE line_match SET certain = false WHERE comparison_id = 'claim' AND old_uid = 'west'"],
+        [confirm, "UPDATE line_match SET certain = false WHERE comparison_id = 'claim' AND old_uid = 'west'"],
         "line_match_uncertain",
-    ),
-    "complete line tied to a railway": (
-        [lambda c: past_year(c, 2027, 1_000, 10), "UPDATE line SET mode = 'rail' WHERE feed_id = 'old' AND line_uid = 'west'"],
-        "trips_may_be_missing",
     ),
     "definitive timetable": (["UPDATE comparison SET new_feed_id = 'new' WHERE comparison_id = 'claim'"], "complete"),
     "file whose role nobody has settled": (
@@ -434,9 +501,7 @@ STATUS = {
 }
 
 
-@pytest.mark.parametrize("case", STATUS)
-def test_coverage_status_follows_from_data(loose, case):
-    steps, expected = STATUS[case]
+def claim(loose):
     insert(loose, "comparison", {
         "comparison_id": "claim", "old_feed_id": "old", "new_feed_id": "draft", "purpose": "consultation", "pipeline_version": "test",
     })
@@ -448,10 +513,52 @@ def test_coverage_status_follows_from_data(loose, case):
     loose.execute("INSERT INTO line_match SELECT * REPLACE ('claim' AS comparison_id) FROM line_match")
     for line in ("bus", "west"):
         insert(loose, "scope_line", {"comparison_id": "claim", "side": "old", "line_uid": line, "scope_id": "all"})
+
+
+@pytest.mark.parametrize("case", STATUS)
+def test_coverage_status_follows_from_data(loose, case):
+    steps, expected = STATUS[case]
+    claim(loose)
     for step in steps:
         step(loose) if callable(step) else loose.execute(step)
     by_rule = {row[1]: row[2] for row in broken(loose, "l4_coverage_rule") if row[0] == "claim"}
     assert by_rule["bus"] == expected
+
+
+CONFIRMED = "INSERT INTO coverage SELECT * REPLACE ('claim' AS comparison_id, 'letter' AS evidence_id) FROM coverage WHERE old_line_uid = 'bus'"
+FALSE_CONFIRMATION = {
+    "yearly file confirmed like a draft": ("UPDATE line_confirmation SET draft_feed_id = 'new'", "not_about_a_draft"),
+    "file whose role nobody has settled": ("DELETE FROM timetable_snapshot WHERE feed_id = 'draft'", "not_about_a_draft"),
+    "letter about an earlier draft": ("UPDATE line_confirmation SET confirmed_on = DATE '2027-05-21'", "older_than_the_draft"),
+    "confirmation that nobody can read again": ("DELETE FROM evidence WHERE evidence_id = 'letter'", "no_reference_document"),
+    "draft used as its own confirmation": ("UPDATE evidence SET side = 'new' WHERE evidence_id = 'letter'", "no_reference_document"),
+    "announced replacement that is not listed": (
+        "UPDATE line_confirmation SET has_replacement = true; DELETE FROM line_replacement", "replacement_contradicts_the_answer",
+    ),
+    "listed replacement that is denied": ("UPDATE line_confirmation SET has_replacement = false", "replacement_contradicts_the_answer"),
+    "replacement whose trips are compared apart": (
+        "UPDATE scope_line SET scope_id = 'other' WHERE side = 'new' AND comparison_id = 'claim'", "replacement_in_another_scope",
+    ),
+    "complete line without any confirmation": (
+        "DELETE FROM line_replacement; DELETE FROM line_confirmation", "complete_without_its_confirmation",
+    ),
+    "complete line that points to other evidence": (
+        "UPDATE coverage SET evidence_id = 'ev1' WHERE comparison_id = 'claim'", "complete_without_its_confirmation",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", FALSE_CONFIRMATION)
+def test_a_confirmation_must_fit_its_draft(loose, case):
+    change, problem = FALSE_CONFIRMATION[case]
+    claim(loose)
+    insert(loose, "scope_line", {"comparison_id": "claim", "side": "new", "line_uid": "through", "scope_id": "all"})
+    insert(loose, "evidence", {"evidence_id": "letter", "side": "reference", "source_file_hash": FILE_HASH, "source_row_ref": "page 1"})
+    confirm(loose, replacements={"15": "through"})
+    loose.execute(CONFIRMED)
+    assert broken(loose, "l4_confirmation") == []
+    loose.execute(change)
+    assert problem in problems(loose, "l4_confirmation")
 
 
 @pytest.mark.parametrize(

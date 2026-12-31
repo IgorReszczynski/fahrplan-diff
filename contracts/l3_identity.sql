@@ -88,24 +88,43 @@ CREATE TABLE stop_match (
   CHECK ((method = 'unmatched') = (relation IN ('only_old', 'only_new')))
 );
 
+CREATE TABLE line_route_key (
+  feed_id TEXT NOT NULL,
+  line_uid TEXT NOT NULL,
+  route_key TEXT NOT NULL CHECK (NOT regexp_matches(route_key, '-j[0-9]{2}-[0-9]+$')),
+  source_file_hash TEXT NOT NULL REFERENCES raw_file (file_hash),
+  source_row_ref TEXT NOT NULL,
+  pipeline_version TEXT NOT NULL,
+  PRIMARY KEY (feed_id, line_uid),
+  UNIQUE (feed_id, route_key),
+  FOREIGN KEY (feed_id, line_uid) REFERENCES line (feed_id, line_uid)
+);
+
+CREATE TABLE line_candidate (
+  comparison_id TEXT NOT NULL REFERENCES comparison (comparison_id),
+  old_uid TEXT NOT NULL,
+  new_uid TEXT NOT NULL,
+  segment_overlap DOUBLE NOT NULL CHECK (segment_overlap BETWEEN 0 AND 1),
+  shared_trips INTEGER NOT NULL CHECK (shared_trips >= 0),
+  same_route_key BOOLEAN,
+  same_operator BOOLEAN NOT NULL,
+  PRIMARY KEY (comparison_id, old_uid, new_uid)
+);
+
 CREATE TABLE line_match (
   comparison_id TEXT NOT NULL REFERENCES comparison (comparison_id),
   old_uid TEXT,
   new_uid TEXT,
   relation TEXT NOT NULL CHECK (relation IN ('same', 'renumbered', 'split', 'merged', 'only_old', 'only_new')),
-  method TEXT NOT NULL CHECK (method IN ('slnid', 'similarity', 'manual', 'unmatched')),
-  station_overlap DOUBLE CHECK (station_overlap > 0 AND station_overlap <= 1),
-  runner_up_overlap DOUBLE NOT NULL CHECK (runner_up_overlap BETWEEN 0 AND 1),
-  same_operator BOOLEAN,
+  method TEXT NOT NULL CHECK (method IN ('overlap', 'route_key_and_trips', 'manual', 'unmatched')),
   certain BOOLEAN NOT NULL,
   confidence DOUBLE NOT NULL CHECK (confidence BETWEEN 0 AND 1),
   evidence_id TEXT NOT NULL,
   UNIQUE (comparison_id, old_uid, new_uid),
+  FOREIGN KEY (comparison_id, old_uid, new_uid) REFERENCES line_candidate (comparison_id, old_uid, new_uid),
   CHECK ((old_uid IS NULL) = (relation = 'only_new')),
   CHECK ((new_uid IS NULL) = (relation = 'only_old')),
-  CHECK ((method = 'unmatched') = (relation IN ('only_old', 'only_new'))),
-  CHECK (relation NOT IN ('only_old', 'only_new') OR (station_overlap IS NULL AND same_operator IS NULL)),
-  CHECK (relation IN ('only_old', 'only_new') OR (same_operator IS NOT NULL AND (NOT certain OR station_overlap IS NOT NULL)))
+  CHECK ((method = 'unmatched') = (relation IN ('only_old', 'only_new')))
 );
 
 CREATE TABLE match_scope (
