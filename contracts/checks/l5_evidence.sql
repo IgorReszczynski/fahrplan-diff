@@ -20,5 +20,8 @@ needed AS (
 )
 SELECT DISTINCT n.*
 FROM needed n
-ANTI JOIN evidence e ON e.evidence_id = n.evidence_id AND e.side = n.side
+JOIN comparison c USING (comparison_id)
+JOIN feed f ON f.feed_id = CASE n.side WHEN 'old' THEN c.old_feed_id ELSE c.new_feed_id END
+ANTI JOIN evidence e
+  ON e.evidence_id = n.evidence_id AND e.side = n.side AND e.source_file_hash = f.source_file_hash
 ORDER BY ALL;

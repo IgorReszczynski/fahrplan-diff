@@ -156,6 +156,7 @@ CHANGED = {
     "sources": [SOURCE],
 }
 SAME = {**DEPARTURES, "new": DEPARTURES["old"], "change": {"kind": "difference", "value": 0}}
+EVERY_DAY = [{**SAME, "day_type": day_type} for day_type in ("weekday", "saturday", "sunday")]
 KEPT = {**DESTINATION, "new": DESTINATION["old"], "status": "kept"}
 OPEN_DESTINATION = {
     **DESTINATION,
@@ -168,7 +169,7 @@ UNCHANGED = {
     **CHANGED,
     "headline": "unchanged",
     "lines": [BUS],
-    "metrics": [SAME],
+    "metrics": EVERY_DAY,
     "direct_destinations": [KEPT],
     "changes": [],
     "unexplained": None,
@@ -187,7 +188,7 @@ ANNUAL = {
     **{key: value for key, value in UNCHANGED.items() if key != "comment_procedures"},
     "timetables": {"comparison_id": "c2", "purpose": "annual_change", "old": FEED, "new": {**FEED, "timetable_year": 2028}},
     "lines": [BUS_IN_FINAL],
-    "metrics": [{**SAME, "confirmation": "final"}],
+    "metrics": [{**row, "confirmation": "final"} for row in EVERY_DAY],
     "direct_destinations": [{**KEPT, "confirmation": "final"}],
 }
 INDEX = {
@@ -341,9 +342,21 @@ REJECTED = {
     "change headline without a change": ("changed", ["changes"], [NOT_IN_DRAFT]),
     "nothing changed although a line is incomplete": ("unchanged", ["lines"], [RAIL]),
     "nothing changed although a line is new": ("unchanged", ["lines", 0, "coverage"], None),
-    "nothing changed although a number differs": ("unchanged", ["metrics"], [DEPARTURES]),
-    "nothing changed although a number is unclear": ("unchanged", ["metrics"], [UNCLEAR]),
+    "nothing changed although a number differs": ("unchanged", ["metrics"], [*EVERY_DAY, DEPARTURES]),
+    "nothing changed although a number is unclear": ("unchanged", ["metrics"], [*EVERY_DAY, UNCLEAR]),
     "nothing changed without any number": ("unchanged", ["metrics"], []),
+    "nothing changed without a word about weekdays": ("unchanged", ["metrics"], EVERY_DAY[1:]),
+    "nothing changed without a word about Saturdays": ("unchanged", ["metrics"], EVERY_DAY[::2]),
+    "nothing changed without a word about Sundays": ("unchanged", ["metrics"], EVERY_DAY[:2]),
+    "nothing changed on Sundays, shown by another number": (
+        "unchanged", ["metrics"], [*EVERY_DAY[:2], {**WAIT, "day_type": "sunday", "new": WAIT["old"], "change": {"kind": "difference", "value": 0}}],
+    ),
+    "changed page without its lines": ("changed", ["lines"], []),
+    "unchanged page without its lines": ("unchanged", ["lines"], []),
+    "partly unchanged page without its lines": ("unchanged where comparable", ["lines"], []),
+    "page that cannot compare and names no line": ("not comparable", ["lines"], []),
+    "number for a wider scope that nothing delivers yet": ("changed", ["metrics", 0, "scope"], "reachable"),
+    "destination for a wider scope that nothing delivers yet": ("changed", ["direct_destinations", 0, "scope"], "reachable"),
     "nothing changed although a destination is lost": ("unchanged", ["direct_destinations"], [DESTINATION]),
     "nothing changed although a trip is removed": ("unchanged", ["changes"], [REMOVED]),
     "nothing changed although rows are unexplained": ("unchanged", ["unexplained"], {"count": 1, "evidence": "ev8"}),

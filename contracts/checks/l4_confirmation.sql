@@ -25,6 +25,21 @@ LEFT JOIN scope_line o ON o.comparison_id = c.comparison_id AND o.side = 'old' A
 LEFT JOIN scope_line n ON n.comparison_id = c.comparison_id AND n.side = 'new' AND n.line_uid = r.draft_line_uid
 WHERE r.draft_line_uid IS NOT NULL AND o.scope_id IS DISTINCT FROM n.scope_id
 UNION ALL
+SELECT r.old_feed_id, r.old_line_uid, r.draft_feed_id, r.confirmed_by, 'replacement_without_a_trip'
+FROM line_replacement r
+WHERE r.draft_line_uid IS NOT NULL
+  AND NOT EXISTS (
+    FROM pattern p
+    JOIN trip t USING (feed_id, pattern_uid)
+    JOIN service_day d USING (feed_id, service_uid)
+    WHERE p.feed_id = r.draft_feed_id AND p.line_uid = r.draft_line_uid
+  )
+UNION ALL
+SELECT y.old_feed_id, y.old_line_uid, y.draft_feed_id, y.confirmed_by, 'operator_of_another_line'
+FROM line_confirmation y
+JOIN line l ON l.feed_id = y.old_feed_id AND l.line_uid = y.old_line_uid
+WHERE y.operator_id <> l.operator_id
+UNION ALL
 SELECT c.old_feed_id, v.old_line_uid, c.new_feed_id, NULL, 'complete_without_its_confirmation'
 FROM coverage v
 JOIN comparison c USING (comparison_id)

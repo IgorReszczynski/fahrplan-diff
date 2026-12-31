@@ -48,15 +48,19 @@ confirmed AS (
   JOIN answer a ON a.old_feed_id = c.old_feed_id AND a.draft_feed_id = c.new_feed_id
   GROUP BY ALL
 ),
+operator_seen AS (
+  SELECT DISTINCT feed_id, operator_key FROM line_operator
+),
 own AS (
   SELECT
     c.comparison_id, lo.line_uid, s.scope_id,
     CASE
       WHEN m.line_uid IS NULL OR NOT m.certain THEN 'line_match_uncertain'
-      WHEN coalesce(snap.role, 'draft') <> 'draft' THEN 'complete'
+      WHEN coalesce(snap.role, 'draft') <> 'draft' AND (m.has_counterpart OR z.feed_id IS NOT NULL) THEN 'complete'
       WHEN NOT m.has_counterpart
+        AND coalesce(snap.role, 'draft') = 'draft'
         AND coalesce(a.years >= r.min_absent_years AND NOT a.seen_in_a_draft, false)
-        AND NOT EXISTS (FROM line_operator x WHERE x.feed_id = c.new_feed_id AND x.operator_key = lo.operator_key)
+        AND z.feed_id IS NULL
         THEN 'absent_voluntary'
       WHEN NOT m.has_counterpart THEN 'absent_unexplained'
       WHEN y.replacement_missing THEN 'replacement_not_in_draft'
@@ -72,6 +76,7 @@ own AS (
   LEFT JOIN coverage_rule r ON r.comparison_id = c.comparison_id
   LEFT JOIN matched m ON m.comparison_id = c.comparison_id AND m.line_uid = lo.line_uid
   LEFT JOIN scope_line s ON s.comparison_id = c.comparison_id AND s.side = 'old' AND s.line_uid = lo.line_uid
+  LEFT JOIN operator_seen z ON z.feed_id = c.new_feed_id AND z.operator_key = lo.operator_key
   LEFT JOIN confirmed y ON y.comparison_id = c.comparison_id AND y.line_uid = lo.line_uid
   LEFT JOIN absent a ON a.comparison_id = c.comparison_id AND a.operator_key = lo.operator_key
   LEFT JOIN checked k ON k.comparison_id = c.comparison_id AND k.operator_key = lo.operator_key AND k.mode = lo.mode

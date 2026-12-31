@@ -1,7 +1,7 @@
 import datetime as dt
 
 import pytest
-from conftest import feed, insert
+from conftest import FILE_HASH, feed, insert
 
 THURGAU = {
     "canton": "TG",
@@ -40,6 +40,10 @@ REJECTED = {
     "open procedure without a closing date": ("canton_procedure", THURGAU, {"closes_on": None}),
     "open procedure without a channel": ("canton_procedure", THURGAU, {"channel_url": None}),
     "procedure that closes before it opens": ("canton_procedure", THURGAU, {"closes_on": dt.date(2027, 5, 19)}),
+    "procedure of another year": ("canton_procedure", THURGAU, {"opens_on": dt.date(2019, 5, 27), "closes_on": dt.date(2019, 6, 16)}),
+    "procedure that closes in the year of the timetable": ("canton_procedure", THURGAU, {"closes_on": dt.date(2028, 6, 9)}),
+    "procedure that opens a year too early": ("canton_procedure", THURGAU, {"opens_on": dt.date(2026, 5, 20)}),
+    "procedure that was last checked years ago": ("canton_procedure", THURGAU, {"checked_on": dt.date(2025, 12, 31)}),
     "closed procedure without the next chance": ("canton_procedure", ZURICH, {"next_window": None}),
     "checked procedure without a source": ("canton_procedure", ZURICH, {"source_url": None}),
     "checked procedure without the day of the check": ("canton_procedure", ZURICH, {"checked_on": None}),
@@ -101,6 +105,79 @@ def test_draft_on_the_old_side_is_held_too(con, day, expected):
     comparison = {"old_feed_id": "new", "new_feed_id": "final28", "purpose": "backtest", "pipeline_version": "test"}
     insert(con, "comparison", {"comparison_id": "c2", **comparison})
     assert publishable(con, day) == expected
+
+
+DRAFT_URL = "https://example.org/draft-2028.zip"
+NEW_HASH = "b" * 64
+
+
+def newer_draft(con, published_on=dt.date(2027, 6, 3), **change):
+    insert(con, "feed", {**feed("new2", 2028, "draft"), "published_on": published_on, **change})
+
+
+def fetched(con, number, file_hash, day):
+    if number == 0:
+        insert(con, "raw_file", {"file_hash": NEW_HASH, "size_bytes": 10, "media_type": "application/zip"})
+        insert(con, "source", {
+            "source_id": "test", "publisher": "test", "dataset_page": "https://example.org", "attribution": "test", "read_on": day,
+        })
+        insert(con, "terms_copy", {"terms_id": "t", "url": "https://example.org/terms", "retrieved_at": dt.datetime(2027, 6, 1), "file_hash": FILE_HASH})
+    insert(con, "retrieval", {
+        "retrieval_id": str(number), "source_id": "test", "url": DRAFT_URL, "retrieved_at": dt.datetime.combine(day, dt.time(9)),
+        "outcome": "stored", "http_status": 200, "expected_bytes": 10, "received_bytes": 10, "file_hash": file_hash, "licence": "test", "terms_id": "t",
+    })
+
+
+@pytest.mark.parametrize("day, expected", [(dt.date(2027, 6, 2), ["c1"]), (dt.date(2027, 6, 3), [])])
+def test_a_newer_draft_stops_the_page_of_the_older_one(con, day, expected):
+    insert(con, "draft_usage_answer", ALLOWED)
+    newer_draft(con)
+    assert publishable(con, day) == expected
+
+
+@pytest.mark.parametrize(
+    "change", [{"timetable_year": 2029}, {"kind": "final"}, {"format": "hrdf"}, {"published_on": dt.date(2027, 5, 20)}], ids=str
+)
+def test_only_a_newer_draft_of_the_same_kind_stops_the_page(con, change):
+    insert(con, "draft_usage_answer", ALLOWED)
+    newer_draft(con, **change)
+    assert publishable(con, dt.date(2027, 6, 30)) == ["c1"]
+
+
+@pytest.mark.parametrize("day, expected", [(dt.date(2027, 6, 3), ["c1"]), (dt.date(2027, 6, 4), [])])
+def test_another_file_at_the_same_address_stops_the_page(con, day, expected):
+    insert(con, "draft_usage_answer", ALLOWED)
+    fetched(con, 0, FILE_HASH, dt.date(2027, 6, 2))
+    fetched(con, 1, NEW_HASH, dt.date(2027, 6, 4))
+    assert publishable(con, day) == expected
+
+
+def test_the_same_file_fetched_again_does_not_stop_the_page(con):
+    insert(con, "draft_usage_answer", ALLOWED)
+    fetched(con, 0, NEW_HASH, dt.date(2027, 6, 2))
+    fetched(con, 1, FILE_HASH, dt.date(2027, 6, 3))
+    fetched(con, 2, FILE_HASH, dt.date(2027, 6, 4))
+    assert publishable(con, dt.date(2027, 6, 5)) == ["c1"]
+
+
+def test_the_draft_of_the_next_year_at_the_same_address_does_not_stop_the_page(con):
+    insert(con, "draft_usage_answer", ALLOWED)
+    fetched(con, 0, FILE_HASH, dt.date(2027, 6, 2))
+    fetched(con, 1, NEW_HASH, dt.date(2028, 5, 22))
+    assert publishable(con, dt.date(2028, 5, 23)) == []
+    insert(con, "feed", {**feed("next", 2029, "draft"), "source_file_hash": NEW_HASH})
+    assert con.execute("SELECT comparison_id FROM publishable_comparison").fetchall() == [("c1",)]
+
+
+def test_an_older_draft_can_still_be_compared_with_the_final_timetable(con):
+    con.execute("DELETE FROM coverage")
+    con.execute("DELETE FROM comparison")
+    insert(con, "draft_usage_answer", ALLOWED)
+    insert(con, "feed", feed("final28", 2028, "final"))
+    newer_draft(con)
+    comparison = {"old_feed_id": "new", "new_feed_id": "final28", "purpose": "backtest", "pipeline_version": "test"}
+    insert(con, "comparison", {"comparison_id": "c2", **comparison})
+    assert publishable(con, dt.date(2027, 6, 30)) == ["c2"]
 
 
 def test_two_final_timetables_need_no_permission(con):

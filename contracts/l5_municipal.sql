@@ -49,6 +49,7 @@ CREATE TABLE place (
   source_row_ref TEXT NOT NULL,
   pipeline_version TEXT NOT NULL,
   PRIMARY KEY (ref_date, place_id),
+  UNIQUE (ref_date, country, name),
   FOREIGN KEY (bfs_nr, ref_date) REFERENCES municipality (bfs_nr, ref_date),
   CHECK ((kind = 'municipality') = (bfs_nr IS NOT NULL)),
   CHECK ((kind = 'municipality') = (country = 'CH')),
@@ -93,7 +94,7 @@ CREATE TABLE municipality_line (
   comparison_id TEXT NOT NULL,
   ref_date DATE NOT NULL,
   bfs_nr INTEGER NOT NULL,
-  scope TEXT NOT NULL CHECK (scope IN ('inside', 'reachable')),
+  scope TEXT NOT NULL CHECK (scope = 'inside'),
   line_side TEXT NOT NULL CHECK (line_side IN ('old', 'new')),
   line_uid TEXT NOT NULL,
   pipeline_version TEXT NOT NULL,
@@ -106,7 +107,7 @@ CREATE TABLE municipality_metric (
   comparison_id TEXT NOT NULL,
   ref_date DATE NOT NULL,
   bfs_nr INTEGER NOT NULL,
-  scope TEXT NOT NULL CHECK (scope IN ('inside', 'reachable')),
+  scope TEXT NOT NULL CHECK (scope = 'inside'),
   day_type TEXT NOT NULL CHECK (day_type IN ('weekday', 'saturday', 'sunday')),
   metric TEXT NOT NULL CHECK (metric IN ('stop_departures', 'first_departure', 'last_departure')),
   old_state TEXT NOT NULL CHECK (old_state IN ('value', 'no_service', 'unknown')),
@@ -149,7 +150,7 @@ CREATE TABLE place_metric (
   comparison_id TEXT NOT NULL,
   ref_date DATE NOT NULL,
   bfs_nr INTEGER NOT NULL,
-  scope TEXT NOT NULL CHECK (scope IN ('inside', 'reachable')),
+  scope TEXT NOT NULL CHECK (scope = 'inside'),
   day_type TEXT NOT NULL CHECK (day_type IN ('weekday', 'saturday', 'sunday')),
   place_id TEXT NOT NULL,
   direction TEXT NOT NULL CHECK (direction IN ('to_place', 'from_place')),
@@ -196,7 +197,7 @@ CREATE TABLE place_wait (
   comparison_id TEXT NOT NULL,
   ref_date DATE NOT NULL,
   bfs_nr INTEGER NOT NULL,
-  scope TEXT NOT NULL CHECK (scope IN ('inside', 'reachable')),
+  scope TEXT NOT NULL CHECK (scope = 'inside'),
   day_type TEXT NOT NULL CHECK (day_type IN ('weekday', 'saturday', 'sunday')),
   place_id TEXT NOT NULL,
   direction TEXT NOT NULL CHECK (direction IN ('to_place', 'from_place')),
@@ -239,7 +240,7 @@ CREATE TABLE interval_service (
   comparison_id TEXT NOT NULL,
   ref_date DATE NOT NULL,
   bfs_nr INTEGER NOT NULL,
-  scope TEXT NOT NULL CHECK (scope IN ('inside', 'reachable')),
+  scope TEXT NOT NULL CHECK (scope = 'inside'),
   day_type TEXT NOT NULL CHECK (day_type IN ('weekday', 'saturday', 'sunday')),
   line_side TEXT NOT NULL CHECK (line_side IN ('old', 'new')),
   line_uid TEXT NOT NULL,
@@ -280,7 +281,7 @@ CREATE TABLE direct_destination (
   comparison_id TEXT NOT NULL,
   ref_date DATE NOT NULL,
   bfs_nr INTEGER NOT NULL,
-  scope TEXT NOT NULL CHECK (scope IN ('inside', 'reachable')),
+  scope TEXT NOT NULL CHECK (scope = 'inside'),
   day_type TEXT NOT NULL CHECK (day_type IN ('weekday', 'saturday', 'sunday')),
   place_id TEXT NOT NULL,
   old_dates_served INTEGER CHECK (old_dates_served >= 0),
@@ -314,6 +315,33 @@ CREATE TABLE direct_destination (
   CHECK (status <> 'kept' OR (old_dates_served > 0 AND new_dates_served > 0))
 );
 
+CREATE VIEW interval_line AS
+WITH timed AS (
+  SELECT DISTINCT f.feed_id, p.line_uid
+  FROM trip_frequency f
+  JOIN trip t USING (feed_id, trip_uid)
+  JOIN pattern p USING (feed_id, pattern_uid)
+)
+SELECT c.comparison_id, 'old' AS line_side, t.line_uid
+FROM comparison c
+JOIN timed t ON t.feed_id = c.old_feed_id
+UNION
+SELECT c.comparison_id, 'new', t.line_uid
+FROM comparison c
+JOIN timed t ON t.feed_id = c.new_feed_id
+UNION
+SELECT m.comparison_id, 'old', m.old_uid
+FROM line_match m
+JOIN comparison c USING (comparison_id)
+JOIN timed t ON t.feed_id = c.new_feed_id AND t.line_uid = m.new_uid
+WHERE m.old_uid IS NOT NULL
+UNION
+SELECT m.comparison_id, 'new', m.new_uid
+FROM line_match m
+JOIN comparison c USING (comparison_id)
+JOIN timed t ON t.feed_id = c.old_feed_id AND t.line_uid = m.old_uid
+WHERE m.new_uid IS NOT NULL;
+
 CREATE VIEW municipality_line_coverage AS
 SELECT
   l.comparison_id,
@@ -323,10 +351,60 @@ SELECT
   l.line_uid,
   coalesce(v.status, 'no_coverage_row') AS status,
   NOT EXISTS (
-    FROM interval_service i
-    WHERE i.comparison_id = l.comparison_id AND i.ref_date = l.ref_date AND i.bfs_nr = l.bfs_nr
-      AND i.scope = l.scope AND i.line_side = l.line_side AND i.line_uid = l.line_uid
+    FROM interval_line i WHERE i.comparison_id = l.comparison_id AND i.line_side = 'old' AND i.line_uid = l.line_uid
   ) AS in_totals
 FROM municipality_line l
 LEFT JOIN coverage v ON v.comparison_id = l.comparison_id AND v.old_line_uid = l.line_uid
 WHERE l.line_side = 'old';
+
+CREATE VIEW match_place AS
+SELECT DISTINCT m.comparison_id, p.ref_date, m.match_id, p.place_id
+FROM trip_match m
+JOIN comparison c USING (comparison_id)
+JOIN call k
+  ON (k.feed_id = c.old_feed_id AND k.trip_uid = m.old_uid AND k.seq BETWEEN m.old_from_seq AND m.old_to_seq)
+  OR (k.feed_id = c.new_feed_id AND k.trip_uid = m.new_uid AND k.seq BETWEEN m.new_from_seq AND m.new_to_seq)
+JOIN stop_place p ON p.comparison_id = m.comparison_id AND p.feed_id = k.feed_id AND p.stop_uid = k.stop_uid;
+
+CREATE VIEW event_place AS
+WITH line_stop AS (
+  SELECT DISTINCT p.feed_id, p.line_uid, unnest(p.stop_sequence) AS stop_uid FROM pattern p
+),
+named AS (
+  SELECT e.comparison_id, e.event_id, c.old_feed_id AS feed_id, e.old_stop_uid AS stop_uid
+  FROM change_event e
+  JOIN comparison c USING (comparison_id)
+  WHERE e.old_stop_uid IS NOT NULL
+  UNION
+  SELECT e.comparison_id, e.event_id, c.new_feed_id, e.new_ref
+  FROM change_event e
+  JOIN comparison c USING (comparison_id)
+  WHERE e.type IN ('stop_opened', 'stop_moved', 'stop_renamed') AND e.new_ref IS NOT NULL
+  UNION
+  SELECT e.comparison_id, e.event_id, s.feed_id, s.stop_uid
+  FROM change_event e
+  JOIN comparison c USING (comparison_id)
+  JOIN line_stop s ON s.feed_id = c.old_feed_id AND s.line_uid = e.old_line_uid
+  WHERE e.type IN ('line_removed', 'line_renumbered')
+  UNION
+  SELECT e.comparison_id, e.event_id, s.feed_id, s.stop_uid
+  FROM change_event e
+  JOIN comparison c USING (comparison_id)
+  JOIN line_stop s ON s.feed_id = c.new_feed_id AND s.line_uid = e.new_ref
+  WHERE e.type IN ('line_added', 'line_renumbered')
+  UNION
+  SELECT e.comparison_id, e.event_id, k.feed_id, k.stop_uid
+  FROM change_event e
+  JOIN comparison c USING (comparison_id)
+  JOIN call k
+    ON (k.feed_id = c.old_feed_id AND k.trip_uid = e.old_ref)
+    OR (k.feed_id = c.new_feed_id AND k.trip_uid = e.new_ref)
+  WHERE e.type IN ('through_running_removed', 'through_running_added')
+)
+SELECT DISTINCT n.comparison_id, p.ref_date, n.event_id, p.place_id
+FROM named n
+JOIN stop_place p USING (comparison_id, feed_id, stop_uid)
+UNION
+SELECT x.comparison_id, m.ref_date, x.event_id, m.place_id
+FROM event_match x
+JOIN match_place m USING (comparison_id, match_id);

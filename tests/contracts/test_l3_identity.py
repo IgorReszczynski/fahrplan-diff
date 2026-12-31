@@ -187,6 +187,8 @@ def build_world(con):
                 "method": "test", "pipeline_version": "test",
             })
     insert(con, "calendar_canton", {"calendar_id": "TG", "canton": "TG"})
+    for date in sorted(HOLIDAYS):
+        insert(con, "public_holiday", {"canton": "TG", "date": date, "name": "Weihnachten", **LINEAGE})
     timetable(con, "old", OLD_TRIPS, "")
     timetable(con, "new", NEW_TRIPS, "2")
     for side, file_hash in (("old", FILE_HASH), ("new", NEW_HASH)):
@@ -211,8 +213,12 @@ def without_constraints(strict, path):
     strict.execute(f"ATTACH '{path}' AS copy")
     for (table,) in strict.execute("SELECT table_name FROM duckdb_tables() WHERE database_name = 'memory' ORDER BY 1").fetchall():
         strict.execute(f"CREATE TABLE copy.{table} AS FROM {table}")
+    views = strict.execute("SELECT sql FROM duckdb_views() WHERE NOT internal AND database_name = 'memory' ORDER BY view_oid").fetchall()
     strict.execute("DETACH copy")
-    return duckdb.connect(path)
+    loose = duckdb.connect(path)
+    for (view,) in views:
+        loose.execute(view)
+    return loose
 
 
 @pytest.fixture(scope="session")
@@ -343,7 +349,7 @@ VALUES = {
     ("matching_rule", "skipped_call_s"): (1, [0]),
     ("matching_rule", "split_end_s"): (1, [0]),
     ("matching_rule", "max_date_offset_weeks"): (0, [-1]),
-    ("matching_rule", "min_line_overlap"): (1.0, [0.0, 1.1]),
+    ("matching_rule", "min_line_overlap"): (0.5, [0.0, 0.51]),
     ("matching_rule", "min_line_margin"): (1.0, [0.0, 1.1]),
     ("matching_rule", "candidate_line_overlap"): (0.1, [0.0]),
     ("day_type_member", "day_type"): ("sunday", ["holiday"]),
@@ -488,6 +494,10 @@ def test_the_correct_comparison_holds_the_hard_cases(world):
     assert unpaired == (4,)
 
 
+APART = (
+    "INSERT INTO stop_match VALUES ('year', NULL, 'A2', 'only_new', 'unmatched', 1, 'ev1'); "
+    "UPDATE stop_match SET new_uid = NULL, relation = 'only_old', method = 'unmatched' WHERE old_uid = 'A'; "
+)
 BUS_GROUP = "(SELECT day_group_id FROM trip_match WHERE old_uid = 't2' LIMIT 1)"
 BROKEN = {
     "departure that nobody lists": (
@@ -547,10 +557,10 @@ BROKEN = {
     ),
     "skipped call that is not listed": ("l3_alignment", "DELETE FROM skipped_call", "facing_calls_at_different_stations"),
     "shifted trip called the same": (
-        "l3_alignment", "UPDATE trip_match SET relation = 'same' WHERE old_uid = 't4'", "relation_contradicts_times",
+        "l3_alignment", "UPDATE trip_match SET relation = 'same' WHERE old_uid = 't4'", "relation_contradicts_calls",
     ),
     "unchanged trip called changed": (
-        "l3_alignment", "UPDATE trip_match SET relation = 'changed' WHERE old_uid = 't1'", "relation_contradicts_times",
+        "l3_alignment", "UPDATE trip_match SET relation = 'changed' WHERE old_uid = 't1'", "relation_contradicts_calls",
     ),
     "skipped call outside the matched part": (
         "l3_alignment", "INSERT INTO skipped_call SELECT comparison_id, match_id, 'old', 7 FROM trip_match WHERE old_uid = 't1'", "skipped_call_outside_its_part",
@@ -687,6 +697,62 @@ BROKEN = {
         "FROM trip_match WHERE old_uid = 't3' LIMIT 1",
         "n3",
     ),
+    "closed and opened stop with one number": ("l3_unmatched_stop_pair", APART, "same_stop_number"),
+    "closed and opened stop with one SLOID": (
+        "l3_unmatched_stop_pair",
+        APART + "UPDATE stop SET stop_number = 1 WHERE stop_uid = 'A2'; UPDATE stop SET station_sloid = 'ch:1:sloid:7' WHERE stop_uid IN ('A', 'A2')",
+        "same_sloid",
+    ),
+    "closed and opened stop with one name in one place": (
+        "l3_unmatched_stop_pair", APART + "UPDATE stop SET stop_number = 1 WHERE stop_uid = 'A2'", "same_name_nearby",
+    ),
+    "closed stop whose successor is listed": (
+        "l3_unmatched_stop_pair",
+        APART + "UPDATE stop SET stop_number = 1, name = 'Other' WHERE stop_uid = 'A2'; "
+        "INSERT INTO stop_successor VALUES (8500000, 1, 'x', 'x', 'test')",
+        "listed_successor",
+    ),
+    "lost and found trip on the same way": (
+        "l3_unmatched_trip_pair",
+        "INSERT INTO trip_match SELECT * REPLACE ('found' AS match_id, NULL AS old_uid, NULL AS old_from_seq, NULL AS old_to_seq, "
+        "'only_new' AS relation, 'unmatched' AS method) FROM trip_match WHERE old_uid = 't4' LIMIT 1; "
+        "UPDATE trip_match SET new_uid = NULL, new_from_seq = NULL, new_to_seq = NULL, relation = 'only_old', method = 'unmatched' "
+        "WHERE old_uid = 't4'",
+        "both_unmatched_on_the_same_way",
+    ),
+    "interval compared like one trip": (
+        "l3_interval_trip",
+        "INSERT INTO trip_frequency SELECT 'new', 'n4', 36300, 40000, 900, true, 'x', 'x', 'test' FROM feed WHERE feed_id = 'new'",
+        "interval_matched_like_a_single_trip",
+    ),
+    "single trip inside the interval of the other file": (
+        "l3_interval_trip",
+        "INSERT INTO trip_frequency SELECT 'new', 'n4', 80000, 90000, 900, true, 'x', 'x', 'test' FROM feed WHERE feed_id = 'new'",
+        "single_trip_that_the_other_file_writes_as_an_interval",
+    ),
+    "trip called the same although it needs a booking now": (
+        "l3_alignment",
+        "UPDATE call SET on_request = 'no' WHERE trip_uid = 't1'; UPDATE call SET on_request = 'booking_required' WHERE trip_uid = 'n1'",
+        "relation_contradicts_calls",
+    ),
+    "trip called the same although nobody can get on": (
+        "l3_alignment", "UPDATE call SET can_board = false WHERE trip_uid = 'n1' AND seq = 1", "relation_contradicts_calls",
+    ),
+    "trip called the same although nobody can get off": (
+        "l3_alignment", "UPDATE call SET can_alight = false WHERE trip_uid = 'n1' AND seq = 1", "relation_contradicts_calls",
+    ),
+    "holiday compared like a normal day": (
+        "l3_public_holiday", "INSERT INTO public_holiday VALUES ('TG', DATE '2026-12-14', 'x', 'x', 'x', 'test')", "holiday_compared_like_a_normal_day",
+    ),
+    "holiday that no list names": ("l3_public_holiday", "DELETE FROM public_holiday", "excluded_as_a_holiday_that_no_list_names"),
+    "holiday of another canton": (
+        "l3_public_holiday", "UPDATE public_holiday SET canton = 'GE'", "excluded_as_a_holiday_that_no_list_names",
+    ),
+    "list without the national day": (
+        "l3_public_holiday",
+        "INSERT INTO day_type_member SELECT * REPLACE (DATE '2028-08-01' AS date) FROM day_type_member WHERE date = DATE '2027-12-14' LIMIT 1",
+        "list_without_the_national_day",
+    ),
     "June file taken as the final timetable": (
         "l3_snapshot_date", "UPDATE feed SET published_on = DATE '2027-06-17' WHERE feed_id = 'new'", "final_at_publication",
     ),
@@ -720,6 +786,22 @@ def test_a_successor_counts_in_both_directions(loose):
     assert broken(loose, "l3_stops_accounted") == []
     loose.execute("UPDATE stop_successor SET from_number = 1, to_number = 8500000")
     assert broken(loose, "l3_stops_accounted") == []
+
+
+def test_a_closed_stop_and_a_new_one_elsewhere_are_two_stops(loose):
+    loose.execute(APART + "UPDATE stop SET stop_number = 1, e_lv95 = e_lv95 + 51 WHERE stop_uid = 'A2'")
+    assert broken(loose, "l3_unmatched_stop_pair") == []
+
+
+def test_an_unknown_booking_rule_is_no_change(loose):
+    loose.execute("UPDATE call SET on_request = 'no' WHERE trip_uid = 't1'")
+    assert broken(loose, "l3_alignment") == []
+
+
+def test_the_way_back_is_another_trip(loose):
+    loose.execute(BROKEN["lost and found trip on the same way"][1])
+    loose.execute("UPDATE call SET seq = 2 - seq WHERE feed_id = 'new' AND trip_uid = 'n4'")
+    assert broken(loose, "l3_unmatched_trip_pair") == []
 
 
 def test_lines_match_without_any_route_key(loose):

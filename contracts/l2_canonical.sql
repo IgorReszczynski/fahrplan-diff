@@ -64,7 +64,7 @@ CREATE TABLE line_fahrplanfeld (
   feed_id TEXT NOT NULL,
   line_uid TEXT NOT NULL,
   fahrplanfeld TEXT NOT NULL,
-  source_file_hash TEXT NOT NULL,
+  source_file_hash TEXT NOT NULL REFERENCES raw_file (file_hash),
   source_row_ref TEXT NOT NULL,
   pipeline_version TEXT NOT NULL,
   PRIMARY KEY (feed_id, line_uid, fahrplanfeld),

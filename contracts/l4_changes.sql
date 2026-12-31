@@ -1,6 +1,6 @@
 CREATE TYPE change_type AS ENUM (
   'trip_removed', 'trip_replaced', 'trip_added', 'trip_shifted', 'trip_faster', 'trip_slower',
-  'trip_dates_moved', 'trip_extended', 'trip_shortened', 'call_removed', 'call_added', 'nearest_trip_differs',
+  'trip_dates_moved', 'trip_extended', 'trip_shortened', 'call_removed', 'call_added', 'call_use_changed', 'nearest_trip_differs',
   'through_running_added', 'through_running_removed',
   'line_removed', 'line_added', 'line_renumbered',
   'stop_closed', 'stop_opened', 'stop_moved', 'stop_renamed',
@@ -34,12 +34,15 @@ CREATE TABLE line_confirmation (
     'AG', 'AI', 'AR', 'BE', 'BL', 'BS', 'FR', 'GE', 'GL', 'GR', 'JU', 'LU', 'NE',
     'NW', 'OW', 'SG', 'SH', 'SO', 'SZ', 'TG', 'TI', 'UR', 'VD', 'VS', 'ZG', 'ZH'
   )),
+  operator_id TEXT,
   confirmed_on DATE NOT NULL,
   answer TEXT NOT NULL CHECK (answer IN ('as_drafted', 'draft_incomplete')),
   has_replacement BOOLEAN NOT NULL,
   evidence_id TEXT NOT NULL,
   PRIMARY KEY (old_feed_id, old_line_uid, draft_feed_id, confirmed_by, confirmed_on),
-  FOREIGN KEY (old_feed_id, old_line_uid) REFERENCES line (feed_id, line_uid)
+  FOREIGN KEY (old_feed_id, old_line_uid) REFERENCES line (feed_id, line_uid),
+  FOREIGN KEY (old_feed_id, operator_id) REFERENCES operator (feed_id, operator_id),
+  CHECK ((confirmed_by = 'operator') = (operator_id IS NOT NULL))
 );
 
 CREATE TABLE line_replacement (

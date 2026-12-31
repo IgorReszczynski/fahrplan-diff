@@ -1,0 +1,106 @@
+WITH RECURSIVE side AS (
+  SELECT comparison_id, 'old' AS side, old_feed_id AS feed_id FROM comparison
+  UNION ALL
+  SELECT comparison_id, 'new', new_feed_id FROM comparison
+),
+calendar AS (
+  SELECT calendar_id, min(canton) AS canton FROM calendar_canton GROUP BY calendar_id HAVING count(*) = 1
+),
+linked AS (
+  SELECT k.feed_id, k.from_trip_uid, k.to_trip_uid, d.date
+  FROM trip_link k
+  JOIN service_day d USING (feed_id, service_uid)
+),
+continued AS (
+  SELECT feed_id, from_trip_uid AS first_uid, to_trip_uid AS trip_uid, date FROM linked
+  UNION
+  SELECT c.feed_id, c.first_uid, l.to_trip_uid, c.date
+  FROM continued c
+  JOIN linked l ON l.feed_id = c.feed_id AND l.from_trip_uid = c.trip_uid AND l.date = c.date
+),
+counted_trip AS (
+  SELECT s.comparison_id, s.side, s.feed_id, t.trip_uid, t.service_uid
+  FROM side s
+  JOIN trip t USING (feed_id)
+  JOIN pattern n USING (feed_id, pattern_uid)
+  ANTI JOIN interval_line i ON i.comparison_id = s.comparison_id AND i.line_side = s.side AND i.line_uid = n.line_uid
+),
+entry AS (
+  SELECT
+    t.comparison_id, m.ref_date, t.side, t.feed_id, t.trip_uid, t.service_uid, place.bfs_nr, p.place_id,
+    CAST(floor((k.dep_s - m.day_cut_s) / 86400) AS INTEGER) AS days_later,
+    min(k.seq) AS seq
+  FROM counted_trip t
+  JOIN municipal_status m USING (comparison_id)
+  JOIN call k ON k.feed_id = t.feed_id AND k.trip_uid = t.trip_uid AND k.can_board
+  JOIN stop_place p
+    ON p.comparison_id = m.comparison_id AND p.ref_date = m.ref_date AND p.feed_id = k.feed_id AND p.stop_uid = k.stop_uid
+  JOIN place ON place.ref_date = p.ref_date AND place.place_id = p.place_id AND place.kind = 'municipality'
+  GROUP BY ALL
+),
+leaving AS (
+  SELECT t.comparison_id, p.ref_date, t.side, t.feed_id, t.trip_uid, p.place_id, max(k.seq) AS seq
+  FROM counted_trip t
+  JOIN call k ON k.feed_id = t.feed_id AND k.trip_uid = t.trip_uid AND k.can_alight
+  JOIN stop_place p ON p.comparison_id = t.comparison_id AND p.feed_id = k.feed_id AND p.stop_uid = k.stop_uid
+  GROUP BY ALL
+),
+same_trip AS (
+  SELECT DISTINCT
+    e.comparison_id, e.ref_date, e.bfs_nr, e.side, e.feed_id, e.service_uid, e.days_later, l.place_id
+  FROM entry e
+  JOIN leaving l
+    ON l.comparison_id = e.comparison_id AND l.ref_date = e.ref_date AND l.side = e.side AND l.trip_uid = e.trip_uid
+    AND l.seq > e.seq AND l.place_id <> e.place_id
+),
+served AS (
+  SELECT v.comparison_id, v.ref_date, v.bfs_nr, v.side, v.place_id, d.date + v.days_later AS date
+  FROM same_trip v
+  JOIN service_day d USING (feed_id, service_uid)
+  UNION
+  SELECT e.comparison_id, e.ref_date, e.bfs_nr, e.side, l.place_id, c.date + e.days_later
+  FROM entry e
+  JOIN continued c ON c.feed_id = e.feed_id AND c.first_uid = e.trip_uid
+  JOIN leaving l
+    ON l.comparison_id = e.comparison_id AND l.ref_date = e.ref_date AND l.side = e.side AND l.trip_uid = c.trip_uid
+    AND l.place_id <> e.place_id
+),
+day AS (
+  SELECT r.comparison_id, r.ref_date, r.bfs_nr, s.side, y.day_type, y.date
+  FROM (SELECT DISTINCT comparison_id, ref_date, bfs_nr FROM municipality_line) r
+  JOIN municipality m USING (bfs_nr, ref_date)
+  JOIN side s USING (comparison_id)
+  JOIN calendar c USING (canton)
+  JOIN day_type_member y ON y.feed_id = s.feed_id AND y.calendar_id = c.calendar_id AND y.day_type <> 'excluded'
+),
+dates AS (
+  SELECT comparison_id, ref_date, bfs_nr, side, day_type, count(*) AS total FROM day GROUP BY ALL
+),
+per_type AS (
+  SELECT comparison_id, ref_date, bfs_nr, side, day_type, place_id, count(*) AS dates
+  FROM day
+  JOIN served USING (comparison_id, ref_date, bfs_nr, side, date)
+  GROUP BY ALL
+),
+stated AS (
+  SELECT
+    comparison_id, ref_date, bfs_nr, day_type, place_id,
+    unnest(['old', 'new']) AS side,
+    unnest([old_dates_served, new_dates_served]) AS dates,
+    unnest([old_dates_total, new_dates_total]) AS total
+  FROM direct_destination
+)
+SELECT
+  s.comparison_id, s.ref_date, s.bfs_nr, s.day_type, s.place_id, s.side, s.dates, s.total,
+  coalesce(p.dates, 0) AS dates_by_l2, d.total AS total_by_l2, 'dates_differ_from_l2' AS problem
+FROM stated s
+LEFT JOIN dates d USING (comparison_id, ref_date, bfs_nr, side, day_type)
+LEFT JOIN per_type p USING (comparison_id, ref_date, bfs_nr, side, day_type, place_id)
+WHERE s.dates IS NOT NULL AND (s.dates <> coalesce(p.dates, 0) OR s.total IS DISTINCT FROM d.total)
+UNION ALL
+SELECT
+  p.comparison_id, p.ref_date, p.bfs_nr, p.day_type, p.place_id, p.side, NULL, NULL, p.dates, d.total, 'destination_not_listed'
+FROM per_type p
+JOIN dates d USING (comparison_id, ref_date, bfs_nr, side, day_type)
+ANTI JOIN stated s USING (comparison_id, ref_date, bfs_nr, side, day_type, place_id)
+ORDER BY ALL;

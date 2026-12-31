@@ -139,7 +139,11 @@
             }
           },
           "metrics": {
-            "minItems": 1,
+            "allOf": [
+              {"contains": {"$ref": "#/$defs/departures_on_weekdays"}},
+              {"contains": {"$ref": "#/$defs/departures_on_saturdays"}},
+              {"contains": {"$ref": "#/$defs/departures_on_sundays"}}
+            ],
             "items": {
               "required": ["change"],
               "properties": {"change": {"enum": [{"kind": "difference", "value": 0}, {"kind": "no_service_in_both"}]}}
@@ -190,10 +194,23 @@
           "direct_destinations": {"maxItems": 0},
           "changes": {"maxItems": 0}
         }
-      }
+      },
+      "else": {"properties": {"lines": {"minItems": 1}}}
     }
   ],
   "$defs": {
+    "departures_on_weekdays": {
+      "required": ["metric", "day_type"],
+      "properties": {"metric": {"const": "stop_departures"}, "day_type": {"const": "weekday"}}
+    },
+    "departures_on_saturdays": {
+      "required": ["metric", "day_type"],
+      "properties": {"metric": {"const": "stop_departures"}, "day_type": {"const": "saturday"}}
+    },
+    "departures_on_sundays": {
+      "required": ["metric", "day_type"],
+      "properties": {"metric": {"const": "stop_departures"}, "day_type": {"const": "sunday"}}
+    },
     "draft_result": {
       "required": ["confirmation"],
       "properties": {"confirmation": {"enum": ["not_confirmed", "confirmed"]}}
@@ -361,7 +378,7 @@
         "direction": {"enum": ["to_place", "from_place"]},
         "band": {"$ref": "#/$defs/band"},
         "line_id": {"type": "string", "minLength": 1},
-        "scope": {"enum": ["inside", "reachable"]},
+        "scope": {"const": "inside"},
         "day_type": {"enum": ["weekday", "saturday", "sunday"]},
         "old": {"$ref": "#/$defs/state_value"},
         "new": {"$ref": "#/$defs/state_value"},
@@ -511,7 +528,7 @@
       ],
       "properties": {
         "place": {"$ref": "#/$defs/place"},
-        "scope": {"enum": ["inside", "reachable"]},
+        "scope": {"const": "inside"},
         "day_type": {"enum": ["weekday", "saturday", "sunday"]},
         "old": {"$ref": "#/$defs/dates_served"},
         "new": {"$ref": "#/$defs/dates_served"},
@@ -570,6 +587,7 @@
             "trip_shortened",
             "call_removed",
             "call_added",
+            "call_use_changed",
             "nearest_trip_differs",
             "through_running_added",
             "through_running_removed",

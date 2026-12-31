@@ -4,7 +4,9 @@ WITH part AS (
     EXISTS (FROM call x WHERE x.feed_id = c.old_feed_id AND x.trip_uid = m.old_uid AND (x.seq < m.old_from_seq OR x.seq > m.old_to_seq)) AS old_is_a_part,
     EXISTS (FROM call x WHERE x.feed_id = c.new_feed_id AND x.trip_uid = m.new_uid AND (x.seq < m.new_from_seq OR x.seq > m.new_to_seq)) AS new_is_a_part,
     EXISTS (FROM skipped_call k WHERE k.comparison_id = m.comparison_id AND k.match_id = m.match_id AND k.side = 'old') AS skips_old,
-    EXISTS (FROM skipped_call k WHERE k.comparison_id = m.comparison_id AND k.match_id = m.match_id AND k.side = 'new') AS skips_new
+    EXISTS (FROM skipped_call k WHERE k.comparison_id = m.comparison_id AND k.match_id = m.match_id AND k.side = 'new') AS skips_new,
+    EXISTS (FROM matched_call k WHERE k.comparison_id = m.comparison_id AND k.match_id = m.match_id AND NOT k.same_times) AS other_times,
+    EXISTS (FROM matched_call k WHERE k.comparison_id = m.comparison_id AND k.match_id = m.match_id AND NOT k.same_use) AS other_use
   FROM trip_match m
   JOIN comparison c USING (comparison_id)
 ),
@@ -18,9 +20,10 @@ judged AS (
       WHEN 'trip_extended' THEN p.relation = 'only_new' AND p.new_is_a_part
       WHEN 'trip_dates_moved' THEN p.relation IN ('only_old', 'only_new')
       WHEN 'trip_replaced' THEN p.method = 'replaced'
-      WHEN 'trip_shifted' THEN p.method IN ('assignment', 'interval') AND p.relation = 'changed'
-      WHEN 'trip_faster' THEN p.method IN ('assignment', 'interval') AND p.relation = 'changed'
-      WHEN 'trip_slower' THEN p.method IN ('assignment', 'interval') AND p.relation = 'changed'
+      WHEN 'trip_shifted' THEN p.method IN ('assignment', 'interval') AND p.other_times
+      WHEN 'trip_faster' THEN p.method IN ('assignment', 'interval') AND p.other_times
+      WHEN 'trip_slower' THEN p.method IN ('assignment', 'interval') AND p.other_times
+      WHEN 'call_use_changed' THEN p.other_use
       WHEN 'nearest_trip_differs' THEN p.relation = 'changed'
       WHEN 'call_removed' THEN p.skips_old
       WHEN 'call_added' THEN p.skips_new
@@ -50,6 +53,28 @@ JOIN day_group g USING (comparison_id, day_group_id)
 LEFT JOIN trip t ON t.feed_id = p.old_feed_id AND t.trip_uid = p.old_uid
 LEFT JOIN pattern pa ON pa.feed_id = t.feed_id AND pa.pattern_uid = t.pattern_uid
 WHERE g.day_type <> e.day_type OR (p.old_uid IS NOT NULL AND pa.line_uid IS DISTINCT FROM e.old_line_uid)
+UNION ALL
+SELECT DISTINCT e.comparison_id, e.event_id, e.type, NULL, 'line_match_in_this_scope_is_uncertain'
+FROM change_event e
+JOIN event_match x USING (comparison_id, event_id)
+JOIN trip_match m USING (comparison_id, match_id)
+JOIN day_group g USING (comparison_id, day_group_id)
+JOIN scope_line s USING (comparison_id, scope_id)
+JOIN line_match l
+  ON l.comparison_id = s.comparison_id AND s.line_uid = CASE s.side WHEN 'old' THEN l.old_uid ELSE l.new_uid END
+WHERE NOT l.certain
+UNION ALL
+SELECT e.comparison_id, e.event_id, e.type, NULL, 'through_service_without_its_link'
+FROM change_event e
+JOIN comparison c USING (comparison_id)
+WHERE e.type IN ('through_running_removed', 'through_running_added')
+  AND NOT EXISTS (
+    FROM trip_link k
+    WHERE CASE e.type
+      WHEN 'through_running_removed' THEN k.feed_id = c.old_feed_id AND e.old_ref IN (k.from_trip_uid, k.to_trip_uid)
+      ELSE k.feed_id = c.new_feed_id AND e.new_ref IN (k.from_trip_uid, k.to_trip_uid)
+    END
+  )
 UNION ALL
 SELECT e.comparison_id, e.event_id, e.type, p.match_id, 'names_a_trip_that_is_not_certain'
 FROM change_event e

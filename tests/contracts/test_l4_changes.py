@@ -25,7 +25,7 @@ INCOMPLETE = {
 }
 CONFIRMATION = {
     "old_feed_id": "old", "old_line_uid": "bus", "draft_feed_id": "new", "confirmed_by": "operator", "confirmed_on": dt.date(2027, 6, 1),
-    "answer": "as_drafted", "has_replacement": False, "evidence_id": "ev1",
+    "operator_id": "o1", "answer": "as_drafted", "has_replacement": False, "evidence_id": "ev1",
 }
 REPLACEMENT_KEY = ("old_feed_id", "old_line_uid", "draft_feed_id", "confirmed_by", "confirmed_on")
 OBSERVED = {
@@ -221,6 +221,9 @@ def test_a_draft_with_gaps_can_still_be_described(con):
 
 REJECTED_IN_OTHER_TABLES = {
     "confirmation without an organisation": ("line_confirmation", CONFIRMATION, {"confirmed_by": None}),
+    "confirmation by an operator that is not named": ("line_confirmation", CONFIRMATION, {"operator_id": None}),
+    "confirmation by an operator that the old file does not have": ("line_confirmation", CONFIRMATION, {"operator_id": "nobody"}),
+    "confirmation by a canton in the name of an operator": ("line_confirmation", CONFIRMATION, {"confirmed_by": "TG"}),
     "confirmation without a date": ("line_confirmation", CONFIRMATION, {"confirmed_on": None}),
     "confirmation without a document": ("line_confirmation", CONFIRMATION, {"evidence_id": None}),
     "confirmation that leaves out the replacement": ("line_confirmation", CONFIRMATION, {"has_replacement": None}),
@@ -365,6 +368,42 @@ BROKEN = {
         "l4_event_type", "UPDATE change_event SET type = 'line_removed' WHERE event_id = 'e-t3'", "register_contradicts_event",
     ),
     "change on fewer dates than stated": ("l4_event_dates", "UPDATE change_event SET dates_affected = 8 WHERE event_id = 'e-t3'", "e-t3"),
+    "stop left out that no event names": (
+        "l4_every_part_of_a_change", "UPDATE change_event SET type = 'trip_faster' WHERE event_id = 'e-t5'", "skipped_stop_that_no_event_names",
+    ),
+    "new stop that no event names": (
+        "l4_every_part_of_a_change", "UPDATE skipped_call SET side = 'new'", "added_stop_that_no_event_names",
+    ),
+    "other times that no event names": (
+        "l4_every_part_of_a_change", "UPDATE change_event SET type = 'call_use_changed' WHERE event_id = 'e-t4'", "other_times_that_no_event_names",
+    ),
+    "other use that no event names": (
+        "l4_every_part_of_a_change",
+        "UPDATE call SET on_request = 'no' WHERE trip_uid = 't4'; UPDATE call SET on_request = 'yes' WHERE trip_uid = 'n4'",
+        "other_use_that_no_event_names",
+    ),
+    "change of use that no call shows": (
+        "l4_event_type", "UPDATE change_event SET type = 'call_use_changed' WHERE event_id = 'e-t4'", "type_contradicts_match",
+    ),
+    "shift that no call shows": (
+        "l4_event_type",
+        "UPDATE call SET arr_s = arr_s - 300, dep_s = dep_s - 300 WHERE trip_uid = 'n4'",
+        "type_contradicts_match",
+    ),
+    "change in a scope with an uncertain line": (
+        "l4_event_type", "UPDATE line_match SET certain = false WHERE old_uid = 'bus'", "line_match_in_this_scope_is_uncertain",
+    ),
+    "through service without its link": (
+        "l4_event_type",
+        "UPDATE change_event SET type = 'through_running_removed' WHERE event_id = 'e-t3'",
+        "through_service_without_its_link",
+    ),
+    "new through service without its link": (
+        "l4_event_type",
+        "INSERT INTO trip_link SELECT 'old', 'n4', 't1', 'C', 't1', 'through', source_file_hash, 'x', 'test' FROM feed WHERE feed_id = 'old'; "
+        "UPDATE change_event SET type = 'through_running_added' WHERE event_id = 'e-t4'",
+        "through_service_without_its_link",
+    ),
     "share of the wrong number of dates": ("l4_event_dates", "UPDATE change_event SET dates_compared = 14 WHERE event_id = 'e-t3'", "e-t3"),
     "loss without a row of the old file": ("l4_event_evidence", "DELETE FROM evidence WHERE side = 'old'", "e-t3"),
     "evidence from another file": ("l4_event_evidence", f"UPDATE evidence SET source_file_hash = '{FILE_HASH}' WHERE side = 'new'", "e-t4"),
@@ -426,7 +465,9 @@ def confirm(con, by="operator", day=1, answer="as_drafted", replacements=None, l
     key = {
         "old_feed_id": "old", "old_line_uid": line, "draft_feed_id": "draft", "confirmed_by": by, "confirmed_on": dt.date(2027, 6, day),
     }
-    insert(con, "line_confirmation", {**key, "answer": answer, "has_replacement": bool(replacements), "evidence_id": "letter"})
+    insert(con, "line_confirmation", {
+        **key, "operator_id": "o1" if by == "operator" else None, "answer": answer, "has_replacement": bool(replacements), "evidence_id": "letter",
+    })
     for name, draft_line in (replacements or {}).items():
         insert(con, "line_replacement", {**key, "public_name": name, "draft_line_uid": draft_line})
 
@@ -441,6 +482,7 @@ def absent(con, *years, in_draft=False):
 UNMATCHED = "UPDATE line_match SET new_uid = NULL, relation = 'only_old' WHERE comparison_id = 'claim' AND old_uid = 'bus'"
 NO_LINE_IN_DRAFT = "DELETE FROM trip WHERE feed_id = 'draft'"
 RAIL = "UPDATE line SET mode = 'rail' WHERE line_uid = 'bus'"
+DEFINITIVE = "UPDATE comparison SET new_feed_id = 'new' WHERE comparison_id = 'claim'"
 STATUS = {
     "line in a draft that was never checked": ([], "trips_may_be_missing"),
     "line whose operator was checked in an earlier year": ([lambda c: past_year(c, 2027, 1_000, 10)], "unconfirmed"),
@@ -493,7 +535,11 @@ STATUS = {
         [confirm, "UPDATE line_match SET certain = false WHERE comparison_id = 'claim' AND old_uid = 'west'"],
         "line_match_uncertain",
     ),
-    "definitive timetable": (["UPDATE comparison SET new_feed_id = 'new' WHERE comparison_id = 'claim'"], "complete"),
+    "definitive timetable": ([DEFINITIVE], "complete"),
+    "line that ends in the definitive timetable of its operator": ([DEFINITIVE, UNMATCHED], "complete"),
+    "definitive timetable without any trip of the operator": (
+        [DEFINITIVE, UNMATCHED, "DELETE FROM trip WHERE feed_id = 'new'"], "absent_unexplained",
+    ),
     "file whose role nobody has settled": (
         ["UPDATE comparison SET new_feed_id = 'new' WHERE comparison_id = 'claim'", "DELETE FROM timetable_snapshot WHERE feed_id = 'new'"],
         "trips_may_be_missing",
@@ -508,7 +554,7 @@ def claim(loose):
     insert(loose, "coverage_rule", {
         "comparison_id": "claim", "min_absent_years": 2, "min_checked_departures": 1_000, "max_missing_share": 0.01, "basis": "invented for the test",
     })
-    for table in ("line", "pattern", "trip"):
+    for table in ("line", "pattern", "trip", "service_day"):
         loose.execute(f"INSERT INTO {table} SELECT * REPLACE ('draft' AS feed_id) FROM {table} WHERE feed_id = 'new'")
     loose.execute("INSERT INTO line_match SELECT * REPLACE ('claim' AS comparison_id) FROM line_match")
     for line in ("bus", "west"):
@@ -538,6 +584,12 @@ FALSE_CONFIRMATION = {
     "listed replacement that is denied": ("UPDATE line_confirmation SET has_replacement = false", "replacement_contradicts_the_answer"),
     "replacement whose trips are compared apart": (
         "UPDATE scope_line SET scope_id = 'other' WHERE side = 'new' AND comparison_id = 'claim'", "replacement_in_another_scope",
+    ),
+    "replacement that has no trip in the draft": (
+        "DELETE FROM service_day WHERE feed_id = 'draft' AND service_uid = 'j1'", "replacement_without_a_trip",
+    ),
+    "operator that answers for the line of another": (
+        "UPDATE line_confirmation SET operator_id = 'o2'", "operator_of_another_line",
     ),
     "complete line without any confirmation": (
         "DELETE FROM line_replacement; DELETE FROM line_confirmation", "complete_without_its_confirmation",
