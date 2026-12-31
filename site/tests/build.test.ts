@@ -3,9 +3,9 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { FOLDER, inventedFiles, write } from "./invented.ts";
-import { WORK, build } from "./support.ts";
+import { BUILDS, build } from "./support.ts";
 
-const root = join(WORK, "build");
+const root = join(BUILDS, "build");
 after(() => rmSync(root, { recursive: true, force: true }));
 
 const pagesIn = (folder: string) => (existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".html")) : []);

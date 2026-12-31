@@ -9,6 +9,7 @@ import { chromium, type BrowserContext } from "playwright-core";
 
 export const SITE = fileURLToPath(new URL("..", import.meta.url));
 export const WORK = join(tmpdir(), "fahrplan-diff-site-tests");
+export const BUILDS = join(SITE, "node_modules", ".cache", "builds");
 mkdirSync(WORK, { recursive: true });
 
 const TYPES: Record<string, string> = {

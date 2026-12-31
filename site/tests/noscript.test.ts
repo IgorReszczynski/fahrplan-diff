@@ -3,10 +3,10 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inventedFiles, write } from "./invented.ts";
-import { WORK, build, openBrowser, serve } from "./support.ts";
+import { BUILDS, build, openBrowser, serve } from "./support.ts";
 
 test("without a script the page shows statement, coverage, sources and all three drawings", async () => {
-  const root = join(WORK, "noscript");
+  const root = join(BUILDS, "noscript");
   const out = join(root, "out");
   const result = await build(write(join(root, "data"), inventedFiles()), out, "9001");
   assert.equal(result.code, 0, result.output);

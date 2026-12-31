@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { BrowserContext, Page, Request } from "playwright-core";
 import { FOLDER, PLACES, inventedFiles, write } from "./invented.ts";
-import { WORK, build, openBrowser, serve, type Served } from "./support.ts";
+import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
 
-const root = join(WORK, "pages");
+const root = join(BUILDS, "pages");
 const out = join(root, "out");
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const files = inventedFiles();
