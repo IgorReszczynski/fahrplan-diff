@@ -565,7 +565,12 @@
         "new": {"$ref": "#/$defs/dates_served"},
         "status": {"enum": ["gained", "lost", "kept", "not_comparable"]},
         "confirmation": {"$ref": "#/$defs/confirmation"},
-        "reason": {"$ref": "#/$defs/reason", "not": {"const": "interval_only_in_one_feed"}},
+        "reason": {
+          "anyOf": [
+            {"$ref": "#/$defs/reason", "not": {"const": "interval_only_in_one_feed"}},
+            {"const": "link_only_in_one_feed"}
+          ]
+        },
         "incomplete_lines": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
         "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
       },
@@ -579,6 +584,15 @@
               "confirmation": {"enum": ["final", "confirmed"]},
               "incomplete_lines": {"maxItems": 0}
             }
+          }
+        },
+        {
+          "if": {"required": ["reason"], "properties": {"reason": {"const": "link_only_in_one_feed"}}},
+          "then": {
+            "oneOf": [
+              {"properties": {"old": {"$ref": "#/$defs/served"}, "new": {"$ref": "#/$defs/never_served"}}},
+              {"properties": {"old": {"$ref": "#/$defs/never_served"}, "new": {"$ref": "#/$defs/served"}}}
+            ]
           }
         },
         {

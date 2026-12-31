@@ -291,7 +291,7 @@ CREATE TABLE direct_destination (
   status TEXT NOT NULL CHECK (status IN ('gained', 'lost', 'kept', 'not_comparable')),
   reason TEXT CHECK (reason IN (
     'source_missing', 'outside_draft_coverage', 'trips_may_be_missing', 'replacement_not_in_draft', 'unconfirmed',
-    'low_match_confidence', 'differs_between_dates'
+    'low_match_confidence', 'link_only_in_one_feed', 'differs_between_dates'
   )),
   confirmation TEXT NOT NULL CHECK (confirmation IN ('final', 'not_confirmed', 'confirmed')),
   evidence_id TEXT NOT NULL,
@@ -312,7 +312,8 @@ CREATE TABLE direct_destination (
   CHECK (status = 'not_comparable' OR (old_dates_total IS NOT NULL AND new_dates_total IS NOT NULL)),
   CHECK (status <> 'gained' OR (old_dates_served = 0 AND new_dates_served > 0)),
   CHECK (status <> 'lost' OR (old_dates_served > 0 AND new_dates_served = 0)),
-  CHECK (status <> 'kept' OR (old_dates_served > 0 AND new_dates_served > 0))
+  CHECK (status <> 'kept' OR (old_dates_served > 0 AND new_dates_served > 0)),
+  CHECK (coalesce(reason, '') <> 'link_only_in_one_feed' OR coalesce((old_dates_served = 0) <> (new_dates_served = 0), false))
 );
 
 CREATE VIEW interval_line AS

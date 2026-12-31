@@ -2,7 +2,7 @@
 
 The audit answers one question before any pipeline is written: can two Swiss timetables be compared per municipality without inventing losses? It downloads 1.11 GB, measures, and ends in one report. It builds no product code.
 
-Status:: Approved on 31 December 2026 and running. The files are fetched. Checks 2 and 3 have a link:data-audit-results.adoc[result], the others are open.
+Status:: Approved on 31 December 2026 and running. The files are fetched. Checks 2 and 3 have a link:data-audit-results.adoc[result]. The time of day in check 2 and checks 5, 6, 7, 8 and 10 are on the page link:audit/stops-lines-days.adoc[stops, lines and days]. Checks 1, 4, 9 and 11 and the check by hand are open.
 
 == What is already measured
 

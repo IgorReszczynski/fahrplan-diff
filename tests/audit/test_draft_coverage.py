@@ -9,7 +9,12 @@ SCRIPT = Path(__file__).parents[2] / "audit" / "draft_coverage.py"
 A, B, C, ABROAD = 8500001, 8500002, 8500003, 8000001
 
 
+def at(trip, start):
+    return (*trip, start)
+
+
 def write_feed(folder, year, trips, frequencies=()):
+    trips = [(*trip, 0)[:5] for trip in trips]
     folder.mkdir(parents=True)
     con = duckdb.connect()
 
@@ -20,13 +25,13 @@ def write_feed(folder, year, trips, frequencies=()):
         con.execute(f"COPY t TO '{(folder / name).as_posix()}.parquet' (FORMAT parquet)")
 
     monday = {"2026": "2026-03-09", "2027": "2027-03-08"}[year]
-    keys = sorted({(key, line) for key, line, _, _ in trips})
-    stops = sorted({stop for _, _, _, calls in trips for stop in calls})
+    keys = sorted({(key, line) for key, line, *_ in trips})
+    stops = sorted({stop for _, _, _, calls, _ in trips for stop in calls})
     table("agency", "agency_id TEXT, agency_name TEXT", [("1", "Bus AG")])
     table("routes", "route_id TEXT, agency_id TEXT, route_short_name TEXT, route_desc TEXT, route_type INT", [(f"{key}-j{year[2:]}-1", "1", line, "B", 700) for key, line in keys])
-    table("trips", "trip_id TEXT, route_id TEXT, service_id TEXT", [(str(i), f"{key}-j{year[2:]}-1", service) for i, (key, _, service, _) in enumerate(trips)])
+    table("trips", "trip_id TEXT, route_id TEXT, service_id TEXT", [(str(i), f"{key}-j{year[2:]}-1", service) for i, (key, _, service, *_) in enumerate(trips)])
     table("stops", "stop_id TEXT, stop_name TEXT, lat DOUBLE, lon DOUBLE, stop_number INT", [(str(stop), str(stop), 47.0, 8.0, stop) for stop in stops])
-    table("stop_times", "trip_id TEXT, seq INT, stop_id TEXT, arr_s INT, dep_s INT, pickup_type TEXT, drop_off_type TEXT", [(str(i), n, str(stop), 30000 + 60 * n, 30000 + 60 * n, "0", "0") for i, (*_, calls) in enumerate(trips) for n, stop in enumerate(calls)])
+    table("stop_times", "trip_id TEXT, seq INT, stop_id TEXT, arr_s INT, dep_s INT, pickup_type TEXT, drop_off_type TEXT", [(str(i), n, str(stop), *[30000 + 60 * n + start] * 2, "0", "0") for i, (*_, calls, start) in enumerate(trips) for n, stop in enumerate(calls)])
     con.execute(f"COPY (SELECT s AS service_id, DATE '{monday}' AS start_date, DATE '{monday}' + 6 AS end_date, [1, 1, 1, 1, 1, 0, 0] AS runs FROM (VALUES ('week'), ('not tuesday')) v(s)) TO '{(folder / 'calendar').as_posix()}.parquet' (FORMAT parquet)")
     con.execute(f"COPY (SELECT 'not tuesday' AS service_id, DATE '{monday}' + 1 AS date, 2 AS exception_type) TO '{(folder / 'calendar_dates').as_posix()}.parquet' (FORMAT parquet)")
     if frequencies:
@@ -55,7 +60,7 @@ def measure(tmp_path):
 def test_a_loss_that_came_differs_from_one_that_did_not(measure):
     trip = ("92-1", "1", "week", [A, B, C])
     other = ("92-2", "2", "week", [A, B])
-    result = measure(old=[trip, trip, other, other], draft=[trip, other], final=[trip, trip, other])
+    result = measure(old=[trip, at(trip, 600), other, at(other, 600)], draft=[trip, other], final=[trip, at(trip, 600), other])
     assert result["92-1"] == (True, 4, 2, 2, 0, 0)
     assert result["92-2"] == (True, 2, 1, 0, 1, 0)
 
@@ -76,7 +81,7 @@ def test_a_line_with_a_new_key_is_no_loss(measure):
 
 def test_a_frequency_counts_every_run(measure):
     trip = ("93-1", "PB", "week", [A, B])
-    result = measure(old=[trip] * 6, draft=[trip], final=[trip], frequencies=[("0", "08:00:00", "09:00:00", "600", "0")])
+    result = measure(old=[at(trip, 600 * n) for n in range(6)], draft=[trip], final=[trip], frequencies=[("0", "08:00:00", "09:00:00", "600", "0")])
     assert result["93-1"] == (True, 6, 0, 0, 0, 0)
 
 
@@ -92,6 +97,35 @@ def test_the_year_counts_days(measure):
     sometimes = ("92-1", "1", "not tuesday", [A, B])
     result = measure(old=[always], draft=[sometimes], final=[always], period="year")
     assert result["92-1"] == (True, 5, 1, 1, 0, 0)
+
+
+def test_a_trip_that_is_twice_in_a_file_counts_once(measure):
+    trip = ("92-1", "1", "week", [A, B, C])
+    assert measure(old=[trip, trip, trip], draft=[trip, trip], final=[trip])["92-1"] == (True, 2, 0, 0, 0, 0)
+
+
+def test_a_repeated_trip_does_not_hide_a_loss(measure):
+    trip = ("92-1", "1", "week", [A, B])
+    result = measure(old=[trip, at(trip, 600)], draft=[trip, trip], final=[trip, at(trip, 600)])
+    assert result["92-1"] == (True, 2, 1, 1, 0, 0)
+
+
+def test_a_repeated_trip_counts_on_the_dates_of_either_copy(measure):
+    week = ("92-1", "1", "week", [A, B])
+    part = ("92-1", "1", "not tuesday", [A, B])
+    assert measure(old=[week, part], draft=[part, part], final=[week], period="year")["92-1"] == (True, 5, 1, 1, 0, 0)
+
+
+def test_trips_at_other_times_are_no_repeats(tmp_path):
+    trip = ("92-1", "1", "week", [A, B])
+    write_feed(tmp_path / "old", "2026", [trip, trip])
+    write_feed(tmp_path / "draft", "2027", [trip, trip])
+    write_feed(tmp_path / "final", "2027", [trip, at(trip, 600)])
+    done = subprocess.run([sys.executable, "-I", str(SCRIPT), str(tmp_path), "old", "draft", "final", "--journeys", "year"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    folder = (tmp_path / "coverage" / "old_draft_final").as_posix()
+    assert duckdb.sql(f"SELECT old_journeys, draft_journeys, final_journeys FROM '{folder}/journeys.parquet'").fetchall() == [(5, 5, 10)]
+    assert duckdb.sql(f"SELECT sum(old_n), sum(draft_n), sum(final_n) FROM '{folder}/stops_year.parquet'").fetchall() == [(5, 5, 10)]
 
 
 def test_a_joined_line_keeps_its_name_and_mode(measure):

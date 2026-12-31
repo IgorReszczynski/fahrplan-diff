@@ -220,12 +220,14 @@ EVIDENCE = {
 ONLY_A_NUMBER = {**PARTLY, "headline": "changed", "metrics": [DEPARTURES, UNCLEAR]}
 ONLY_A_DESTINATION = {**PARTLY, "headline": "changed", "direct_destinations": [DESTINATION]}
 ONLY_UNEXPLAINED_ROWS = {**PARTLY, "headline": "changed", "unexplained": {"count": 1, "evidence": "ev8"}}
+ONE_LINK = {**DESTINATION, "status": "not_comparable", "reason": "link_only_in_one_feed"}
 ONLY_OPEN_CHANGES = {**PARTLY, "changes": [NOT_IN_DRAFT, UNCLEAR_SHIFT]}
 VALID = {
     "changed": ("municipality", CHANGED),
     "changed, and only a number shows it": ("municipality", ONLY_A_NUMBER),
     "changed, and only a destination shows it": ("municipality", ONLY_A_DESTINATION),
     "changed, and only unexplained rows show it": ("municipality", ONLY_UNEXPLAINED_ROWS),
+    "a destination that only one file links": ("municipality", {**CHANGED, "direct_destinations": [ONE_LINK]}),
     "unchanged where comparable, with open changes": ("municipality", ONLY_OPEN_CHANGES),
     "unchanged": ("municipality", UNCHANGED),
     "unchanged where comparable": ("municipality", PARTLY),
@@ -292,6 +294,7 @@ REJECTED = {
     "total of the municipality with a time band": ("changed", ["metrics", 0, "band"], WAIT["band"]),
     "total of the municipality with a line": ("changed", ["metrics", 0, "line_id"], "bus"),
     "lift without its line": ("changed", ["metrics", 3, "line_id"], DELETE),
+    "departures with the reason of a link": ("changed", ["metrics", 1, "reason"], "link_only_in_one_feed"),
     "bus with the reason of a lift": ("changed", ["metrics", 1, "reason"], "interval_only_in_one_feed"),
     "comparable number that nobody confirmed": ("changed", ["metrics", 0, "confirmation"], "not_confirmed"),
     "number of a draft called final": ("changed", ["metrics", 0, "confirmation"], "final"),
@@ -596,7 +599,7 @@ def test_page_and_table_accept_the_same_destinations(con):
     for name, content in SETUP:
         insert(con, name, content)
     validator = Draft202012Validator({"$ref": SCHEMAS["municipality"]["$id"] + "#/$defs/destination"}, registry=REGISTRY)
-    statuses, reasons = ["gained", "lost", "kept", "not_comparable"], [None, "unconfirmed"]
+    statuses, reasons = ["gained", "lost", "kept", "not_comparable"], [None, "unconfirmed", "link_only_in_one_feed"]
     accepted, different = set(), []
     for old, new, status, reason, confirmation in itertools.product(
         [None, 0, 50], [None, 0, 50], statuses, reasons, ["final", "confirmed", "not_confirmed"]
