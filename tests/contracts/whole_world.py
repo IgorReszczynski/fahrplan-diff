@@ -296,9 +296,16 @@ class World:
                     reached |= {(place, day, goal) for goal in goals - {place}}
         return found, reached
 
+    def has_unclear_lift(self, place):
+        lifts = {(side, line) for side in SIDES for line in self.serving(side)[place] if self.is_interval(side, line)}
+        return any((side, row[f"{side}_uid"]) in lifts for row in self.rows["line_match"] if not row["certain"] for side in SIDES)
+
     def judged(self, place, unstable):
         old_lines = {line for line in self.serving("old")[place] if not self.is_interval("old", line)}
-        waiting = sorted({self.line_status(line) for line in old_lines} - {"complete"})
+        harmless = {"complete", "line_match_uncertain"} if self.new == "final" else {"complete"}
+        waiting = sorted({self.line_status(line) for line in old_lines} - harmless)
+        if self.has_unclear_lift(place):
+            waiting = waiting or ["line_match_uncertain"]
         if self.new == "final":
             confirmation = "final"
         else:

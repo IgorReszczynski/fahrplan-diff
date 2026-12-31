@@ -26,15 +26,27 @@ WITH shown AS (
 ),
 line_reason AS (
   SELECT
-    comparison_id, ref_date, bfs_nr, scope, line_uid, status, in_totals,
-    CASE WHEN status IN ('absent_voluntary', 'absent_unexplained') THEN 'outside_draft_coverage' ELSE status END AS reason
-  FROM municipality_line_coverage
+    l.comparison_id, l.ref_date, l.bfs_nr, l.scope, l.line_uid, l.status, l.in_totals,
+    l.status <> 'complete' AND NOT (new_feed.kind = 'final' AND l.status = 'line_match_uncertain') AS blocks_totals,
+    CASE WHEN l.status IN ('absent_voluntary', 'absent_unexplained') THEN 'outside_draft_coverage' ELSE l.status END AS reason
+  FROM municipality_line_coverage l
+  JOIN comparison c USING (comparison_id)
+  JOIN feed new_feed ON new_feed.feed_id = c.new_feed_id
+),
+unclear_lift AS (
+  SELECT DISTINCT l.comparison_id, l.ref_date, l.bfs_nr, l.scope
+  FROM municipality_line l
+  SEMI JOIN interval_line i USING (comparison_id, line_side, line_uid)
+  JOIN line_match m
+    ON m.comparison_id = l.comparison_id AND NOT m.certain
+    AND CASE l.line_side WHEN 'old' THEN m.old_uid ELSE m.new_uid END = l.line_uid
 ),
 counted AS (
   SELECT
     s.source, s.comparison_id, s.ref_date, s.bfs_nr, s.scope, s.day_type, s.item, s.comparable, s.reason, s.confirmation,
+    s.line_uid IS NULL AS is_total,
     count(l.line_uid) AS lines,
-    count(l.line_uid) FILTER (l.status <> 'complete') AS open_lines,
+    count(l.line_uid) FILTER (CASE WHEN s.line_uid IS NULL THEN l.blocks_totals ELSE l.status <> 'complete' END) AS open_lines,
     coalesce(bool_or(l.reason = s.reason), false) AS reason_in_l4
   FROM shown s
   LEFT JOIN line_reason l
@@ -55,6 +67,10 @@ judged AS (
   JOIN feed new_feed ON new_feed.feed_id = c.new_feed_id
 )
 SELECT 'incomplete_line' AS problem, * FROM judged WHERE comparable AND open_lines > 0
+UNION ALL
+SELECT 'lift_with_an_uncertain_match', * FROM judged
+SEMI JOIN unclear_lift USING (comparison_id, ref_date, bfs_nr, scope)
+WHERE comparable AND is_total
 UNION ALL
 SELECT 'confirmation_differs_from_l4', * FROM judged WHERE confirmation <> confirmation_by_l4
 UNION ALL

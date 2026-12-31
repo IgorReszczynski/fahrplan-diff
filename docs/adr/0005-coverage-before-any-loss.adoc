@@ -19,6 +19,7 @@ For 2027, 80 municipalities had all lines in the draft and at least 2% fewer dep
 * In a draft, a line is complete only if its operator or a canton confirmed it for this file, with date and document. The record names the organisation, never a person.
 * The confirmation must say what replaces the line. If the replacement is not in the draft, or has no trip there, the line is not complete.
 * An operator can confirm only its own lines, and a canton only lines that stop in it.
+* Between two final timetables, an uncertain line match does not block the totals of a municipality. They are counted at stops. With a lift it does, because the two files may write it differently.
 * An uncertain line match allows no event. A shift on an incomplete line is worded as "the nearest trip".
 
 == Consequences

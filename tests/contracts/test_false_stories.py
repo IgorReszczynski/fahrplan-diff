@@ -232,6 +232,47 @@ def gain_on_an_uncertain_line():
     return world
 
 
+def lift_with_an_uncertain_match():
+    world = honest("final")
+    hill(world, ("old", "new"))
+    world.rows["line"] = [row for row in world.rows["line"] if (row["feed_id"], row["line_uid"]) != ("f28", "77")]
+    world.rows["scope_line"] = [row for row in world.rows["scope_line"] if (row["side"], row["line_uid"]) != ("new", "77")]
+    world.line("78", "scope 77", ("new",))
+    world.match_line("77", None, "only_old", certain=False)
+    world.match_line(None, "78", "only_new", certain=False)
+    world.status["77"] = "line_match_uncertain"
+    world.trip("old", "b1", "77", "daily", HILL)
+    world.trip("new", "b2", "78", "daily", HILL)
+    world.every("new", "b2", 900, "8:00", "18:00")
+    world.pair("b1", None, residual="interval_in_one_feed", method="interval_in_one_feed")
+    world.pair(None, "b2", residual="interval_in_one_feed", method="interval_in_one_feed")
+    return world
+
+
+def loss_because_a_lift_is_written_differently():
+    world = lift_with_an_uncertain_match()
+    change(world, "municipality_metric", {"comparable": True, "reason": None}, bfs_nr=1, metric="stop_departures")
+    return world
+
+
+def bus_with_an_uncertain_match(new="final"):
+    world = honest(new)
+    hill(world)
+    world.match_line("77", "77", certain=False)
+    world.status["77"] = "line_match_uncertain"
+    world.both("b1", "b1", "77", "daily", HILL)
+    world.pair("b1", "b1")
+    world.trip("new", "b2", "77", "daily", [("hof", "12:00"), ("alp", "12:20")])
+    world.pair(None, "b2", residual="line_match_uncertain")
+    return world
+
+
+def draft_total_with_an_uncertain_match():
+    world = bus_with_an_uncertain_match("draft")
+    change(world, "municipality_metric", {"comparable": True, "reason": None, "confirmation": "confirmed"}, bfs_nr=1, metric="stop_departures")
+    return world
+
+
 def booking(*events):
     world = honest()
     world.trip("old", "o2", "10", "daily", EVENING)
@@ -307,6 +348,8 @@ FALSE = {
     "the bus is faster, but it leaves out a stop": (lambda: skipped_stop("trip_faster"), {"l4_every_part_of_a_change"}),
     "departures move to the neighbour, but the stop did not": (merged_stop_given_to_the_neighbour, {"l5_joint_stop"}),
     "a bus is missing on a weekday that is the national day": (lambda: national_day(set(), NATIONAL_DAYS), {"l3_public_holiday"}),
+    "a loss, because one file writes the lift as an interval": (loss_because_a_lift_is_written_differently, {"l5_line_coverage"}),
+    "a total of a draft with an uncertain line": (draft_total_with_an_uncertain_match, {"l5_line_coverage"}),
     "the list of holidays lacks the national day": (lambda: national_day(set(), set()), {"l3_public_holiday"}),
     "a line has ended that no page can show": (ended_line_that_never_ran, {"l5_event_without_place"}),
 }
@@ -401,6 +444,9 @@ TRUE = {
     "a line that the draft lacks": stop_that_closes,
     "a line and its stop that end": line_that_ends,
     "a confirmed line with a new line beside it": replacement_that_runs,
+    "two final timetables with an uncertain line": bus_with_an_uncertain_match,
+    "a draft with an uncertain line": lambda: bus_with_an_uncertain_match("draft"),
+    "two final timetables with an uncertain lift": lift_with_an_uncertain_match,
 }
 
 
@@ -432,6 +478,13 @@ def test_every_rule_has_stopped_something():
     elsewhere = {"l3_evidence_missing", "l4_draft_outcome"}
     rules = {path.stem for path in CHECKS.glob("l[347]_*.sql")}
     assert rules == {name for name in planted | stories | elsewhere if name[:3] in ("l3_", "l4_", "l7_")}
+
+
+def test_an_uncertain_line_blocks_the_total_of_a_draft_only():
+    query = "SELECT DISTINCT comparable FROM municipality_metric WHERE bfs_nr = 1 AND metric = 'stop_departures'"
+    assert bus_with_an_uncertain_match().build().execute(query).fetchall() == [(True,)]
+    assert bus_with_an_uncertain_match("draft").build().execute(query).fetchall() == [(False,)]
+    assert lift_with_an_uncertain_match().build().execute(query).fetchall() == [(False,)]
 
 
 @pytest.mark.parametrize("story", FALSE)
