@@ -1,0 +1,82 @@
+= Data audit, release v0.1
+
+The audit answers one question before any pipeline is written: can two Swiss timetables be compared per municipality without inventing losses? It downloads 1.11 GB, measures, and ends in one report. It builds no product code.
+
+Status:: Proposed. Nothing has been downloaded yet.
+
+== What is already measured
+
+Read on 31 December 2026 from the ZIP directories and small files of the published feeds, without downloading a national feed as a whole. Source: https://data.opentransportdata.swiss/dataset/timetable-draft-gtfs[drafts], https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020[2026] and https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020[2027] annual timetables.
+
+[cols="3,1,1"]
+|===
+|Measurement |2026 |2027
+
+|Agencies in the timetable just before the change (10 December) |446 |452
+|of these, not in the spring draft of the same year |247 |251
+|Swiss stop numbers of that timetable that are also in the draft |not measured |20'709 of 25'806 (80.2%)
+|Raw `stop_id` shared by the 2026 and 2027 timetables, as a share of 2026 2+|4.4%
+|Stop number shared by the same two timetables 2+|98.3%
+|===
+
+* 208 agencies are missing from both drafts. In each year about 170 of the missing ones are cable cars or funiculars.
+* The city networks of Zurich, the Glattal, Winterthur, Geneva and Lausanne have no routes in any spring draft from 2023 to 2027. The reason is not known.
+* A missing agency does not prove a missing line, and an agency that is present can still lack lines.
+
+== Files
+
+[cols="4,2,3"]
+|===
+|File |Bytes |Used for
+
+|GTFS draft 2026, `GTFS_FP2026_2025-05-29.zip` |37'346'767 |Draft against final
+|GTFS timetable 2026, `GTFS_FP2026_20251210.zip` |141'734'934 |Draft against final, year against year
+|HRDF draft 2026, `OeV_Sammlung_CH_HRDF_5_40_41_2026_20250523_212417.zip` |34'429'590 |HRDF against GTFS
+|GTFS draft 2027, `GTFS_FP2027_2026-06-01.zip` |39'661'101 |Draft against final
+|GTFS timetable 2027, `GTFS_FP2027_20261210.zip` and `GTFS_FP2027_20261219.zip` |269'471'034 |Draft against final, year against year, drift within ten days
+|HRDF draft 2027, `OeV_Sammlung_CH_HRDF_5_40_41_2027_20260522_205314.zip` |77'181'639 |HRDF against GTFS
+|HRDF timetable 2027, `OeV_Sammlung_CH_HRDF_5_40_41_2027_20261218_204413.zip` |279'026'728 |HRDF against GTFS
+|Service points, traffic points, business organisations, timetable fields, lines |128'131'638 |Stop identity, operators, Fahrplanfeld
+|swissBOUNDARIES3D 2026 and 2027, municipality register |75'772'158 |Municipal status of both years
+|STATPOP 2025, hectare grid and municipal totals |22'569'333 |Population per municipality
+|Construction closures 2026 to 2028 |4'172'497 |Explain temporary changes
+|===
+
+The 2026 files come first. Timetables up to 2025 have already moved to an archive that excludes automated access, and 2026 will probably follow. That is a guess from the text on the dataset pages.
+
+== Checks
+
+[cols="1,4,4"]
+|===
+|No. |Question and measurement |Decides
+
+|1 |Do the files read cleanly? Run the GTFS validator, list notices by type. |The list of known faults. Only new types of fault stop a later run.
+|2 |Which departures of the final timetable were missing from the draft, on lines that the draft contains? Count per operator, mode, line and time of day, for 2026 and 2027. |The coverage rules. This is the most important number of the audit, because each such departure would have been a false loss.
+|3 |Which departures were in the draft and not in the final timetable? |How much of what the draft announces survives.
+|4 |Do HRDF and GTFS agree? Compare stops, lines and departures per stop and date for one canton. |Whether HRDF can come first, and what it lacks.
+|5 |Which rule matches how many stops between 2026 and 2027: SLOID, stop number, successor in atlas, similarity? How far did matched stops move? |The order of the matching rules, and when a stop counts as moved.
+|6 |How many lines keep operator, public name and stops? How many have the same number and other stops? |How far a line number can be trusted.
+|7 |Is the SJYID of a trip the same in 2026 and 2027, and in draft and final? |Whether SJYID may be used as evidence at all.
+|8 |How many lines do not run equally on Monday to Friday? |Whether one weekday type is enough.
+|9 |How often do trips continue as another line, split or join? In both formats. |How journeys are counted.
+|10 |Do the municipality in atlas and the municipality by location agree? List the differences for both boundary years. |The rule for stops near a boundary.
+|11 |How long does each step take and how much memory does it need? |Whether the national run fits a PC with 16 GB.
+|===
+
+Each result is reported as a distribution with its count, and with ten real rows that can be looked up in the official timetable. No threshold is set in advance.
+
+== Checks by hand
+
+Ten Thurgau municipalities, chosen before the results are known: the largest, the smallest, one at the border, one without a railway, one whose stops changed names, and five drawn at random. For each, three departures per result are looked up in the official timetable.
+
+== Results
+
+* A report with the answer to each check, the numbers and the example rows.
+* A list of every fault found in the data.
+* A proposal for the coverage rules, with the false losses each rule would have produced in 2026 and 2027.
+* A recommendation: continue, change the scope, or stop.
+
+== When the audit says stop or change
+
+* Missing departures on lines that count as covered cannot be explained by operator, mode or line. Then no loss can be stated from a draft, and the tool compares only final timetables.
+* HRDF and GTFS disagree in a way that nobody can explain. Then the format that agrees with the official timetable is used, and the consultation pilot may start later.
