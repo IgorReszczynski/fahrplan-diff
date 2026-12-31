@@ -1,0 +1,373 @@
+import copy
+import datetime as dt
+import hashlib
+import importlib.util
+import io
+import json
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import duckdb
+import pytest
+
+SCRIPT = Path(__file__).parents[2] / "audit" / "preview_pages.py"
+spec = importlib.util.spec_from_file_location("preview_pages", SCRIPT)
+preview_pages = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(preview_pages)
+
+PERIODS = {
+    "final2026": ("20251210", dt.date(2025, 12, 14), dt.date(2026, 12, 12)),
+    "draft2027": ("20260601", dt.date(2026, 12, 13), dt.date(2027, 12, 11)),
+    "final2027": ("20261210", dt.date(2026, 12, 13), dt.date(2027, 12, 11)),
+}
+HOLIDAYS = [
+    *("2025-12-25", "2025-12-26", "2026-01-01", "2026-01-02", "2026-04-03", "2026-04-06", "2026-05-01", "2026-05-14", "2026-05-25", "2026-08-01"),
+    *("2026-12-25", "2026-12-26", "2027-01-01", "2027-01-02", "2027-03-26", "2027-03-29", "2027-05-01", "2027-05-06", "2027-05-17"),
+]
+A1, A2, A3, B1, B2, C1, C2, D1 = range(8500001, 8500009)
+PLACES = {A1: 1, A2: 1, A3: 1, B1: 2, B2: 2, C1: 3, C2: 3, D1: 4}
+NAMES = {1: "Erstwil", 2: "Zweitwil", 3: "Drittwil", 4: "Viertwil"}
+OLD_DAYS = {"weekday": 251, "saturday": 51, "sunday": 52}
+NEW_DAYS = {"weekday": 254, "saturday": 49, "sunday": 52}
+
+
+def hour(value):
+    return int(value * 3600)
+
+
+def trip(line, service, start, stops, no_entry=(), no_exit=()):
+    return {"line": line, "service": service, "start": hour(start), "stops": stops, "no_entry": no_entry, "no_exit": no_exit}
+
+
+ONE = [A1, A2, B1, B2, C1]
+BASE = [trip("1", "workday", start, ONE) for start in (8, 9, 10)] + [trip("1", "daily", start, ONE) for start in (6, 20)]
+
+
+def write_feed(work, feed, trips, interval=()):
+    folder = work / feed
+    folder.mkdir(parents=True)
+    con = duckdb.connect()
+    version, first, last = PERIODS[feed]
+    year = str(last.year)[2:]
+
+    def table(name, columns, rows):
+        con.execute(f"CREATE OR REPLACE TABLE t ({columns})")
+        if rows:
+            con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
+        con.execute(f"COPY t TO '{(folder / name).as_posix()}.parquet' (FORMAT parquet)")
+
+    def route(line):
+        return f"92-{line}-j{year}-1"
+
+    table("agency", "agency_id TEXT, agency_name TEXT", [("1", "Bus AG")] + [("2", "Tram AG")] * any("operator" in t for t in trips))
+    table("routes", "route_id TEXT, agency_id TEXT, route_short_name TEXT", sorted({(route(t["line"]), t.get("operator", "1"), t["line"]) for t in trips}))
+    table("trips", "trip_id TEXT, route_id TEXT, service_id TEXT", [(f"t{i}", route(t["line"]), t["service"]) for i, t in enumerate(trips)])
+    table("stops", "stop_id TEXT, stop_name TEXT, stop_number INT", [(str(stop), f"Halt {stop}", stop) for stop in PLACES])
+    calls = [
+        (f"t{i}", n, str(stop), t["start"] + 300 * n, t["start"] + 300 * n, "1" if stop in t["no_entry"] else "0", "1" if stop in t["no_exit"] else "0")
+        for i, t in enumerate(trips)
+        for n, stop in enumerate(t["stops"], 1)
+    ]
+    table("stop_times", "trip_id TEXT, seq INT, stop_id TEXT, arr_s INT, dep_s INT, pickup_type TEXT, drop_off_type TEXT", calls)
+    week = {"workday": [1, 1, 1, 1, 1, 0, 0], "daily": [1] * 7, "monday": [1, 0, 0, 0, 0, 0, 0], "midweek": [0, 1, 1, 0, 0, 0, 0], "sunday": [0, 0, 0, 0, 0, 0, 1], "once": [0] * 7}
+    table("calendar", "service_id TEXT, start_date DATE, end_date DATE, runs INT[]", [(name, first, last, runs) for name, runs in week.items()])
+    free = [dt.date.fromisoformat(date) for date in HOLIDAYS]
+    exceptions = [("workday", date, 2) for date in free if first <= date <= last and date.isoweekday() < 6]
+    table("calendar_dates", "service_id TEXT, date DATE, exception_type INT", [*exceptions, ("once", first + dt.timedelta(days=2), 1)])
+    if interval:
+        table("frequencies", "trip_id TEXT, headway_secs TEXT", [(trip_id, "600") for trip_id in interval])
+    table("feed_info", "feed_version TEXT, feed_start_date TEXT, feed_end_date TEXT", [(version, f"{first:%Y%m%d}", f"{last:%Y%m%d}")])
+
+
+def archive(name, text, encoding="utf-8"):
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w") as file:
+        file.writestr(name, text.encode(encoding))
+    return content.getvalue()
+
+
+def write_store(store, links):
+    head = "number;fsoNumber;municipalityName;cantonAbbreviation;isoCountryCode;validFrom;validTo"
+    places = [f"{stop};{bfs};{NAMES[bfs]};ZH;CH;2020-01-01;2099-12-31" for stop, bfs in PLACES.items()]
+    register = ["\t".join(["", "", "ZH", str(bfs), name, "", "", "", str(1000 + bfs), "", "01.01.1960", "", "", ""]) for bfs, name in NAMES.items()]
+    contents = {
+        "full-swiss-service-point.csv": "\n".join([head, *places, ""]).encode(),
+        "dz-b-00.04-hgv-01.zip": archive("GDEHist_GDE.txt", "\r\n".join(register), "latin-1"),
+    }
+    for feed, name in preview_pages.FILES.items():
+        lines = [f"{a},{b},4" for a, b in links.get(feed, [])]
+        contents[name] = archive("transfers.txt", "\n".join(["from_trip_id,to_trip_id,transfer_type", *lines, ""]))
+    manifest = []
+    for name, content in contents.items():
+        file_hash = hashlib.sha256(name.encode() + content).hexdigest()
+        path = store / file_hash[:2] / file_hash
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        manifest.append(json.dumps({"name": name, "file_hash": file_hash, "url": f"https://example.org/{name}"}))
+    (store / "manifest.jsonl").write_text("\n".join(manifest) + "\n", encoding="utf-8")
+
+
+@pytest.fixture
+def start(tmp_path):
+    def run(old, draft, final, links=None, municipalities=(1,), quiet=None, interval=None):
+        for feed, trips in zip(PERIODS, (old, draft, final)):
+            write_feed(tmp_path / "work", feed, trips, (interval or {}).get(feed, ()))
+        write_store(tmp_path / "raw", links or {})
+        command = [sys.executable, "-I", str(SCRIPT), str(tmp_path / "raw"), str(tmp_path / "work"), str(tmp_path / "out"), *map(str, municipalities)]
+        command += ["--quiet", quiet] if quiet else []
+        return subprocess.run(command, capture_output=True, encoding="utf-8")
+
+    return run
+
+
+class Pages:
+    def __init__(self, target):
+        self.target = target
+
+    def read(self, kind, bfs=1, folder="pages/data"):
+        comparison = {"draft": "final2026-draft2027", "final": "final2026-final2027"}[kind]
+        return json.loads((self.target / folder / comparison / f"{bfs}.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def make(start, tmp_path):
+    def run(*arguments, **options):
+        done = start(*arguments, **options)
+        assert done.returncode == 0, done.stderr
+        return Pages(tmp_path / "out")
+
+    return run
+
+
+def metric(page, name, day_type="weekday"):
+    return next(row for row in page["metrics"] if (row["metric"], row["day_type"]) == (name, day_type))
+
+
+def destinations(page, day_type="weekday"):
+    return {row["place"]["name"]: row for row in page["direct_destinations"] if row["day_type"] == day_type}
+
+
+def events(page):
+    return {(row["type"], row["line_id"], row["day_type"]): (row["dates_affected"], row["dates_compared"]) for row in page["changes"]}
+
+
+def test_a_timetable_that_stays_is_unchanged(make):
+    page = make(BASE, BASE, BASE).read("final")
+    assert page["headline"] == "unchanged"
+    assert page["unexplained"] is None
+    for day_type, runs in (("weekday", 5), ("saturday", 2), ("sunday", 2)):
+        row = metric(page, "stop_departures", day_type)
+        assert row["old"] == {"state": "value", "value": 2 * runs * OLD_DAYS[day_type], "dates_total": OLD_DAYS[day_type]}
+        assert row["new"] == {"state": "value", "value": 2 * runs * NEW_DAYS[day_type], "dates_total": NEW_DAYS[day_type]}
+        assert row["change"] == {"kind": "difference", "value": 0}
+    assert {name: row["status"] for name, row in destinations(page).items()} == {"Zweitwil": "kept", "Drittwil": "kept"}
+
+
+def test_only_a_stop_where_a_ride_can_begin_has_a_departure(make):
+    back = trip("2", "workday", 12, [C1, B1, A3, A2, A1])
+    no_entry = trip("3", "workday", 13, [A1, A2, A3, D1], no_entry=[A2])
+    nobody_leaves = trip("4", "workday", 14, [A1, A2, A3, D1], no_exit=[A3, D1])
+    page = make(BASE + [back, no_entry, nobody_leaves], BASE, BASE).read("final")
+    assert metric(page, "stop_departures")["old"]["value"] == (10 + 2 + 2 + 1) * OLD_DAYS["weekday"]
+
+
+def test_a_departure_after_midnight_belongs_to_the_day_before(make):
+    late = [trip("1", "daily", 25, ONE), trip("1", "daily", 4, ONE)]
+    trips = BASE + late
+    page = make(trips, trips, trips).read("final", folder="not-expressible")
+    assert metric(page, "first_departure")["old"]["value"] == hour(6) + 300
+    assert metric(page, "last_departure")["old"] == {"state": "value", "value": hour(28) + 600, "dates_holding": 251, "dates_total": 251}
+    assert metric(page, "stop_departures", "saturday")["old"]["value"] == 8 * OLD_DAYS["saturday"] - 2
+
+
+def test_the_draft_is_never_comparable_or_confirmed(make):
+    page = make(BASE, BASE, BASE).read("draft")
+    assert page["headline"] == "not_comparable"
+    for row in page["metrics"] + page["direct_destinations"]:
+        assert row["confirmation"] == "not_confirmed"
+        assert row["reason"] == "trips_may_be_missing"
+        assert "change" not in row and row.get("status", "not_comparable") == "not_comparable"
+    assert metric(page, "stop_departures")["new"]["value"] == 10 * NEW_DAYS["weekday"]
+    assert page["timetables"]["purpose"] == "backtest"
+
+
+def test_a_line_missing_in_the_draft_is_no_loss(make):
+    other = trip("2", "daily", 11, [A1, A3, D1, C2])
+    pages = make(BASE + [other], BASE, BASE + [other])
+    draft = pages.read("draft")
+    assert {line["line_id"]: line["coverage"]["status"] for line in draft["lines"]} == {"92-1": "trips_may_be_missing", "92-2": "absent_unexplained"}
+    assert metric(draft, "stop_departures")["reason"] == "outside_draft_coverage"
+    assert events(draft) == {("not_in_draft", "92-2", day_type): (n, n) for day_type, n in OLD_DAYS.items()}
+    assert destinations(draft)["Viertwil"]["new"] is None
+    assert pages.read("final")["headline"] == "unchanged"
+
+
+def test_zero_departures_are_unknown_only_when_a_line_is_absent(make):
+    other = trip("2", "daily", 11, [D1, C2, A3, C1])
+    away = trip("1", "daily", 6, [D1, B1, B2, C1])
+    page = make(BASE + [other], [away], BASE).read("draft")
+    assert metric(page, "stop_departures")["new"] == {"state": "unknown"}
+
+
+def test_a_line_that_ends_is_named_and_a_new_one_too(make):
+    ends = trip("2", "workday", 11, [A1, A3, D1, C2])
+    comes = trip("3", "sunday", 12, [A2, D1, A3, B2])
+    page = make(BASE + [ends], BASE, BASE + [comes]).read("final")
+    assert page["headline"] == "changed"
+    assert events(page) == {("line_removed", "92-2", "weekday"): (251, 251), ("line_added", "92-3", "sunday"): (52, 52)}
+    assert metric(page, "stop_departures")["change"] == {"kind": "difference", "value": -2}
+    assert metric(page, "stop_departures", "sunday")["change"] == {"kind": "difference", "value": 2}
+    assert destinations(page)["Viertwil"]["status"] == "lost"
+    assert page["unexplained"] is None
+
+
+def test_other_numbers_without_a_named_event_get_no_page(make):
+    pages = make(BASE, BASE, BASE[1:])
+    page = pages.read("final", folder="not-expressible")
+    assert page["headline"] is None
+    assert page["unexplained"]["count"] == 2
+    assert metric(page, "stop_departures")["change"] == {"kind": "difference", "value": -2}
+    assert not (pages.target / "pages/data/final2026-final2027/1.json").exists()
+
+
+def test_a_clock_time_that_holds_on_few_dates_is_not_compared(make):
+    mixed = BASE + [trip("1", "monday", 5, ONE), trip("1", "midweek", 5.25, ONE), trip("1", "daily", 5.5, ONE)]
+    page = make(mixed, BASE, mixed).read("final", folder="not-expressible")
+    row = metric(page, "first_departure")
+    assert row["old"] == {"state": "value", "value": hour(5.25) + 300, "dates_holding": 104, "dates_total": 251}
+    assert (row["comparable"], row["reason"]) == (False, "differs_between_dates")
+    assert "change" not in row
+    assert metric(page, "first_departure", "sunday")["change"] == {"kind": "difference", "value": 0}
+    assert page["unexplained"] is None
+    assert preview_pages.typical([1, 1, 2, 3]) == {"state": "value", "value": 1, "dates_holding": 2, "dates_total": 4}
+    assert preview_pages.unstable({"dates_holding": 59, "dates_total": 100}) and not preview_pages.unstable({"dates_holding": 60, "dates_total": 100})
+
+
+def test_a_destination_served_on_few_dates_is_not_compared(make):
+    rare = trip("1", "once", 12, [*ONE, D1])
+    page = make(BASE + [rare], BASE, BASE).read("final", folder="not-expressible")
+    row = destinations(page)["Viertwil"]
+    assert (row["status"], row["reason"]) == ("not_comparable", "differs_between_dates")
+    assert row["old"] == {"dates_served": 1, "dates_total": 251}
+
+
+def test_a_trip_that_continues_reaches_its_next_places(make):
+    onward = trip("2", "workday", 9, [C1, C2, D1])
+    trips = BASE + [onward]
+    links = {feed: [("t0", f"t{len(BASE)}")] for feed in ("final2026", "final2027")}
+    pages = make(trips, trips, trips, links=links)
+    assert destinations(pages.read("final"))["Viertwil"]["old"]["dates_served"] == 251
+    assert "92-2" in {line["line_id"] for line in pages.read("final")["lines"]}
+    assert metric(pages.read("final"), "stop_departures")["old"]["value"] == 10 * OLD_DAYS["weekday"]
+
+
+def test_the_list_of_departures_adds_up_to_the_page(make):
+    pages = make(BASE, BASE, BASE)
+    page = pages.read("final")
+    times = json.loads((pages.target / "pages/data/final2026-final2027/1.departures.json").read_text(encoding="utf-8"))
+    weekday = times["day_types"]["weekday"]["old"]
+    assert weekday["dates_total"] == 251
+    assert weekday["departures"] == [[hour(start) + 300 * n, 251] for start in (6, 8, 9, 10, 20) for n in (1, 2)]
+    assert preview_pages.wrong_times(page, times) == []
+    weekday["departures"].pop()
+    assert len(preview_pages.wrong_times(page, times)) == 1
+
+
+def test_a_broken_file_is_noticed(make):
+    pages = make(BASE, BASE, BASE)
+    page = pages.read("final")
+    proof = json.loads((pages.target / "pages" / page["evidence_file"]).read_text(encoding="utf-8"))
+    check = preview_pages.validators()
+    assert preview_pages.problems(check["municipality"], page) == [] and preview_pages.broken_references(page, proof) == []
+    invalid = copy.deepcopy(page)
+    metric(invalid, "stop_departures")["confirmation"] = "maybe"
+    assert preview_pages.problems(check["municipality"], invalid)
+    fewer = copy.deepcopy(proof)
+    fewer["evidence"]["stop_departures:weekday"]["old"].pop()
+    assert preview_pages.broken_references(page, fewer) == ["weekday old: the evidence rows do not add up to the total"]
+
+
+def test_holidays_that_do_not_fit_the_service_stop_the_run(start, tmp_path):
+    on_holidays = [{**one, "service": "daily"} for one in BASE]
+    done = start(on_holidays, BASE, BASE)
+    assert done.returncode != 0 and "holidays do not fit" in done.stderr
+    assert not (tmp_path / "out" / "pages").exists()
+
+
+def test_the_quiet_municipality_has_the_smallest_share_of_changes(make):
+    calm = [trip("5", "daily", start, [D1, C2, D1, C1]) for start in (7, 15)]
+    pages = make(BASE + calm, BASE + calm, BASE[1:] + calm, quiet="ZH")
+    index = json.loads((pages.target / "pages/data/municipality-index.json").read_text(encoding="utf-8"))
+    assert [row["name"] for row in index["municipalities"]] == ["Erstwil", "Viertwil"]
+
+
+def test_an_uncertain_line_blocks_the_numbers_of_a_draft_only(make):
+    long, short = trip("2", "daily", 11, [A3, D1, A1, C2, C1, B2]), trip("2", "daily", 11, [A3, D1, A1])
+    comes = trip("3", "sunday", 12, [A2, C2, A3, B1])
+    pages = make(BASE + [long], BASE + [short], BASE + [short, comes])
+    draft, final = pages.read("draft"), pages.read("final")
+    for page in (draft, final):
+        assert {line["line_id"]: line["coverage"] and line["coverage"]["status"] for line in page["lines"]}["92-2"] == "line_match_uncertain"
+        assert "92-2" not in {row["line_id"] for row in page["changes"]}
+    for row in draft["metrics"] + draft["direct_destinations"]:
+        assert row["incomplete_lines"] == ["92-1", "92-2"] and "change" not in row and row.get("status", "not_comparable") == "not_comparable"
+    for row in final["metrics"] + final["direct_destinations"]:
+        assert row["incomplete_lines"] == [] and "reason" not in row and row["confirmation"] == "final"
+    assert metric(final, "stop_departures")["change"] == {"kind": "difference", "value": -1}
+    assert final["headline"] == "changed"
+    assert final["unexplained"]["count"] == 3
+
+
+def test_equal_numbers_with_an_uncertain_line_are_not_called_unchanged(make):
+    long, short = trip("2", "daily", 11, [A3, D1, C1, C2, B2, B1]), trip("2", "daily", 11, [A3, D1, C1])
+    page = make(BASE + [long], BASE, BASE + [short]).read("final")
+    assert page["headline"] == "unchanged_where_comparable"
+    assert all(row["comparable"] for row in page["metrics"])
+
+
+def test_an_absent_line_of_an_unknown_operator_blocks_a_final_total(make):
+    other = {**trip("2", "daily", 11, [A1, A3, D1, C2]), "operator": "2"}
+    page = make(BASE + [other], BASE, BASE).read("final")
+    assert page["headline"] == "not_comparable"
+    assert {(row["reason"], *row["incomplete_lines"]) for row in page["metrics"]} == {("outside_draft_coverage", "92-2")}
+    assert page["changes"] == []
+
+
+def test_a_line_with_intervals_stops_the_run(start, tmp_path):
+    lift = trip("2", "daily", 11, [A1, A3, D1])
+    done = start(BASE + [lift], BASE, BASE + [lift], interval={"final2027": [f"t{len(BASE)}"]})
+    assert done.returncode != 0 and "interval service" in done.stderr
+    assert not (tmp_path / "out" / "pages").exists()
+
+
+def test_a_run_that_fails_leaves_the_old_files(start, make, tmp_path):
+    pages = make(BASE, BASE, BASE)
+    before = {path: path.read_bytes() for path in pages.target.rglob("*.json")}
+    (tmp_path / "work").rename(tmp_path / "first")
+    done = start([{**one, "service": "daily"} for one in BASE], BASE, BASE)
+    assert done.returncode != 0
+    assert {path: path.read_bytes() for path in pages.target.rglob("*.json")} == before and len(before) == 7
+
+
+def test_a_line_with_two_good_candidates_is_not_matched():
+    clear = preview_pages.judge_lines(["a"], ["b", "c"], {("a", "b"): (0.9, 5), ("a", "c"): (0.7, 5)})
+    close = preview_pages.judge_lines(["a"], ["b", "c"], {("a", "b"): (0.9, 5), ("a", "c"): (0.85, 5)})
+    weak = preview_pages.judge_lines(["a"], ["b"], {("a", "b"): (0.45, 5)})
+    same_key = preview_pages.judge_lines(["a"], ["a"], {("a", "a"): (0.45, 5)})
+    assert clear == ({"a": "b"}, set(), set())
+    assert close == ({}, set(), set())
+    assert weak == ({}, {"a"}, {"b"})
+    assert same_key == ({}, set(), set())
+
+
+def test_former_names_follow_a_merger():
+    row = lambda bfs, name, from_nr, to_nr, to: {"canton": "ZH", "bfs": bfs, "name": name, "from_nr": from_nr, "from": dt.date(1960, 1, 1), "to_nr": to_nr, "to": to}
+    end = dt.date(1994, 12, 31)
+    now = row(1, "Erstwil", "9", None, None)
+    register = [row(1, "Altwil", "1", "9", end), row(7, "Neuwil", "2", "9", end), row(8, "Fernwil", "3", "4", end), now]
+    assert preview_pages.former_names(register, now) == [
+        {"name": "Altwil", "bfs_nr": 1, "until": "1994-12-31", "relation": "merged_into"},
+        {"name": "Neuwil", "bfs_nr": 7, "until": "1994-12-31", "relation": "merged_into"},
+    ]
