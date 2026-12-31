@@ -1,0 +1,79 @@
+---
+import { changeGroups } from "../lib/changes.ts";
+import { clock, number } from "../lib/format.ts";
+import { DAY_NAME, EVENT, NEW_IN_DRAFT } from "../lib/labels.ts";
+import type { Comparison } from "../lib/load.ts";
+import { hasNamedEvent, isDraft } from "../lib/statement.ts";
+import type { ChangeEvent } from "../lib/types.ts";
+import { NOT_CONFIRMED } from "../lib/view.ts";
+import Num from "./Num.astro";
+
+interface Props {
+  comparison: Comparison;
+}
+
+const { file, evidence } = Astro.props.comparison;
+const groups = changeGroups(file);
+const { unexplained } = file;
+const draft = isDraft(file);
+const onlyNumbers = !draft && file.headline === "changed" && !hasNamedEvent(file);
+const title = (event: ChangeEvent) => (draft && NEW_IN_DRAFT.has(event.type) ? `${EVENT[event.type]}, ${NOT_CONFIRMED}` : EVENT[event.type]);
+const place = (event: ChangeEvent) => [event.stop_name, DAY_NAME[event.day_type]].filter(Boolean).join(", ");
+const dates = (event: ChangeEvent) => `an ${event.dates_affected} von ${event.dates_compared} Tagen`;
+const sides = (event: ChangeEvent) => [
+  { side: "old" as const, word: "alt", seconds: event.old_time_s },
+  { side: "new" as const, word: "neu", seconds: event.new_time_s },
+];
+---
+
+{
+  (groups.length > 0 || unexplained || onlyNumbers) && (
+    <section class="changes">
+      <h2>Was sich ändert</h2>
+      {onlyNumbers && (
+        <p class="only-numbers">Die Zahlen unterscheiden sich, aber keine Linie ist weggefallen oder neu, bei der wir das sicher sagen können.</p>
+      )}
+      {groups.map(({ title: summary, events }) => (
+        <details>
+          <summary>{summary}</summary>
+          <ul>
+            {events.map((event) => (
+              <li data-host>
+                <div>
+                  <p>{title(event)}</p>
+                  <p class="small">
+                    {place(event)},{" "}
+                    <Num text={dates(event)} label={`${title(event)}, ${place(event)}, ${dates(event)}, Quelle zeigen`} source={evidence.url} keys={[event.evidence]} />
+                  </p>
+                </div>
+                {(event.old_time_s !== undefined || event.new_time_s !== undefined) && (
+                  <div class="pair">
+                    {sides(event).map(({ side, word, seconds }) => {
+                      const time = seconds === undefined ? null : clock(seconds);
+                      return (
+                        <p class={`half ${side}`}>
+                          {time && (
+                            <Fragment>
+                              <span class="hidden">{word} </span>
+                              {time.time} {time.note && <span class="note">{time.note}</span>}
+                            </Fragment>
+                          )}
+                        </p>
+                      );
+                    })}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+      {unexplained && (
+        <p class="unexplained" data-host>
+          <Num text={`${number(unexplained.count)} ${unexplained.count === 1 ? "Unterschied" : "Unterschiede"}`} label={`${number(unexplained.count)} ${unexplained.count === 1 ? "Unterschied" : "Unterschiede"}, Quelle zeigen`} source={evidence.url} keys={[unexplained.evidence]} />{" "}
+          in den Abfahrten {unexplained.count === 1 ? "ist" : "sind"} noch keiner Änderung zugeordnet. Gezählt ist jede Kombination aus Haltestelle, Linie, Zeit und Tagesart.
+        </p>
+      )}
+    </section>
+  )
+}

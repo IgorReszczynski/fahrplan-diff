@@ -1,0 +1,57 @@
+---
+import type { Drawing } from "../lib/drawing.ts";
+
+interface Props {
+  drawing: Drawing;
+  size: "main" | "mini";
+  label: string;
+}
+
+const { drawing, size, label } = Astro.props;
+const sides = [
+  { name: "old", ...drawing.sides.old },
+  { name: "new", ...drawing.sides.new },
+];
+---
+
+<svg class={`drawing ${size}`} viewBox={`0 0 ${drawing.width} ${drawing.height}`} role="img" aria-label={label}>
+  {
+    sides.map(({ name, state, solid, dash, broken, field, hatch }) => (
+      <g class={name} data-state={state}>
+        {solid && <path class="mark" d={solid} stroke-dasharray={dash} />}
+        {broken && (
+          <Fragment>
+            <path class="mark" d={broken.even} stroke-dasharray="2 2" />
+            <path class="mark" d={broken.odd} stroke-dasharray="2 2" stroke-dashoffset="2" />
+            <path class="mark" d={broken.ends} />
+            {broken.thin && <path class="mark thin" d={broken.thin} />}
+          </Fragment>
+        )}
+        {field && state === "value" && <rect class="field" {...field} />}
+        {field && state === "not_confirmed" && (
+          <rect class="open-field" x={field.x + 1} y={field.y + 1} width={Math.max(0, field.width - 2)} height={Math.max(0, field.height - 2)} />
+        )}
+        {hatch && <path class="hatch" d={hatch} />}
+      </g>
+    ))
+  }
+  {
+    drawing.outline && (
+      <rect
+        class="outline"
+        x={drawing.outline.x + 1}
+        y={drawing.outline.y + 1}
+        width={Math.max(0, drawing.outline.width - 2)}
+        height={Math.max(0, drawing.outline.height - 2)}
+      />
+    )
+  }
+  {
+    drawing.hours.map(({ y, label: hour }) => (
+      <Fragment>
+        <text x="0" y={y} dy="0.35em">{hour}</text>
+        <text x={drawing.width} y={y} dy="0.35em" text-anchor="end">{hour}</text>
+      </Fragment>
+    ))
+  }
+</svg>

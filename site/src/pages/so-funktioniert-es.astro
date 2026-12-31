@@ -1,0 +1,99 @@
+---
+import Base from "../layouts/Base.astro";
+import Day from "../components/Day.astro";
+import Minis from "../components/Minis.astro";
+import Specimen from "../components/Specimen.astro";
+import { scaleOf } from "../lib/drawing.ts";
+import { caption } from "../lib/caption.ts";
+import { AUDIT, example } from "../lib/site.ts";
+
+const { entry, lead, draft } = example;
+const scale = scaleOf([lead, draft]);
+const { old, new: now } = lead.file.timetables;
+---
+
+<Base title="So funktioniert es | Fahrplan-Diff" description="Wie Sie die Grafik lesen, und warum ein Entwurf allein täuschen kann.">
+  <h1 class="page-title">So funktioniert es</h1>
+
+  <section class="read">
+    <div class="text">
+      <h2>So lesen Sie die Grafik</h2>
+      <p>{caption(lead.file, scale)}</p>
+      <p>
+        Die Zeit läuft von oben nach unten, vom Morgen bis in die Nacht. Eine Zeile steht für fünf Minuten. Sind beide Seiten gleich, sieht der Tag links und rechts gleich
+        aus.
+      </p>
+      <p>Die Grafik sagt nicht, welche Fahrt wegfällt oder neu ist. Das steht in der Liste «Was sich ändert».</p>
+      <p>Das Bild zeigt {entry.name} von Montag bis Freitag, {old.timetable_year} und {now.timetable_year}. Feiertage sind nicht enthalten.</p>
+    </div>
+    <div class="specimen-day" data-host>
+      <Day comparison={lead} dayType="weekday" scale={scale} />
+    </div>
+  </section>
+
+  <section class="read">
+    <div class="text">
+      <h2>Ostermundigen: warum ein Entwurf allein täuscht</h2>
+      <p>
+        Im Entwurf für 2027 war die Linie 10 in Ostermundigen weg. Das sind 961’377 Abfahrten im Jahr. Die Linie 15 ersetzt sie, mit 963’875 Abfahrten. Sie stand
+        aber nicht in der Datei.
+      </p>
+      <p>Wer nur den Entwurf las, sah 65&nbsp;% weniger Abfahrten. Im definitiven Fahrplan steht die Linie 15.</p>
+      <p>Die Bilder zeigen {entry.name} von Montag bis Freitag. Links steht {old.timetable_year}, rechts {now.timetable_year}.</p>
+    </div>
+    <div class="compare" data-host>
+      <div>
+        <h3>Entwurf, nicht bestätigt</h3>
+        <Minis comparison={draft} scale={scale} days={["weekday"]} />
+      </div>
+      <div>
+        <h3>Definitiver Fahrplan</h3>
+        <Minis comparison={lead} scale={scale} days={["weekday"]} />
+      </div>
+    </div>
+  </section>
+
+  <section class="text">
+    <h2>31 von 80</h2>
+    <p>
+      Für 80 Gemeinden zeigte der Entwurf für 2027 mindestens 2&nbsp;% weniger Abfahrten als der Fahrplan 2026. In 31 davon hatte der definitive Fahrplan dann gar keinen Rückgang.
+      Das sind 39&nbsp;%.
+    </p>
+    <p>
+      Der Entwurf muss deshalb nicht falsch gewesen sein. Ein Rückgang kann geplant und später zurückgenommen worden sein. Die Dateien können das nicht von einer
+      unvollständigen Lieferung unterscheiden.
+    </p>
+    <p>Gezählt sind nur Gemeinden, deren Linien alle im Entwurf waren: 1’156 von 2’066. Verglichen wurde erst ein einziges Jahr.</p>
+    <p><a href={AUDIT}>Die ganze Prüfung mit allen Zahlen</a> (auf Englisch, bei GitHub)</p>
+  </section>
+
+  <section>
+    <h2>Was die Wörter bedeuten</h2>
+    <dl class="words">
+      <div>
+        <dt>bestätigt</dt>
+        <dd>Das Transportunternehmen oder der Kanton hat bestätigt, dass die Linie im Entwurf vollständig ist. Erst dann zeigen wir einen Unterschied.</dd>
+        <Specimen state="value" />
+      </div>
+      <div>
+        <dt>nicht bestätigt</dt>
+        <dd>Der Wert steht im Entwurf, aber Linien oder Fahrten können fehlen. Wir zeigen beide Werte und keinen Unterschied.</dd>
+        <Specimen state="not_confirmed" />
+      </div>
+      <div>
+        <dt>unbekannt</dt>
+        <dd>Die Daten sagen dazu nichts. Jeder Wert ist möglich.</dd>
+        <Specimen state="unknown" />
+      </div>
+      <div>
+        <dt>kein Angebot</dt>
+        <dd>An diesem Tag fährt nichts. Das wissen wir aus dem Fahrplan.</dd>
+        <Specimen state="no_service" />
+      </div>
+    </dl>
+  </section>
+</Base>
+
+<script>
+  import "../scripts/evidence.ts";
+</script>

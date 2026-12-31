@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:site:departures:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["comparison_id", "bfs_nr", "file_hash", "day_types"],
+  "properties": {
+    "comparison_id": {"type": "string", "minLength": 1},
+    "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
+    "file_hash": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "new"],
+      "properties": {
+        "old": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/file_hash"},
+        "new": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/file_hash"}
+      }
+    },
+    "day_types": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weekday", "saturday", "sunday"],
+      "properties": {
+        "weekday": {"$ref": "#/$defs/sides"},
+        "saturday": {"$ref": "#/$defs/sides"},
+        "sunday": {"$ref": "#/$defs/sides"}
+      }
+    }
+  },
+  "$defs": {
+    "sides": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "new"],
+      "properties": {"old": {"$ref": "#/$defs/departures"}, "new": {"$ref": "#/$defs/departures"}}
+    },
+    "departures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dates_total", "departures"],
+      "properties": {
+        "dates_total": {"type": "integer", "minimum": 1},
+        "departures": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "items": false,
+            "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 1}]
+          }
+        }
+      }
+    }
+  }
+}

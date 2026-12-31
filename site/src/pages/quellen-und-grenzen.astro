@@ -1,0 +1,77 @@
+---
+import Base from "../layouts/Base.astro";
+import { date } from "../lib/format.ts";
+import { feedFiles } from "../lib/load.ts";
+import { AUDIT, site } from "../lib/site.ts";
+
+const files = feedFiles(site.comparisons);
+---
+
+<Base title="Quellen und Grenzen | Fahrplan-Diff" description="Woher die Zahlen kommen und was sie nicht sagen.">
+  <h1 class="page-title">Quellen und Grenzen</h1>
+
+  <section>
+    <h2>Fahrplandateien</h2>
+    <p class="intro">Jede Zahl auf dieser Website kommt aus einer dieser Dateien. Mit dem Hash (SHA&#8209;256) können Sie prüfen, ob Sie dieselbe Datei haben.</p>
+    <ul class="files">
+      {
+        files.map((file) => (
+          <li>
+            <p>
+              <strong>
+                {file.kind === "draft" ? "Entwurf" : "Fahrplan"} {file.timetable_year}
+              </strong>
+              , Stand {date(file.published_on)}
+            </p>
+            <p>
+              <a href={file.url}>{file.name}</a>
+            </p>
+            <p class="small hash">{file.file_hash}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2>Quellen</h2>
+    <ul class="files">
+      {
+        site.index.sources.map(({ attribution, url, terms_url }) => (
+          <li>
+            <p>
+              <a href={url}>{attribution}</a>
+            </p>
+            <p>
+              <a href={terms_url}>Nutzungsbedingungen</a>
+            </p>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="small after-list">Schrift: Atkinson Hyperlegible Next, <a href="/fonts/OFL.txt">SIL Open Font License 1.1</a>.</p>
+  </section>
+
+  <section class="text">
+    <h2>Was nicht enthalten ist</h2>
+    <ul class="plain">
+      <li>Feiertage. Die Werte gelten für Montag bis Freitag, Samstag und Sonntag ohne Feiertage.</li>
+      <li>Haltestellen in Nachbargemeinden, auch wenn sie näher liegen.</li>
+      <li>Fusswege, Reisezeiten und Verbindungen mit Umsteigen.</li>
+      <li>Verspätungen und Ausfälle. Die Zahlen kommen aus dem Fahrplan, nicht aus dem Betrieb.</li>
+      <li>Gründe. Warum ein Fahrplan ändert, steht nicht in den Daten.</li>
+      <li>Der erste Tag, an dem ein Fahrplan gilt. «Stand» ist das Datum der Datei.</li>
+      <li>Andere Gemeinden. Diese Vorschau enthält erst {site.municipalities.length}.</li>
+    </ul>
+    <p>
+      «Fast gleich viele» heisst: Der Unterschied ist kleiner als eine Abfahrt pro Tag. Diese Grenze ist ein Versuch und noch nicht aus Messungen hergeleitet.
+    </p>
+    <p><a href={AUDIT}>Die Prüfung der Daten</a> (auf Englisch, bei GitHub)</p>
+  </section>
+
+  <section class="text">
+    <h2>Datenstand und Korrekturen</h2>
+    <p>Datenstand {site.index.data_version}. Gemeinden nach dem Verzeichnis vom <span class="unbroken">{date(site.index.status_date)}</span>.</p>
+    <p>Bisher gibt es keine Korrekturen. Künftige Korrekturen stehen hier mit Datum.</p>
+  </section>
+</Base>

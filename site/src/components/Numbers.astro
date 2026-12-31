@@ -1,0 +1,68 @@
+---
+import { fileSize } from "../lib/format.ts";
+import { DAY_NAME, DAY_TYPES, reasonText } from "../lib/labels.ts";
+import type { Comparison } from "../lib/load.ts";
+import { isDraft } from "../lib/statement.ts";
+import { numberRow, sharedReason } from "../lib/view.ts";
+import Num from "./Num.astro";
+
+interface Props {
+  comparison: Comparison;
+}
+
+const { file, evidence } = Astro.props.comparison;
+const { old, new: now } = file.timetables;
+const sameReason = sharedReason(file, file.metrics);
+const groups = DAY_TYPES.map((dayType) => ({ dayType, rows: file.metrics.filter((row) => row.day_type === dayType) })).filter(({ rows }) => rows.length > 0);
+---
+
+<section class="numbers">
+  <h2>Alle Zahlen</h2>
+  <p class="intro">{sameReason && `${sameReason} `}Feiertage sind nicht enthalten.</p>
+  <table role="table">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" scope="col">Wert</th>
+        <th role="columnheader" scope="col" class="old">{old.timetable_year}</th>
+        <th role="columnheader" scope="col" class="new">{now.timetable_year}{isDraft(file) && ", Entwurf"}</th>
+        <th role="columnheader" scope="col">Unterschied</th>
+      </tr>
+    </thead>
+    {
+      groups.map(({ dayType, rows }) => (
+        <tbody role="rowgroup">
+          <tr role="row" class="group">
+            <th role="rowheader" scope="rowgroup" colspan="4">{DAY_NAME[dayType]}</th>
+          </tr>
+          {rows.map((metric) => {
+            const row = numberRow(file, metric);
+            return (
+              <tr role="row" data-host>
+                <th role="rowheader" scope="row">{row.name}</th>
+                {(["old", "new"] as const).map((side) => (
+                  <td role="cell" class={side}>
+                    {row[side].isNumber ? (
+                      <Num text={row[side].text} label={row[side].label} source={evidence.url} keys={[row.evidence]} side={side} />
+                    ) : (
+                      row[side].text
+                    )}
+                    {row[side].notes.map((note) => (
+                      <span class="note">{note}</span>
+                    ))}
+                  </td>
+                ))}
+                <td role="cell" class="difference">
+                  {row.difference}
+                  {!sameReason && metric.reason && <span class="note">{reasonText(metric.reason, isDraft(file))}</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      ))
+    }
+  </table>
+  <p class="small">
+    <a href={evidence.url}>Alle Quellenzeilen dieser Seite als Datei</a> (JSON, {fileSize(evidence.bytes)})
+  </p>
+</section>
