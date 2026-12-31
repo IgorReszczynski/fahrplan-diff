@@ -3,6 +3,8 @@ name = "fahrplan-diff"
 version = "0.0.0"
 description = "What a Swiss timetable change does to one municipality"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["duckdb>=1.4"]
 
 [dependency-groups]

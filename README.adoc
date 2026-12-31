@@ -42,7 +42,7 @@ The work is split into https://github.com/IgorReszczynski/fahrplan-diff/mileston
 
 == Sources
 
-Every source with its terms and attribution is in link:LICENCES.md[LICENCES.md]. No licence for the code has been chosen yet.
+Every source with its terms and attribution is in link:LICENCES.md[LICENCES.md]. The code is under the link:LICENSE[MIT licence]. It does not cover the data.
 
 == Check it
 

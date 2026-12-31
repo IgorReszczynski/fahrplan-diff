@@ -4,7 +4,7 @@ Read on 31 December 2026. This is our reading of the terms, not a legal verdict.
 
 ## Code
 
-No licence has been chosen yet. Until then the usual copyright applies: the code may be read, not reused. A licence for the code will not cover the data below.
+The code and the documents in this repository are under the [MIT licence](LICENSE). It does not cover the data below. Each source keeps its own terms, also for figures taken from it.
 
 ## Data we use
 

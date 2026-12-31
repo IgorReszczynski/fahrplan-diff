@@ -60,7 +60,9 @@ A detour that did not stay:: Tram 6 in Basel runs past other stops in the draft 
 * Until 2026 every trip of a cable car was one row. From 2027 many are one row with an interval, in `frequencies.txt`. Without expanding them, about 15,000 departures a day look lost on lines of the draft.
 * The number of a line is not unique. PostAuto has a line 520 near Embrach and another near Tuggen. `route_id` without the year at the end (`96-188-5`) keeps them apart. It is the same in both years for 3,820 of 4,401 lines. The city lines of Fribourg got new ones although they still run.
 
-=== Proposal for the coverage rules
+=== Coverage rules
+
+Accepted on 31 December 2026 (link:adr/0005-coverage-before-any-loss.adoc[ADR 0005]).
 
 . A line that is not in the draft has the status "unknown". It never leads to a statement.
 . A municipality gets a total only when all its lines are in the draft.
