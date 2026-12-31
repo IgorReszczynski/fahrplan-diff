@@ -9,6 +9,8 @@ from conftest import CONTRACTS, FILE_HASH, insert
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 from test_l4_changes import EVENT, INCOMPLETE, TYPES, con, stops
+from test_l5_municipal import DESTINATION as LINK_ROW
+from test_l5_municipal import RESULTS, SETUP, TOTALS
 
 SCHEMAS = {
     path.name.removesuffix(".schema.json"): json.loads(path.read_text(encoding="utf-8"))
@@ -53,35 +55,56 @@ BUS_IN_FINAL = {**BUS, "coverage": {"status": "complete", "evidence": "ev1"}}
 RAIL = {**BUS, "line_id": "rail", "name": "S99", "coverage": {"status": "trips_may_be_missing", "evidence": "ev2"}}
 DEPARTURES = {
     "metric": "stop_departures",
-    "qualifier": "line:bus",
     "scope": "inside",
     "day_type": "weekday",
-    "old": {"state": "value", "value": 34},
-    "new": {"state": "value", "value": 32},
+    "old": {"state": "value", "value": 8500, "dates_total": 250},
+    "new": {"state": "value", "value": 8000, "dates_total": 250},
     "comparable": True,
+    "confirmation": "confirmed",
     "change": {"kind": "difference", "value": -2},
     "incomplete_lines": [],
     "evidence": "ev3",
 }
 UNCLEAR = {
     "metric": "last_departure",
-    "qualifier": "all",
     "scope": "inside",
     "day_type": "weekday",
-    "old": {"state": "value", "value": 84600},
+    "old": {"state": "value", "value": 84600, "dates_holding": 240, "dates_total": 250},
     "new": {"state": "unknown"},
     "comparable": False,
+    "confirmation": "not_confirmed",
     "reason": "trips_may_be_missing",
     "incomplete_lines": ["rail"],
     "evidence": "ev4",
 }
+CENTRE = {"kind": "municipality", "id": "bfs:2", "name": "Zentrum"}
+WAIT = {
+    **DEPARTURES,
+    "metric": "mean_wait",
+    "place": CENTRE,
+    "direction": "to_place",
+    "band": {"start_s": 25200, "end_s": 32400},
+    "old": {"state": "value", "value": 900, "dates_holding": 240, "dates_total": 250},
+    "new": {"state": "value", "value": 916, "dates_holding": 240, "dates_total": 250},
+    "change": {"kind": "difference", "value": 16},
+}
+LIFT = {
+    **UNCLEAR,
+    "metric": "operating_end",
+    "line_id": "lift",
+    "new": {"state": "value", "value": 61200, "dates_holding": 240, "dates_total": 250},
+    "reason": "interval_only_in_one_feed",
+    "confirmation": "confirmed",
+    "incomplete_lines": [],
+}
 DESTINATION = {
-    "kind": "municipality",
-    "id": "2",
-    "name": "Zentrum",
+    "place": CENTRE,
     "scope": "inside",
     "day_type": "weekday",
+    "old": {"dates_served": 250, "dates_total": 250},
+    "new": {"dates_served": 0, "dates_total": 250},
     "status": "lost",
+    "confirmation": "confirmed",
     "incomplete_lines": [],
     "evidence": "ev5",
 }
@@ -121,10 +144,10 @@ CHANGED = {
     "data_version": "v1",
     "published_on": "2027-05-26",
     "timetables": TIMETABLES,
-    "municipality": {"bfs_nr": 1, "name": "Testwil", "canton": "TG", "status_date": "2028-01-01"},
+    "municipality": {"bfs_nr": 1, "name": "Testwil", "canton": "TG", "status_date": "2027-01-01"},
     "headline": "changed",
     "lines": [BUS, RAIL],
-    "metrics": [DEPARTURES, UNCLEAR],
+    "metrics": [DEPARTURES, UNCLEAR, WAIT, LIFT],
     "direct_destinations": [DESTINATION],
     "changes": [REMOVED, NOT_IN_DRAFT],
     "unexplained": {"count": 1, "evidence": "ev8"},
@@ -132,9 +155,15 @@ CHANGED = {
     "evidence_file": "data/c1/evidence/1.json",
     "sources": [SOURCE],
 }
-SAME = {**DEPARTURES, "new": {"state": "value", "value": 34}, "change": {"kind": "difference", "value": 0}}
-KEPT = {**DESTINATION, "status": "kept"}
-OPEN_DESTINATION = {**DESTINATION, "status": "not_comparable", "reason": "trips_may_be_missing", "incomplete_lines": ["rail"]}
+SAME = {**DEPARTURES, "new": DEPARTURES["old"], "change": {"kind": "difference", "value": 0}}
+KEPT = {**DESTINATION, "new": DESTINATION["old"], "status": "kept"}
+OPEN_DESTINATION = {
+    **DESTINATION,
+    "status": "not_comparable",
+    "confirmation": "not_confirmed",
+    "reason": "trips_may_be_missing",
+    "incomplete_lines": ["rail"],
+}
 UNCHANGED = {
     **CHANGED,
     "headline": "unchanged",
@@ -158,12 +187,14 @@ ANNUAL = {
     **{key: value for key, value in UNCHANGED.items() if key != "comment_procedures"},
     "timetables": {"comparison_id": "c2", "purpose": "annual_change", "old": FEED, "new": {**FEED, "timetable_year": 2028}},
     "lines": [BUS_IN_FINAL],
+    "metrics": [{**SAME, "confirmation": "final"}],
+    "direct_destinations": [{**KEPT, "confirmation": "final"}],
 }
 INDEX = {
     "schema_version": "1",
     "notice": NOTICE,
     "data_version": "v1",
-    "status_date": "2028-01-01",
+    "status_date": "2027-01-01",
     "municipalities": [
         {
             "bfs_nr": 1,
@@ -223,7 +254,8 @@ def test_accepts_the_true_page(case):
     assert errors(*VALID[case]) == []
 
 
-NO_SERVICE = {"state": "no_service"}
+NO_SERVICE = {"state": "no_service", "dates_total": 250}
+NO_CLOCK = {**NO_SERVICE, "dates_holding": 240}
 CLOSED = {
     "status": "does_not_accept",
     "next_window": "Frühling 2028",
@@ -238,10 +270,50 @@ REJECTED = {
     "unknown new value called comparable": ("changed", ["metrics", 0, "new"], {"state": "unknown"}),
     "unknown old value called comparable": ("changed", ["metrics", 0, "old"], {"state": "unknown"}),
     "comparable number that rests on an incomplete line": ("changed", ["metrics", 0, "incomplete_lines"], ["rail"]),
-    "no service with a number": ("changed", ["metrics", 1, "new"], {"state": "no_service", "value": 0}),
-    "value without a number": ("changed", ["metrics", 0, "new"], {"state": "value"}),
+    "no service with a number": ("changed", ["metrics", 1, "new"], {**NO_CLOCK, "value": 0}),
+    "value without a number": ("changed", ["metrics", 0, "new"], {"state": "value", "dates_total": 250}),
+    "unknown value with a number of dates": ("changed", ["metrics", 1, "new"], {"state": "unknown", "dates_total": 250}),
+    "total of zero that is not called no service": ("changed", ["metrics", 0, "new", "value"], 0),
+    "total that claims to hold on a share of the dates": ("changed", ["metrics", 0, "new", "dates_holding"], 250),
+    "typical wait without the dates it holds on": ("changed", ["metrics", 2, "new", "dates_holding"], DELETE),
+    "wait without its place": ("changed", ["metrics", 2, "place"], DELETE),
+    "wait without its direction": ("changed", ["metrics", 2, "direction"], DELETE),
+    "wait without its time band": ("changed", ["metrics", 2, "band"], DELETE),
+    "total of the municipality with a place": ("changed", ["metrics", 0, "place"], CENTRE),
+    "total of the municipality with a time band": ("changed", ["metrics", 0, "band"], WAIT["band"]),
+    "total of the municipality with a line": ("changed", ["metrics", 0, "line_id"], "bus"),
+    "lift without its line": ("changed", ["metrics", 3, "line_id"], DELETE),
+    "bus with the reason of a lift": ("changed", ["metrics", 1, "reason"], "interval_only_in_one_feed"),
+    "comparable number that nobody confirmed": ("changed", ["metrics", 0, "confirmation"], "not_confirmed"),
+    "number of a draft called final": ("changed", ["metrics", 0, "confirmation"], "final"),
+    "confirmed number with an incomplete line": ("changed", ["metrics", 3, "incomplete_lines"], ["rail"]),
+    "number of a final timetable called confirmed": ("two final timetables", ["metrics", 0, "confirmation"], "confirmed"),
+    "destination of a draft called final": ("changed", ["direct_destinations", 0, "confirmation"], "final"),
+    "destination of a final timetable called confirmed": (
+        "two final timetables",
+        ["direct_destinations", 0, "confirmation"],
+        "confirmed",
+    ),
+    "confirmed destination with an incomplete line": (
+        "not comparable",
+        ["direct_destinations", 0, "confirmation"],
+        "confirmed",
+    ),
+    "lost destination that nobody confirmed": ("changed", ["direct_destinations", 0, "confirmation"], "not_confirmed"),
+    "lost destination that is still served": ("changed", ["direct_destinations", 0, "new", "dates_served"], 1),
+    "lost destination that was never served": ("changed", ["direct_destinations", 0, "old", "dates_served"], 0),
+    "lost destination with an unknown new year": ("changed", ["direct_destinations", 0, "new"], None),
+    "kept destination that is no longer served": ("unchanged", ["direct_destinations", 0, "new", "dates_served"], 0),
+    "gained destination that existed before": (
+        "changed",
+        ["direct_destinations", 0],
+        {**KEPT, "status": "gained"},
+    ),
+    "municipality with a foreign id": ("changed", ["direct_destinations", 0, "place", "id"], "foreign:konstanz"),
+    "foreign place with the id of a municipality": ("changed", ["direct_destinations", 0, "place", "kind"], "foreign"),
     "ended service shown as a difference": ("changed", ["metrics", 0, "new"], NO_SERVICE),
     "started service shown as a difference": ("changed", ["metrics", 0, "old"], NO_SERVICE),
+    "ended last connection shown as a difference": ("changed", ["metrics", 2, "new"], NO_CLOCK),
     "difference shown as an ended service": ("changed", ["metrics", 0, "change"], {"kind": "service_ended"}),
     "lost destination on an incomplete line": ("changed", ["direct_destinations", 0, "incomplete_lines"], ["rail"]),
     "destination not comparable without a reason": ("changed", ["direct_destinations", 0, "status"], "not_comparable"),
@@ -430,9 +502,98 @@ def test_page_and_table_accept_the_same_changes(stops):
     assert accepted == {True, False}
 
 
+def side(row, name):
+    fields = {"state": f"{name}_state", "value": f"{name}_value"}
+    fields |= {f"dates_{part}": f"{name}_dates_{part}" for part in ("holding", "total")}
+    return {key: row[column] for key, column in fields.items() if row[column] is not None}
+
+
+def shown(row):
+    result = {key: row[key] for key in ("scope", "day_type", "comparable", "confirmation")}
+    result |= {"metric": row.get("metric", "mean_wait"), "old": side(row, "old"), "new": side(row, "new")}
+    result |= {"incomplete_lines": [], "evidence": row["evidence_id"]}
+    if row["reason"]:
+        result["reason"] = row["reason"]
+    if "place_id" in row:
+        result |= {"place": CENTRE, "direction": row["direction"]}
+    if "band" in row:
+        result["band"] = WAIT["band"]
+    if "line_uid" in row:
+        result["line_id"] = row["line_uid"]
+    if row["comparable"]:
+        states = row["old_state"], row["new_state"]
+        kinds = {("value", "no_service"): "service_ended", ("no_service", "value"): "service_started"}
+        kinds[("no_service", "no_service")] = "no_service_in_both"
+        result["change"] = {"kind": kinds[states]} if states in kinds else {"kind": "difference", "value": 0}
+    return result
+
+
+def sides():
+    yield {"state": "unknown", "value": None, "dates_holding": None, "dates_total": None}
+    for state, value, total in itertools.product(["value", "no_service"], [None, 0, 900], [None, 250]):
+        for holding in (None, 240):
+            yield {"state": state, "value": value, "dates_holding": holding, "dates_total": total}
+
+
+@pytest.mark.parametrize("table, row", [*RESULTS.items(), *TOTALS.items()], ids=lambda item: item if isinstance(item, str) else "")
+def test_page_and_table_accept_the_same_numbers(con, table, row):
+    for name, content in SETUP:
+        insert(con, name, content)
+    validator = Draft202012Validator({"$ref": SCHEMAS["municipality"]["$id"] + "#/$defs/metric"}, registry=REGISTRY)
+    good_side = {key: row[f"old_{key}"] for key in ("state", "value", "dates_holding", "dates_total")}
+    judged = [(True, None), (False, None), (True, "unconfirmed"), (False, "unconfirmed"), (False, "interval_only_in_one_feed")]
+    pairs = [pair for one in sides() for pair in ((one, good_side), (good_side, one), (one, one))]
+    accepted, different = set(), []
+    for (old, new), (comparable, reason), confirmation in itertools.product(pairs, judged, ["final", "confirmed", "not_confirmed"]):
+        values = {f"old_{key}": value for key, value in old.items()} | {f"new_{key}": value for key, value in new.items()}
+        full = {**row, **values, "comparable": comparable, "reason": reason, "confirmation": confirmation}
+        try:
+            insert(con, table, full)
+            con.execute(f"DELETE FROM {table}")
+            table_accepts = True
+        except duckdb.ConstraintException:
+            table_accepts = False
+        if validator.is_valid(shown(full)) != table_accepts:
+            different.append((old, new, comparable, reason, confirmation, table_accepts))
+        accepted.add(table_accepts)
+    assert different == []
+    assert accepted == {True, False}
+
+
+def test_page_and_table_accept_the_same_destinations(con):
+    for name, content in SETUP:
+        insert(con, name, content)
+    validator = Draft202012Validator({"$ref": SCHEMAS["municipality"]["$id"] + "#/$defs/destination"}, registry=REGISTRY)
+    statuses, reasons = ["gained", "lost", "kept", "not_comparable"], [None, "unconfirmed"]
+    accepted, different = set(), []
+    for old, new, status, reason, confirmation in itertools.product(
+        [None, 0, 50], [None, 0, 50], statuses, reasons, ["final", "confirmed", "not_confirmed"]
+    ):
+        served = {"old": old, "new": new}
+        row = {**LINK_ROW, "status": status, "reason": reason, "confirmation": confirmation}
+        row |= {f"{name}_dates_served": value for name, value in served.items()}
+        row |= {f"{name}_dates_total": None if value is None else 250 for name, value in served.items()}
+        page = {**DESTINATION, "status": status, "confirmation": confirmation}
+        page |= {name: None if value is None else {"dates_served": value, "dates_total": 250} for name, value in served.items()}
+        page |= {"reason": reason} if reason else {}
+        try:
+            insert(con, "direct_destination", row)
+            con.execute("DELETE FROM direct_destination")
+            table_accepts = True
+        except duckdb.ConstraintException:
+            table_accepts = False
+        if validator.is_valid(page) != table_accepts:
+            different.append((old, new, status, reason, confirmation, table_accepts))
+        accepted.add(table_accepts)
+    assert different == []
+    assert accepted == {True, False}
+
+
 ENUMS = {
-    "metric": ("municipality_metric", "metric", ["metric", "properties", "metric"]),
-    "reason": ("municipality_metric", "reason", ["reason"]),
+    "reason": ("interval_service", "reason", ["reason"]),
+    "confirmation": ("municipality_metric", "confirmation", ["confirmation"]),
+    "place kind": ("place", "kind", ["place", "properties", "kind"]),
+    "direction": ("place_metric", "direction", ["metric", "properties", "direction"]),
     "value state": ("municipality_metric", "old_state", ["state_value", "properties", "state"]),
     "destination status": ("direct_destination", "status", ["destination", "properties", "status"]),
     "coverage status": ("coverage", "status", ["coverage_status"]),
@@ -456,3 +617,13 @@ def test_page_knows_the_same_codes_as_the_table(con, name):
     lists = [text for (text,) in checks if re.match(rf'CHECK\(\(+"?{column}"? IN \(', text)]
     assert len(lists) == 1
     assert sorted(node["enum"]) == sorted(re.findall(r"'([^']*)'", lists[0]))
+
+
+def test_page_knows_every_metric_of_the_tables(con):
+    checks = con.execute(
+        "SELECT constraint_text FROM duckdb_constraints() WHERE table_name IN ('municipality_metric', 'place_metric', 'interval_service')"
+    ).fetchall()
+    lists = [text for (text,) in checks if re.match(r'CHECK\(\(+"?metric"? IN \(', text)]
+    assert len(lists) == 3
+    known = SCHEMAS["municipality"]["$defs"]["metric"]["properties"]["metric"]["enum"]
+    assert sorted(known) == sorted(["mean_wait", *re.findall(r"'([^']*)'", " ".join(lists))])

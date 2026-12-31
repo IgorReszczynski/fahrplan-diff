@@ -11,6 +11,7 @@ dependencies = ["duckdb>=1.4"]
 dev = [
     "jsonschema>=4.23",
     "pytest>=8",
+    "pytest-xdist>=3.6",
 ]
 
 [tool.uv]
@@ -18,3 +19,4 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n 4"

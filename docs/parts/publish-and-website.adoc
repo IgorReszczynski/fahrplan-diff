@@ -8,7 +8,7 @@ This part writes one JSON file per municipality and comparison, and a static web
 
 [cols="1,3"]
 |===
-|Reads |`feed`, `line`, `line_fahrplanfeld`, `call` (l2_canonical.sql); `comparison`, `evidence` (l3_identity.sql); `coverage`, `change_event`, `residual` (l4_changes.sql); `municipality`, `municipality_crosswalk`, `municipality_metric`, `direct_destination` (l5_municipal.sql); `canton_procedure`, `draft_usage_answer`, `publishable_comparison` (consultation.sql)
+|Reads |`feed`, `line`, `line_fahrplanfeld`, `call` (l2_canonical.sql); `comparison`, `evidence` (l3_identity.sql); `coverage`, `change_event`, `residual` (l4_changes.sql); `municipality`, `municipality_crosswalk`, `place`, `time_band`, `municipality_line_coverage`, `municipality_metric`, `place_metric`, `place_wait`, `interval_service`, `direct_destination` (l5_municipal.sql); `canton_procedure`, `draft_usage_answer`, `publishable_comparison` (consultation.sql)
 |Writes |`data_release` (consultation.sql), and files that follow the schemas in `contracts/publish/`: `municipality`, `municipality-index`, `evidence`. `common` holds the shared definitions.
 |===
 
@@ -20,7 +20,9 @@ The first group is checked by `tests/contracts/test_publish.py` and `test_consul
 
 . A value that is not comparable has a reason code and no change. A comparable value has a change, no reason, and no unknown side.
 . A loss needs a line with status `complete`. This holds for change events, for lost direct destinations and for every comparable number. In a draft, a complete line carries the day of its confirmation and who gave it, the operator or a canton. A page with a complete draft line and no confirmation fails the schema.
-. The page and the database accept the same changes. One test puts every combination of event type and coverage status into both.
+. The page and the database accept the same changes and the same numbers. Tests put combinations of event type and coverage status, and of state, dates, reason and confirmation, into both.
+. Every number says whether it is `final`, `confirmed` or `not_confirmed`. A number from a draft is never `final`, and one that is not confirmed has no difference.
+. A total carries the number of its dates, a clock time or a wait also the number of dates on which it holds. The page can then divide a total and say "on 240 of 250 weekdays".
 . Every result names its evidence. Unknown fields are rejected, so a number cannot enter through a new field.
 . "Nothing changed" needs all lines complete, all numbers equal and no unexplained rows. It is a claim like any other.
 . A comparison with a draft is published only from the day on which the SKI allows it for that timetable year, or on which the BAV has released the data for public use. A refusal closes the year again.
@@ -78,7 +80,8 @@ The cost is file size, and https://docs.github.com/en/pages/getting-started-with
 
 |Nothing changed, all lines complete |"Keine Änderung gefunden", with the number of compared lines. The timetable numbers follow.
 |Nothing changed on the complete lines |"Keine Änderung auf den vergleichbaren Linien", and in the same block the lines that cannot be compared.
-|Draft not comparable |"Mit diesem Entwurf nicht vergleichbar", the reason, and the link to the official draft. Current values are shown without a difference.
+|The draft has fewer or more departures and nobody has confirmed the lines |"Der Entwurf zeigt weniger Abfahrten, nicht bestätigt", or "mehr". Both values are shown without a difference, with the names of the open lines.
+|Draft not comparable for another reason |"Mit diesem Entwurf nicht vergleichbar", the reason, and the link to the official draft. Current values are shown without a difference.
 |Canton takes no comments this year |The result stays first. Point 3 says that the canton takes none for these lines, names the next window and links the source. There is no draft button.
 |Canton unchecked |As above, with "Verfahren noch nicht geprüft" and the link to the official consultation page.
 |===
@@ -124,7 +127,7 @@ Invented example: line 999 loses its 22:30 departure in Testwil, Fahrplanfeld 80
 |Package |Input |Output |Done when |Depends on
 
 |1. Canton register (v0.4) |Official pages of 26 cantons |52 rows for 2028, unchecked where no source was found |A check fails if one row is missing. Thurgau and Zurich match their sources. |Nothing
-|2. Exporter (v0.4) |Tables L2 to L5, `publishable_comparison` |Municipality files and index |Differences and references are checked. A held comparison gives an error and no file. Two runs give equal bytes. |1, L5 numbers
+|2. Exporter (v0.4) |Tables L2 to L5, `publishable_comparison` |Municipality files and index |Differences and references are checked. The difference of a total is taken per date. A held comparison gives an error and no file. Two runs give equal bytes. |1, L5 numbers
 |3. Evidence and size (v0.4) |Two final timetables, Canton Thurgau |Evidence files and a size report |For each municipality: rows, bytes, bytes after gzip, with median and largest. National estimate = canton bytes times national calls divided by canton calls, repeated with a second, different canton. The sum includes pages and map. The owner then decides on hosting. |2
 |4. Site frame and search (v0.4) |Index file |Layout, search with former names, sources, privacy, changelog |Every page passes the notice, image and axe-core checks. The privacy page says that https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages[GitHub logs visitor IP addresses]. |2
 |5. Municipality page (v0.4) |Municipality and evidence files |The page in the order above |One browser test per headline and per canton state. Each number opens its rows by keyboard. |3, 4

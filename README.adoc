@@ -24,7 +24,7 @@ Every part reads tables from the part before it and writes tables for the next o
 |L1 Adapters, L2 Canonical |Turn GTFS and HRDF into the same tables (link:docs/parts/adapters.adoc[design]) |link:contracts/l2_canonical.sql[l2_canonical.sql]
 |L3 Identity |Decide which stop, line and trip is the same one in both years (link:docs/parts/identity.adoc[design]) |link:contracts/l3_identity.sql[l3_identity.sql]
 |L4 Changes |Name each change, and keep what could not be explained (link:docs/parts/changes-and-coverage.adoc[design]) |link:contracts/l4_changes.sql[l4_changes.sql]
-|L5 Municipal |Assign changes to municipalities and compute the numbers |link:contracts/l5_municipal.sql[l5_municipal.sql]
+|L5 Municipal |Assign changes to municipalities and compute the numbers (link:docs/parts/municipal.adoc[design]) |link:contracts/l5_municipal.sql[l5_municipal.sql]
 |L7 Publishing, website |Write one checked JSON file per municipality and show it (link:docs/parts/publish-and-website.adoc[design]) |link:contracts/publish[publish]
 |Consultation |Which canton takes comments on which lines, and until when |link:contracts/consultation.sql[consultation.sql]
 |Outcomes |Turn the answers to past requests into coded rows, without the request texts |link:contracts/outcomes.sql[outcomes.sql]

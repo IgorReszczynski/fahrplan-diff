@@ -99,14 +99,18 @@
                 }
               }
             }
-          }
+          },
+          "metrics": {"items": {"$ref": "#/$defs/draft_result"}},
+          "direct_destinations": {"items": {"$ref": "#/$defs/draft_result"}}
         }
       },
       "else": {
         "properties": {
           "lines": {
             "items": {"properties": {"coverage": {"not": {"required": ["confirmation"], "type": "object"}}}}
-          }
+          },
+          "metrics": {"items": {"$ref": "#/$defs/final_result"}},
+          "direct_destinations": {"items": {"$ref": "#/$defs/final_result"}}
         }
       }
     },
@@ -190,18 +194,63 @@
     }
   ],
   "$defs": {
+    "draft_result": {
+      "required": ["confirmation"],
+      "properties": {"confirmation": {"enum": ["not_confirmed", "confirmed"]}}
+    },
+    "final_result": {"required": ["confirmation"], "properties": {"confirmation": {"const": "final"}}},
     "state_value": {
       "type": "object",
       "additionalProperties": false,
       "required": ["state"],
-      "properties": {"state": {"enum": ["value", "no_service", "unknown"]}, "value": {"type": "number"}},
+      "properties": {
+        "state": {"enum": ["value", "no_service", "unknown"]},
+        "value": {"type": "integer", "minimum": 0},
+        "dates_holding": {"type": "integer", "minimum": 1},
+        "dates_total": {"type": "integer", "minimum": 1}
+      },
       "allOf": [
         {
           "if": {"required": ["state"], "properties": {"state": {"const": "value"}}},
           "then": {"required": ["value"]},
           "else": {"not": {"anyOf": [{"required": ["value"]}]}}
+        },
+        {
+          "if": {"required": ["state"], "properties": {"state": {"const": "unknown"}}},
+          "then": {"not": {"anyOf": [{"required": ["dates_total"]}, {"required": ["dates_holding"]}]}},
+          "else": {"required": ["dates_total"]}
         }
       ]
+    },
+    "total": {
+      "not": {"anyOf": [{"required": ["dates_holding"]}]},
+      "properties": {"value": {"minimum": 1}}
+    },
+    "typical_value": {
+      "if": {"required": ["state"], "properties": {"state": {"enum": ["value", "no_service"]}}},
+      "then": {"required": ["dates_holding"]}
+    },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name"],
+      "properties": {
+        "kind": {"enum": ["municipality", "foreign"]},
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1}
+      },
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "municipality"}}},
+      "then": {"properties": {"id": {"pattern": "^bfs:[1-9][0-9]*$"}}},
+      "else": {"properties": {"id": {"not": {"pattern": "^bfs:"}}}}
+    },
+    "band": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_s", "end_s"],
+      "properties": {
+        "start_s": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/seconds"},
+        "end_s": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/seconds"}
+      }
     },
     "change": {
       "oneOf": [
@@ -221,14 +270,17 @@
     },
     "reason": {
       "enum": [
+        "source_missing",
         "outside_draft_coverage",
         "trips_may_be_missing",
+        "replacement_not_in_draft",
+        "unconfirmed",
         "low_match_confidence",
-        "municipal_status_changed",
-        "differs_between_dates",
-        "source_missing"
+        "interval_only_in_one_feed",
+        "differs_between_dates"
       ]
     },
+    "confirmation": {"enum": ["final", "not_confirmed", "confirmed"]},
     "open_type": {"enum": ["not_in_draft", "nearest_trip_differs"]},
     "coverage_status": {
       "enum": [
@@ -281,34 +333,40 @@
       "additionalProperties": false,
       "required": [
         "metric",
-        "qualifier",
         "scope",
         "day_type",
         "old",
         "new",
         "comparable",
+        "confirmation",
         "incomplete_lines",
         "evidence"
       ],
       "properties": {
         "metric": {
           "enum": [
-            "journeys_serving",
             "stop_departures",
             "first_departure",
             "last_departure",
-            "last_direct_from_centre",
-            "median_headway",
-            "longest_gap",
-            "operating_hours"
+            "direct_journeys",
+            "first_direct",
+            "last_direct",
+            "mean_wait",
+            "operating_start",
+            "operating_end",
+            "interval"
           ]
         },
-        "qualifier": {"type": "string", "minLength": 1},
+        "place": {"$ref": "#/$defs/place"},
+        "direction": {"enum": ["to_place", "from_place"]},
+        "band": {"$ref": "#/$defs/band"},
+        "line_id": {"type": "string", "minLength": 1},
         "scope": {"enum": ["inside", "reachable"]},
         "day_type": {"enum": ["weekday", "saturday", "sunday"]},
         "old": {"$ref": "#/$defs/state_value"},
         "new": {"$ref": "#/$defs/state_value"},
         "comparable": {"type": "boolean"},
+        "confirmation": {"$ref": "#/$defs/confirmation"},
         "reason": {"$ref": "#/$defs/reason"},
         "change": {"$ref": "#/$defs/change"},
         "incomplete_lines": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
@@ -316,11 +374,48 @@
       },
       "allOf": [
         {
+          "if": {
+            "required": ["metric"],
+            "properties": {"metric": {"enum": ["direct_journeys", "first_direct", "last_direct", "mean_wait"]}}
+          },
+          "then": {"required": ["place", "direction"]},
+          "else": {"not": {"anyOf": [{"required": ["place"]}, {"required": ["direction"]}]}}
+        },
+        {
+          "if": {"required": ["metric"], "properties": {"metric": {"const": "mean_wait"}}},
+          "then": {"required": ["band"]},
+          "else": {"not": {"anyOf": [{"required": ["band"]}]}}
+        },
+        {
+          "if": {
+            "required": ["metric"],
+            "properties": {"metric": {"enum": ["operating_start", "operating_end", "interval"]}}
+          },
+          "then": {"required": ["line_id"]},
+          "else": {
+            "not": {"anyOf": [{"required": ["line_id"]}]},
+            "properties": {"reason": {"not": {"const": "interval_only_in_one_feed"}}}
+          }
+        },
+        {
+          "if": {
+            "required": ["metric"],
+            "properties": {"metric": {"enum": ["stop_departures", "direct_journeys"]}}
+          },
+          "then": {"properties": {"old": {"$ref": "#/$defs/total"}, "new": {"$ref": "#/$defs/total"}}},
+          "else": {"properties": {"old": {"$ref": "#/$defs/typical_value"}, "new": {"$ref": "#/$defs/typical_value"}}}
+        },
+        {
+          "if": {"required": ["confirmation"], "properties": {"confirmation": {"const": "confirmed"}}},
+          "then": {"properties": {"incomplete_lines": {"maxItems": 0}}}
+        },
+        {
           "if": {"required": ["comparable"], "properties": {"comparable": {"const": true}}},
           "then": {
             "required": ["change"],
             "not": {"anyOf": [{"required": ["reason"]}]},
             "properties": {
+              "confirmation": {"enum": ["final", "confirmed"]},
               "incomplete_lines": {"maxItems": 0},
               "old": {"required": ["state"], "properties": {"state": {"enum": ["value", "no_service"]}}},
               "new": {"required": ["state"], "properties": {"state": {"enum": ["value", "no_service"]}}}
@@ -376,18 +471,53 @@
         }
       ]
     },
+    "dates_served": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dates_served", "dates_total"],
+          "properties": {
+            "dates_served": {"type": "integer", "minimum": 0},
+            "dates_total": {"type": "integer", "minimum": 1}
+          }
+        }
+      ]
+    },
+    "never_served": {
+      "type": "object",
+      "required": ["dates_served"],
+      "properties": {"dates_served": {"const": 0}}
+    },
+    "served": {
+      "type": "object",
+      "required": ["dates_served"],
+      "properties": {"dates_served": {"minimum": 1}}
+    },
     "destination": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "id", "name", "scope", "day_type", "status", "incomplete_lines", "evidence"],
+      "required": [
+        "place",
+        "scope",
+        "day_type",
+        "old",
+        "new",
+        "status",
+        "confirmation",
+        "incomplete_lines",
+        "evidence"
+      ],
       "properties": {
-        "kind": {"enum": ["municipality", "foreign_place"]},
-        "id": {"type": "string", "minLength": 1},
-        "name": {"type": "string", "minLength": 1},
+        "place": {"$ref": "#/$defs/place"},
         "scope": {"enum": ["inside", "reachable"]},
         "day_type": {"enum": ["weekday", "saturday", "sunday"]},
+        "old": {"$ref": "#/$defs/dates_served"},
+        "new": {"$ref": "#/$defs/dates_served"},
         "status": {"enum": ["gained", "lost", "kept", "not_comparable"]},
-        "reason": {"$ref": "#/$defs/reason"},
+        "confirmation": {"$ref": "#/$defs/confirmation"},
+        "reason": {"$ref": "#/$defs/reason", "not": {"const": "interval_only_in_one_feed"}},
         "incomplete_lines": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
         "evidence": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/evidence"}
       },
@@ -395,10 +525,28 @@
         {
           "if": {"required": ["status"], "properties": {"status": {"const": "not_comparable"}}},
           "then": {"required": ["reason"]},
-          "else": {"not": {"anyOf": [{"required": ["reason"]}]}}
+          "else": {
+            "not": {"anyOf": [{"required": ["reason"]}]},
+            "properties": {
+              "confirmation": {"enum": ["final", "confirmed"]},
+              "incomplete_lines": {"maxItems": 0}
+            }
+          }
+        },
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "gained"}}},
+          "then": {"properties": {"old": {"$ref": "#/$defs/never_served"}, "new": {"$ref": "#/$defs/served"}}}
         },
         {
           "if": {"required": ["status"], "properties": {"status": {"const": "lost"}}},
+          "then": {"properties": {"old": {"$ref": "#/$defs/served"}, "new": {"$ref": "#/$defs/never_served"}}}
+        },
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "kept"}}},
+          "then": {"properties": {"old": {"$ref": "#/$defs/served"}, "new": {"$ref": "#/$defs/served"}}}
+        },
+        {
+          "if": {"required": ["confirmation"], "properties": {"confirmation": {"const": "confirmed"}}},
           "then": {"properties": {"incomplete_lines": {"maxItems": 0}}}
         }
       ]

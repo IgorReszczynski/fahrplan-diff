@@ -154,7 +154,7 @@ def procedure(line_scope, canton="TG"):
         "canton": canton,
         "timetable_year": 2028,
         "line_scope": line_scope,
-        "accepts_comments": False,
+        "status": "does_not_accept",
         "next_window": "test",
         "source_url": "https://example.org",
         "checked_on": dt.date(2026, 12, 31),
