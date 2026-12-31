@@ -56,7 +56,7 @@
       "additionalProperties": false,
       "required": ["answer", "usable_from", "answered_on", "reference"],
       "properties": {
-        "answer": {"const": "allowed"},
+        "answer": {"enum": ["allowed", "officially_released"]},
         "usable_from": {"$ref": "#/$defs/date"},
         "answered_on": {"$ref": "#/$defs/date"},
         "reference": {"type": "string", "minLength": 1}

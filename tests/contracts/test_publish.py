@@ -364,6 +364,12 @@ def objects(node, path=()):
 OPTIONAL = {"stop_name", "old_time_s"}
 
 
+@pytest.mark.parametrize("answer, accepted", [("allowed", True), ("officially_released", True), ("refused", False), ("unanswered", False)])
+def test_a_draft_page_names_what_opened_the_draft(answer, accepted):
+    page = changed(CHANGED, ["timetables", "new_draft_usage", "answer"], answer)
+    assert (errors("municipality", page) == []) is accepted
+
+
 @pytest.mark.parametrize("case", VALID)
 def test_every_field_is_required_and_no_unknown_field_is_accepted(case):
     schema, document = VALID[case]

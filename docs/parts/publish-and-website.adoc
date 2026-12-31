@@ -22,7 +22,7 @@ The first group is checked by `tests/contracts/test_publish.py` and `test_consul
 . A loss needs a line with status `complete`. This holds for change events, for lost direct destinations and for every comparable number.
 . Every result names its evidence. Unknown fields are rejected, so a number cannot enter through a new field.
 . "Nothing changed" needs all lines complete, all numbers equal and no unexplained rows. It is a claim like any other.
-. A comparison with a draft is published only if the SKI allowed it for that timetable year and the release is not earlier than the permitted day.
+. A comparison with a draft is published only from the day on which the SKI allows it for that timetable year, or on which the BAV has released the data for public use. A refusal closes the year again.
 . An unchecked canton has the state `unchecked`, with no channel and no dates.
 . Page and tables use the same codes. The test reads the lists from both sides.
 
@@ -96,7 +96,7 @@ Invented example: line 999 loses its 22:30 departure in Testwil, Fahrplanfeld 80
 
 |A comparable number may not rest on an incomplete line |A sum hides which line is missing |A certain gain on such a line shows no difference |L5 delivers numbers per line, so fewer sums are blocked
 |`unchecked` is a stored state |A missing row looks like a bug or like "no" |52 rows per year must be maintained |One official register of all procedures
-|Permission is stored per timetable year, and only an answer from the SKI opens it |Every file of a year has the same legal question |Archived drafts are held too until the answer covers them |The owner accepts the release date in the BAV letter as an answer
+|Permission is stored per timetable year. An answer from the SKI or the official release day of the BAV opens it. |Every file of a year has the same legal question |Without an answer, the 2028 draft stays closed during the whole consultation |A refusal by the SKI, or a different release day
 |Evidence is a separate file, loaded on click |Most visitors never open it |A second request, and more files |The measurement in package 3
 |German first |The pilot is Thurgau |French and Italian speakers wait |The pilot moves to another language region
 |===

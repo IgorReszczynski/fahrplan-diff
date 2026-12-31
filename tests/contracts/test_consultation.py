@@ -32,6 +32,7 @@ ALLOWED = {
     "reference": "test",
 }
 UNANSWERED = {"timetable_year": 2028, "answer": "unanswered"}
+RELEASED = {**ALLOWED, "answer": "officially_released", "usable_from": dt.date(2027, 6, 17)}
 REFUSED = {**ALLOWED, "answer": "refused", "usable_from": None}
 
 REJECTED = {
@@ -47,6 +48,8 @@ REJECTED = {
     "unchecked canton with a comment channel": ("canton_procedure", UNCHECKED, {"channel_url": "https://example.org"}),
     "canton that does not exist": ("canton_procedure", UNCHECKED, {"canton": "XX"}),
     "permission without its first day": ("draft_usage_answer", ALLOWED, {"usable_from": None}),
+    "official release without its day": ("draft_usage_answer", RELEASED, {"usable_from": None}),
+    "official release without a reference": ("draft_usage_answer", RELEASED, {"reference": None}),
     "permission without a reference": ("draft_usage_answer", ALLOWED, {"reference": None}),
     "permission without the day of the answer": ("draft_usage_answer", ALLOWED, {"answered_on": None}),
     "open question with a first day of use": ("draft_usage_answer", UNANSWERED, {"usable_from": dt.date(2027, 5, 24)}),
@@ -80,6 +83,12 @@ def test_draft_comparison_is_held_without_permission_for_its_year(con, answer):
 @pytest.mark.parametrize("day, expected", [(dt.date(2027, 5, 23), []), (dt.date(2027, 5, 24), ["c1"])])
 def test_draft_comparison_is_held_until_the_first_permitted_day(con, day, expected):
     insert(con, "draft_usage_answer", ALLOWED)
+    assert publishable(con, day) == expected
+
+
+@pytest.mark.parametrize("day, expected", [(dt.date(2027, 6, 16), []), (dt.date(2027, 6, 17), ["c1"])])
+def test_official_release_opens_the_draft_on_its_day(con, day, expected):
+    insert(con, "draft_usage_answer", RELEASED)
     assert publishable(con, day) == expected
 
 

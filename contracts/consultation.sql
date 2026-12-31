@@ -24,11 +24,11 @@ CREATE TABLE canton_procedure (
 
 CREATE TABLE draft_usage_answer (
   timetable_year INTEGER PRIMARY KEY,
-  answer TEXT NOT NULL CHECK (answer IN ('unanswered', 'allowed', 'refused')),
+  answer TEXT NOT NULL CHECK (answer IN ('unanswered', 'allowed', 'officially_released', 'refused')),
   usable_from DATE,
   answered_on DATE,
   reference TEXT,
-  CHECK ((answer = 'allowed') = (usable_from IS NOT NULL)),
+  CHECK ((answer IN ('allowed', 'officially_released')) = (usable_from IS NOT NULL)),
   CHECK ((answer = 'unanswered') = (answered_on IS NULL)),
   CHECK ((answer = 'unanswered') = (reference IS NULL))
 );
@@ -47,11 +47,11 @@ JOIN feed old_feed ON old_feed.feed_id = c.old_feed_id
 JOIN feed new_feed ON new_feed.feed_id = c.new_feed_id
 LEFT JOIN draft_usage_answer old_answer
   ON old_answer.timetable_year = old_feed.timetable_year
-  AND old_answer.answer = 'allowed'
+  AND old_answer.answer IN ('allowed', 'officially_released')
   AND old_answer.usable_from <= r.published_on
 LEFT JOIN draft_usage_answer new_answer
   ON new_answer.timetable_year = new_feed.timetable_year
-  AND new_answer.answer = 'allowed'
+  AND new_answer.answer IN ('allowed', 'officially_released')
   AND new_answer.usable_from <= r.published_on
 WHERE (old_feed.kind = 'final' OR old_answer.timetable_year IS NOT NULL)
   AND (new_feed.kind = 'final' OR new_answer.timetable_year IS NOT NULL);
