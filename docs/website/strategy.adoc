@@ -92,11 +92,11 @@ Quellen, Datenstand, Hinweis         Quellen, Datenstand, Hinweis
 
 == Words
 
-Rules: Swiss spelling with "ss", "Sie" where a form of address is needed, short main clauses. Clock times as "22.30 Uhr", after midnight as "00.15 Uhr (nach Mitternacht)". Departures per day are `value / dates_total` with one decimal, and without the decimal if it is zero. Thousands as 4’012. The day types are "Montag bis Freitag", "Samstag" and "Sonntag", with the note "Feiertage sind nicht enthalten."
+Rules: Swiss spelling with "ss", "Sie" where a form of address is needed, short main clauses. Clock times as "22.30 Uhr", after midnight as "00.15 Uhr (nach Mitternacht)". Departures per day are `value / dates_total` with one decimal, and without the decimal if it is zero. If both sides are 100 or more, both are rounded to whole numbers. A difference is always calculated from the two shown values. Thousands as 4’012. The day types are "Montag bis Freitag", "Samstag" and "Sonntag", with the note "Feiertage sind nicht enthalten."
 
 === Main statement
 
-The first row that fits wins. The direction is the sign of `stop_departures.change` over the three day types, after rounding to the shown decimal. `service_ended` counts as fewer, `service_started` as more. An unconfirmed draft has no `change`. There the site compares `value / dates_total` of both sides, uses the result only to choose the row, and shows no difference.
+The first row that fits wins. The direction comes from the shown departures per day of the three day types. A day type counts as fewer or more if the two values differ by at least one departure a day. If none does, the direction is "almost equal". One departure a day is a trial limit for the preview, see <<open,open decisions>>. `service_ended` counts as fewer, `service_started` as more. An unconfirmed draft has no `change`. There the site compares `value / dates_total` of both sides, uses the result only to choose the row, and shows no difference.
 
 [%header,cols="3,3,5"]
 |===
@@ -106,14 +106,14 @@ The first row that fits wins. The direction is the sign of `stop_departures.chan
 |`unchanged_where_comparable` |"Keine Änderung auf den vergleichbaren Linien" |"Nicht vergleichen können wir: {Linien}."
 |Draft, `not_confirmed`, both values there, fewer |"Der Entwurf zeigt weniger Abfahrten, nicht bestätigt" |"Im Entwurf können Linien oder Fahrten fehlen. Ob das Angebot wirklich kleiner wird, ist offen."
 |The same, more |"Der Entwurf zeigt mehr Abfahrten, nicht bestätigt" |"Ob diese Abfahrten wirklich kommen, ist offen. Der Entwurf kann noch ändern."
-|The same, mixed or equal |"Der Entwurf zeigt je nach Tag mehr oder weniger Abfahrten, nicht bestätigt", or "gleich viele Abfahrten" |"Im Entwurf können Linien oder Fahrten fehlen."
+|The same, mixed or almost equal |"Der Entwurf zeigt je nach Tag mehr oder weniger Abfahrten, nicht bestätigt", or "Der Entwurf zeigt fast gleich viele Abfahrten, nicht bestätigt" |"Im Entwurf können Linien oder Fahrten fehlen."
 |Draft, `confirmed`, comparable |"Weniger Abfahrten im Entwurf, bestätigt" (or "Mehr") |"Für alle bisherigen Linien liegt eine Bestätigung vor, die letzte vom {on}. Der Entwurf kann noch ändern."
 |`not_comparable` |Draft: "Mit diesem Entwurf nicht vergleichbar". Final: "Diese zwei Fahrpläne sind nicht vergleichbar" |{reason}, then "Die Werte für {A} stehen unten."
 |`changed`, total not comparable |"Änderungen gefunden, Gesamtzahl nicht vergleichbar" |{reason}
 |`changed`, no service left on any day type |"Keine Abfahrten mehr im Fahrplan {N}" |"{A} waren es von Montag bis Freitag im Schnitt {a} pro Tag." (first day type that had service)
 |`changed`, fewer or more |"Weniger Abfahrten als {A}", "Mehr Abfahrten als {A}" |"Von Montag bis Freitag sind es im Schnitt {b} Abfahrten pro Tag statt {a}." (first day type with a change)
 |`changed`, mixed |"Je nach Tag mehr oder weniger Abfahrten als {A}" |"Mehr: {Tage}. Weniger: {Tage}."
-|`changed`, equal |"Gleich viele Abfahrten wie {A}, aber einzelne Änderungen" |"Was sich ändert, steht weiter unten."
+|`changed`, almost equal |"Fast gleich viele Abfahrten wie {A}" |"Der Unterschied ist an jedem Tag kleiner als eine Abfahrt. Was sich ändert, steht weiter unten."
 |===
 
 A sentence for a day type without service says "Am Samstag fährt {N} nichts mehr.", for a new one "Am Samstag gibt es neu Abfahrten."
@@ -122,9 +122,11 @@ A sentence for a day type without service says "Am Samstag fährt {N} nichts meh
 [%header,cols="3,3,5"]
 |===
 |Draft, then final |Headline |Sentence below
-|Fewer, then not fewer |"Dieser Rückgang kam nicht" |"Der Entwurf vom {published_on} zeigte weniger Abfahrten als {A}. Der definitive Fahrplan hat nicht weniger. Warum, sagen die Daten nicht."
+|Fewer, then almost equal |"Dieser Rückgang kam nicht" |"Der Entwurf vom {published_on} zeigte weniger Abfahrten als {A}. Der definitive Fahrplan hat fast gleich viele. Warum, sagen die Daten nicht."
+|Fewer, then more |"Dieser Rückgang kam nicht" |"Der Entwurf vom {published_on} zeigte weniger Abfahrten als {A}. Der definitive Fahrplan hat nicht weniger. Warum, sagen die Daten nicht."
 |The same direction in both |"Auch der definitive Fahrplan hat weniger Abfahrten", or "mehr Abfahrten" |"Die Zahlen können sich trotzdem unterscheiden."
-|More, then not more |"Die zusätzlichen Abfahrten kamen nicht" |"Der definitive Fahrplan hat nicht mehr Abfahrten als {A}. Warum, sagen die Daten nicht."
+|More, then almost equal |"Die zusätzlichen Abfahrten kamen nicht" |"Der definitive Fahrplan hat fast gleich viele Abfahrten wie {A}. Warum, sagen die Daten nicht."
+|More, then fewer |"Die zusätzlichen Abfahrten kamen nicht" |"Der definitive Fahrplan hat nicht mehr Abfahrten als {A}. Warum, sagen die Daten nicht."
 |===
 
 In every other case the headline is "Was der Entwurf zeigte", with both values and no conclusion. "Warum, sagen die Daten nicht" stays. A planned cut may have been withdrawn, and the file may have been incomplete. The audit cannot tell the two apart. Below it stand the lines with the status `absent_*`: "Nicht im Entwurf enthalten: Linie {name}." That one line replaces another is not in the schema, so the page does not say it.
@@ -135,7 +137,7 @@ In every other case the headline is "Was der Entwurf zeigte", with both values a
 |State |Word |Sentence |Look
 |`no_service` |"kein Angebot" |"An diesem Tag fährt nichts." |Empty paper beside the seam
 |`unknown` |"unbekannt" |"Die Daten sagen dazu nichts." |The whole side is hatched, because any value is possible
-|Not confirmed |"nicht bestätigt" |Reason and open lines |Dashed outline without a fill
+|Not confirmed |"nicht bestätigt" |Reason and open lines |Broken marks. For the plain field a dashed outline without a fill
 |===
 
 Never "0", "–", "k. A." or an empty cell for any of the three.
@@ -192,7 +194,7 @@ Never "0", "–", "k. A." or an empty cell for any of the three.
 
 Yes for fields, outline and states. Only partly for the marks. *No for a drawing of every departure*, which would be the better graphic: the municipality file has totals, first and last times, but no list of departures. The evidence file has times, but the contract asks for only one row per side, so it may not hold all departures and must not be drawn.
 
-* *Decision for the preview, 31 December 2026:* the preview gets one more file per municipality and comparison, outside the contract. It lists for each day type and side every minute with a departure, and on how many dates it holds. The drawing then sets one mark per departure at its minute and stacks marks of the same moment outwards from the seam. The two sides are drawn independently, so no mark says "gone" or "new": that would need the matching of trips. Many marks merge into an area by themselves. Without the file the plain field is drawn. If the drawing proves itself, the list goes into the contract. The caption then says "Jeder Strich ist eine Abfahrt" and leaves out its last sentence.
+* *Decision for the preview, 31 December 2026:* the preview gets one more file per municipality and comparison, outside the contract. It lists for each day type and side every minute with a departure, and on how many dates it holds. The drawing then sets one mark per departure at its minute and stacks marks of the same moment outwards from the seam. The two sides are drawn independently, so no mark says "gone" or "new": that would need the matching of trips. Many marks merge into an area by themselves. Without the file the plain field is drawn. If the drawing proves itself, the list goes into the contract. The caption is then "Links {A}, rechts {N}. Jeder Strich ist eine Abfahrt. Kürzere Striche fahren nicht an allen Tagen. Je breiter, desto mehr Abfahrten um diese Zeit." The words that link:design-system.adoc[the design system] lists as proposals are accepted.
 * *If first or last departure is missing or unknown on one side:* mirrored bars without a time axis, one row per day type, and "Erste und letzte Abfahrt sind unbekannt." No invented length of the day.
 * *Later:* the plain field becomes one line per departure at its minute. This needs a new list per day type and side: `time_s`, number of dates, kept, gone, new or moved, and evidence. It must not be counts per hour: a bus that moves from 08:59 to 09:01 would look like a loss in one hour. This is why link:../parts/municipal.adoc[the municipal design] forbids counts per time band. A town like Ostermundigen has thousands of departures a day, where the lines merge into an area. The file size has to be measured first.
 
@@ -221,6 +223,7 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 * Alarm: no warning triangles, no red numbers, no "Kahlschlag", "gestrichen", "verliert" or "Abbau". No claim about why an operator changed something.
 * A difference, arrow or old outline beside an unconfirmed draft value. Words such as "Gemeinde", "Kanton" or "öv-info" in the site name.
 
+[#open]
 == Missing data and open decisions
 
 [%header,cols="4,4,2"]
@@ -232,7 +235,7 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 |Start of validity of a timetable |The page shows the date of the file, not "gültig ab" |Schema
 |The line that replaces another |Only fixed text on "So funktioniert es" tells the story of lines 10 and 15 |Schema
 |`comment_procedures` exists only for the purpose `consultation` |Both preview comparisons have none, so block 6 is absent |By design
-|Limit below which a small difference counts as equal |The sign decides, after rounding to one decimal. A town with 4’000 departures may read "mehr" for a gain of 1. To settle: distribution of differences, final 2026 to final 2027 |Owner
+|Limit below which a small difference counts as almost equal |One departure a day, a trial value. Dozwil has 29.5 and 29.7, only because the years have different dates. A town with 4’000 departures still reads "mehr" for a gain of 1. To settle: distribution of differences, final 2026 to final 2027 |Owner
 |Two rules for departures per day: total divided by dates, or mean per weekday first (ADR 0004) |The site uses total divided by dates, as the schema does |L5
 |List of regional centres, address for error reports, name of the publisher |Destinations in alphabetical order. The other two are not in the preview, but needed before publication |Owner
 |===
