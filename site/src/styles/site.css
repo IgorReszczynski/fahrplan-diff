@@ -1077,6 +1077,10 @@ h1.statement + .sentence {
   margin-top: var(--space-3);
 }
 
+.words .specimen {
+  align-self: start;
+}
+
 @media (scripting: enabled) {
   .search {
     display: block;
