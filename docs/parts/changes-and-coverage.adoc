@@ -22,7 +22,12 @@ Writes:: All tables in link:../../contracts/l4_changes.sql[l4_changes.sql].
 |In a draft, a line is `complete` only if its operator or a canton confirmed it for exactly this file. |`l4_coverage_rule` computes every status again, `l4_confirmation`
 |A confirmation says whether something replaces the line, and names it. |`NOT NULL` on `has_replacement`, `l4_confirmation`
 |A confirmation holds no name of a person. |`CHECK` on `confirmed_by`: only `operator` or the code of a canton
+|An operator confirms only its own lines, a canton only lines that stop in it. |`l4_confirmation`, `l5_confirming_canton`
+|A line named as the replacement has trips in the draft. |`l4_confirmation`
+|No answer is dated after the release that uses it. |`l7_confirmation_date`
 |Every change is in an event or in `residual`, never in both. |`l4_changes_accounted`
+|A match with several changes names each of them: a skipped stop, an added stop, other times, another use of a stop. |`l4_every_part_of_a_change`
+|A departure that moves past midnight is neither removed, added nor replaced. |`l4_across_midnight`
 |Event type, line, day type and number of dates agree with the matches. |`l4_event_type`, `l4_event_dates`
 |A trip that only runs on other dates is no removed trip. |`l4_moved_dates`
 |An event about an old trip has a row from the old file, and the same for new. |`l4_event_evidence`
@@ -41,7 +46,8 @@ The first rule that fits decides.
 |Status |Rule
 
 |`line_match_uncertain` |The line has no match row, or one of its match rows is not certain.
-|`complete` |The new file has the role of a final timetable.
+|`absent_unexplained` |The new file is a final timetable, the line has no counterpart, and its operator has no trip in this file at all. The operator number may have changed, or the file may lack the operator.
+|`complete` |The new file is a final timetable, for any other line.
 |`absent_voluntary` |The line has no counterpart, its operator has no trip in this draft, and in at least two earlier years the operator was missing in the draft and present in the final. It was in none of the earlier drafts.
 |`absent_unexplained` |The line has no counterpart, for any other reason.
 |`replacement_not_in_draft` |A confirmation names a new line that is not in the draft.
@@ -66,9 +72,11 @@ Then the scope is applied. If a line shares a scope with an uncertain line, it b
 
 === Events
 
-A matched pair gives a shift, a faster or slower trip, or a skipped call. An unmatched whole trip is removed, an unmatched part is shortened. `trip_replaced` pairs a lost trip with a new one at a very different time, so the net count stays right. A lost through service has its own type.
+A matched pair gives a shift, a faster or slower trip, or a skipped call. If the bus still stops at the same time but passengers can no longer board or get off, or the trip becomes an interval service, the event is `call_use_changed`. An unmatched whole trip is removed, an unmatched part is shortened. `trip_replaced` pairs a lost trip with a new one at a very different time, so the net count stays right. A lost through service has its own type.
 
 On an incomplete line, "leaves 20 minutes later" would hide a claim: the old train is gone. The type is then `nearest_trip_differs`. A missing trip is `not_in_draft`.
+
+A trip at 24:05 on Friday and one at 00:05 on Saturday are the same departure. L3 matches within one date and leaves both unmatched. Until package 3 can join them, they go to `residual`.
 
 Example, invented: line S99 has 34 trains in the old file and 32 in the draft. As a railway it is `trips_may_be_missing`. The result is two events `not_in_draft`. The database refuses `trip_removed`.
 

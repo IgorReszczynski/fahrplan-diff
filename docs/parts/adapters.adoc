@@ -28,6 +28,8 @@ Column rules are constraints. Rules over several rows are queries in `contracts/
 |"split" and "join" mean two links on the same date. |`l2_trip_link_kind`
 |The feed records from when its identifier schema applies. |`l2_feed_without_schema_date`
 |Two exports of one timetable have the same content. |`l2_same_timetable_differs`
+|A file is either a draft or a final timetable, of one year. |`l2_one_file_one_role`
+|Every row names the file of its own feed. |`l2_row_of_another_file`
 |===
 
 == How it works

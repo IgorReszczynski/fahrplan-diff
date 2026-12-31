@@ -42,6 +42,11 @@ Constraints reject a single false row. The files in `contracts/checks/` are quer
 |A small move across a boundary changes nothing |link:../../contracts/checks/l5_joint_stop.sql[l5_joint_stop]
 |A comparable value holds on enough dates |link:../../contracts/checks/l5_date_share.sql[l5_date_share]
 |The list of lines is the one that follows from the calls, on both sides, through trains included |link:../../contracts/checks/l5_municipality_line.sql[l5_municipality_line]
+|Departures, first and last departure are the ones that follow from the calls |link:../../contracts/checks/l5_departures.sql[l5_departures] computes them again from L2
+|Direct destinations and their dates are the ones that follow from the calls |link:../../contracts/checks/l5_destinations.sql[l5_destinations] computes them again from L2
+|A municipality with a line has departures, first and last departure for all three day types, and a lift its hours and interval. A missing value is stored as "unknown" |link:../../contracts/checks/l5_missing_result.sql[l5_missing_result]
+|Only a line with intervals in a timetable is listed as a lift |link:../../contracts/checks/l5_interval_line.sql[l5_interval_line]
+|Every change event belongs to a place |link:../../contracts/checks/l5_event_without_place.sql[l5_event_without_place]
 |A result that is not confirmed is never comparable |CHECK in every result table
 |Comparability, confirmation and reason agree with the coverage status in L4 |link:../../contracts/checks/l5_line_coverage.sql[l5_line_coverage]
 |Clock times lie in one operating day |link:../../contracts/checks/l5_clock_value.sql[l5_clock_value]
@@ -70,13 +75,13 @@ The statuses `unconfirmed`, `replacement_not_in_draft` and `trips_may_be_missing
 
 Example data in this section is invented, except St. Urban.
 
-Last call:: A call is a departure if passengers can board and the same trip has a later call where they can get off. The https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/[official GTFS example] gives the last stop of a trip a departure time and allows boarding, so the raw flag is not enough.
+Last call:: A call is a departure if passengers can board and the same trip has a later call where they can get off. The last call counts too if a trip link continues it. The https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/[official GTFS example] gives the last stop of a trip a departure time and allows boarding, so the raw flag is not enough.
 Two lines joined into one:: Line A ends in the village 40 times a day, line B starts there 40 times. Next year they run as one line. Departures stay 40 a day. The number of trips falls from 80 to 40, so "trips serving the municipality" is not a metric here. A direct journey follows `trip_link`, so a renumbered through train stays one journey.
 Headway:: The key holds a place and one direction. Buses leave at :00 and :30 one way, at :15 and :45 the other way. Next year both leave at :00 and :30. The pooled median interval falls from 15 to 0 minutes. The mean wait per direction stays at 900 seconds.
 Edge of a time band:: The mean wait is the average time until the next departure, over all moments of the band. Departures at :29 and :59; one moves from 08:59 to 09:01. The count for 07:00 to 09:00 falls from 4 to 3. The mean wait goes from 900 to 916 seconds. The next departure may lie after the band or on the next day.
 Stop that moves 40 m:: Both sides get the place of the new position if the station is matched and the move is at most `joint_stop_shift_m`. A longer move counts as a loss for the old municipality, next to the `stop_moved` event.
-Lifts:: A line with a row in `trip_frequency` in one of the two feeds is left out of departures, journeys and waits on both sides. It is reported as hours of operation with its interval, and its coverage does not block the totals. The GTFS feeds carry these rows only https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/[since February 2026], so many cable cars change from trips to intervals between two years. The reason is then `interval_only_in_one_feed`, and the totals of the municipality stay comparable.
-Station across the border:: The station St. Urban serves a village in the canton of Lucerne and lies 135 m inside Roggwil BE (edition of 1 January 2027). Its departures count for Roggwil. The page of Pfaffnau, the municipality of the village, can show them only with the scope `reachable`. Until L6 exists, the page says that stations outside the municipality are not included.
+Lifts:: A line with a row in `trip_frequency` in one of the two feeds is left out of departures, journeys, direct destinations and waits on both sides. The view `interval_line` reads this from the timetable and from the matched line, so a wrong row in `interval_service` cannot take a line out of the totals. It is reported as hours of operation with its interval, and its coverage does not block the totals. The GTFS feeds carry these rows only https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/[since February 2026], so many cable cars change from trips to intervals between two years. The reason is then `interval_only_in_one_feed`, and the totals of the municipality stay comparable.
+Station across the border:: The station St. Urban serves a village in the canton of Lucerne and lies 135 m inside Roggwil BE (edition of 1 January 2027). Its departures count for Roggwil. The page of Pfaffnau, the municipality of the village, can show them only with a scope `reachable`, which L6 will add. Until then, the page says that stations outside the municipality are not included.
 After midnight:: 24:15 on Saturday and 00:15 on Sunday are the same moment and fall in the same operating day. The stored value is 87,300 seconds in both cases.
 
 === Last direct connection
@@ -85,11 +90,11 @@ After midnight:: 24:15 on Saturday and 00:15 on Sunday are the same moment and f
 
 === What L6 has to deliver
 
-L6 adds rows and changes no L5 table. It provides:
+The contract knows only the scope `inside`. A row for stations outside could not be checked by anything today, so the database refuses it. L6 adds the value `reachable` together with the checks for it. It provides:
 
 * `walk_access(ref_date, bfs_nr, feed_id, stop_uid, walk_s)`, with extract date and method. This stays in its own file under the https://opendatacommons.org/licenses/odbl/1-0/[ODbL], because it is computed from OpenStreetMap. L5 stores no walking time.
 * For L5: the pairs of municipality and station within a chosen walking time. L5 computes the same metrics for the stations inside plus these, with the scope `reachable`. Whether those rows fall under the ODbL is a question for a lawyer. Until it is answered they are published in the L6 file.
-* Its own table for travel times and "last way home", and the rows of `municipality_line` for the scope `reachable`. The check on coverage already keeps the two scopes apart.
+* Its own table for travel times and "last way home", and the rows of `municipality_line` for the scope `reachable`. The check on coverage already compares the scope.
 
 == Decisions
 
@@ -117,6 +122,7 @@ L6 adds rows and changes no L5 table. It provides:
 |`day_cut_s` |Departures per clock minute, all dates. Take the emptiest minute |L5
 |Limits of the time bands |Interviews, and the bands the canton uses |Owner
 |Boat landings |Four Thurgau landings (Mammern, Ermatingen, Güttingen, Uttwil) lie in the polygon "Bodensee (TG)", which is no municipality. List all cases per edition |L5, by hand
+|Run time of `l5_departures` and `l5_destinations` |Both read every call of both years. Tested on small invented timetables only. Measure on Thurgau, then on all of Switzerland |L5
 |Places for foreign stations |Number of foreign stations with a direct link to Thurgau |L5
 |Who answers a comment on a line that crosses a canton border |Ask the canton of Thurgau |Owner
 |===
@@ -144,7 +150,7 @@ The owner chooses. `regional_centre` stores the list with its source, so more th
 
 |1. Load boundaries and register (v0.3) |In: swissBOUNDARIES3D editions, https://www.agvchapp.bfs.admin.ch/file/txt/dz-b-00.04-hgv-01.zip[BFS register file]. Out: `municipality`, `municipality_crosswalk`, `place` for Switzerland |Editions 2026-01 and 2027-01 load with 2,110 and 2,098 municipalities, only the object type `Gemeindegebiet` is taken, so lakes are left out, Moutier leads from 700 to 6831 |Foreign places |L0
 |2. Place the stations (v0.3) |In: `stop`, `stop_match`, `place`. Out: `municipal_status`, `stop_place`, foreign places, report on `joint_stop_shift_m` |Three L5 checks (status date, unassigned stop, joint stop) are empty for final 2026 to final 2027, all stations in Liechtenstein have a foreign place, St. Urban lies in Roggwil BE, and differences from the municipality number in the federal stop list are explained |Walking distance |1, L3 stops
-|3. Values per date (v0.3) |In: calls, trip links, frequencies, day types. Out: one value per date and metric, report on `day_cut_s` and both shares |Each case under "Definitions that avoid a false loss" is a test with two small feeds, and a feed compared with itself shows no difference |Comparison |2, L3 day types
+|3. Values per date (v0.3) |In: calls, trip links, frequencies, day types. Out: one value per date and metric, report on `day_cut_s` and both shares |Each case under "Definitions that avoid a false loss" is a test with two small feeds, and a feed compared with itself shows no difference. `place_metric`, `place_wait` and `interval_service` are computed again from L2 by a check, as departures and destinations are now |Comparison |2, L3 day types
 |4. Comparison and destinations (v0.3) |In: values per date, `coverage`, thresholds the owner has set. Out: `municipality_line`, the five result tables and `evidence` |All L5 checks are empty, swapping the feeds swaps gained and lost, and the owner has read ten municipalities |Web output |3, L4 coverage
 |5. Numbers from a draft (v0.4) |In: archived draft 2027 and final 2027, coverage from L4. Out: draft results with their confirmation, report on false losses |l5_line_coverage is empty. No number is comparable, because nobody confirmed lines for 2027. A second run treats every line in the draft as confirmed, and each loss it shows is found in the final timetable or explained |Asking the operators |4, L4 confirmations
 |6. Regional centres (v0.4) |In: the list the owner chose. Out: `regional_centre` |Every Thurgau municipality has a centre or a recorded reason why not |Last way home with a change |1, owner decision

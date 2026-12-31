@@ -28,6 +28,10 @@ Each rule is a key or a query in `contracts/checks/`. A query returns the rows t
 |A line match is certain only with enough overlap and a clear lead over the second best. The route key alone proves nothing. |`l3_line_certain`
 |A line is certainly ended only if no likely successor is listed. |`l3_line_certain`
 |A trip is not unmatched on both sides because its lines were compared apart. |`l3_same_trip_elsewhere`
+|Two stops with the same number, the same SLOID, a listed succession, or the same name close by are not both unmatched. |`l3_unmatched_stop_pair`
+|Two trips of one group of dates that serve two stations in the same order are not both unmatched. They are at least a replaced pair. |`l3_unmatched_trip_pair`
+|A lift that runs at intervals is never matched like a single trip. |`l3_interval_trip`
+|A public holiday of the canton is no weekday and no Saturday. Only a listed holiday may be excluded as one, and each list holds 1 August. |`l3_public_holiday`
 |A comparison names two files with a settled role. |`l3_comparison_role`, `l3_snapshot_date`
 |Every evidence reference has a source row, in all tables of all parts. |`l3_evidence_missing`, which reads the table list from the catalogue
 |===
@@ -125,7 +129,7 @@ All limits are columns of `matching_rule`. They have no default, so a run withou
 |Limit for "moved" |Distances of stops with the same number, final 2026 against 2027, plus a hand check. Atlas rounds all coordinates around January 2027. |Package 2
 |Limits for line overlap and lead |100 pairs labelled by hand, taken from the uncertain ones and from pairs where key and overlap disagree. Without labels the error rate is unknown. |Package 3, then the owner
 |Do line matches from HRDF look the same? |The same measurement on both formats of one draft |Package 3
-|Shift limit and cost of a skipped call |False and missed matches on labelled trips |Package 6
+|Shift limit and cost of a skipped call |False and missed matches on labelled trips. The contract has no lower bound: with a limit of 0 seconds every shift becomes a replaced trip, and no check objects. |Package 6
 |Limit for date offsets |Movement of non-school dates between two years |Package 4
 |Size of scopes for railways |Trips per scope in both final files |Package 3
 |Source for public holidays per canton |Compare an official list with dates on which weekday lines run like on Sunday |Package 4

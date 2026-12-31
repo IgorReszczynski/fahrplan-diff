@@ -26,6 +26,8 @@ The first group is checked by `tests/contracts/test_publish.py` and `test_consul
 . Every result names its evidence. Unknown fields are rejected, so a number cannot enter through a new field.
 . "Nothing changed" needs all lines complete, all numbers equal and no unexplained rows. It is a claim like any other.
 . A comparison with a draft is published only from the day on which the SKI allows it for that timetable year, or on which the BAV has released the data for public use. A refusal closes the year again.
+. For a consultation only the newest draft counts. The view `superseded_draft` finds a draft with a newer version, also if only a newer file was fetched under the same address. Such a comparison is not published.
+. "Nothing changed" also needs the departures of all three day types. A page without any line is allowed only for a municipality without a stop.
 . An unchecked canton has the state `unchecked`, with no channel and no dates.
 . Page and tables use the same codes. The test reads the lists from both sides.
 
@@ -33,7 +35,9 @@ The first group is checked by `tests/contracts/test_publish.py` and `test_consul
 |===
 |Rule |Check
 
-|`change.value` equals new minus old. Evidence, line and file references point to existing entries. JSON Schema cannot compare two fields. |Package 2
+|A change equals new minus old. For a total it is the difference per date. JSON Schema cannot compare two fields. |Package 2
+|Evidence, line and file references point to existing entries. |Package 2
+|The page lists every event that `event_place` gives for the municipality, and `unexplained` agrees with the rows of `residual`. |Package 2
 |All 26 cantons have a row for both line scopes |Package 1
 |Independence notice, error link, data version, sources and changelog link on every page. The notice also ends the comment draft. |Packages 4 and 6
 |No coat of arms, operator logo or Swiss cross: every image is on an allow list |Package 4
@@ -127,7 +131,7 @@ Invented example: line 999 loses its 22:30 departure in Testwil, Fahrplanfeld 80
 |Package |Input |Output |Done when |Depends on
 
 |1. Canton register (v0.4) |Official pages of 26 cantons |52 rows for 2028, unchecked where no source was found |A check fails if one row is missing. Thurgau and Zurich match their sources. |Nothing
-|2. Exporter (v0.4) |Tables L2 to L5, `publishable_comparison` |Municipality files and index |Differences and references are checked. The difference of a total is taken per date. A held comparison gives an error and no file. Two runs give equal bytes. |1, L5 numbers
+|2. Exporter (v0.4) |Tables L2 to L5, `publishable_comparison` |Municipality files and index |Differences, references and the list of events are checked, each with a planted error. The difference of a total is taken per date. A held comparison gives an error and no file. Two runs give equal bytes. |1, L5 numbers
 |3. Evidence and size (v0.4) |Two final timetables, Canton Thurgau |Evidence files and a size report |For each municipality: rows, bytes, bytes after gzip, with median and largest. National estimate = canton bytes times national calls divided by canton calls, repeated with a second, different canton. The sum includes pages and map. The owner then decides on hosting. |2
 |4. Site frame and search (v0.4) |Index file |Layout, search with former names, sources, privacy, changelog |Every page passes the notice, image and axe-core checks. The privacy page says that https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages[GitHub logs visitor IP addresses]. |2
 |5. Municipality page (v0.4) |Municipality and evidence files |The page in the order above |One browser test per headline and per canton state. Each number opens its rows by keyboard. |3, 4
