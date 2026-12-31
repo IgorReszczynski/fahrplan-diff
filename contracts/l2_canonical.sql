@@ -3,6 +3,8 @@ CREATE TABLE feed (
   timetable_year INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('final', 'draft')),
   format TEXT NOT NULL CHECK (format IN ('gtfs', 'hrdf', 'netex')),
+  format_version TEXT NOT NULL,
+  published_on DATE NOT NULL,
   valid_from DATE NOT NULL,
   valid_to DATE NOT NULL,
   source_file_hash TEXT NOT NULL REFERENCES raw_file (file_hash),
@@ -26,7 +28,7 @@ CREATE TABLE stop (
   stop_uid TEXT NOT NULL,
   level TEXT NOT NULL CHECK (level IN ('station', 'platform')),
   parent_uid TEXT,
-  sloid TEXT,
+  sloid TEXT CHECK (sloid LIKE 'ch:1:sloid:%'),
   stop_number INTEGER,
   name TEXT NOT NULL,
   platform TEXT,
@@ -47,12 +49,23 @@ CREATE TABLE line (
   operator_id TEXT NOT NULL,
   public_name TEXT NOT NULL,
   mode TEXT NOT NULL,
-  fahrplanfeld TEXT,
+  slnid TEXT,
   source_file_hash TEXT NOT NULL,
   source_row_ref TEXT NOT NULL,
   pipeline_version TEXT NOT NULL,
   PRIMARY KEY (feed_id, line_uid),
   FOREIGN KEY (feed_id, operator_id) REFERENCES operator (feed_id, operator_id)
+);
+
+CREATE TABLE line_fahrplanfeld (
+  feed_id TEXT NOT NULL,
+  line_uid TEXT NOT NULL,
+  fahrplanfeld TEXT NOT NULL,
+  source_file_hash TEXT NOT NULL,
+  source_row_ref TEXT NOT NULL,
+  pipeline_version TEXT NOT NULL,
+  PRIMARY KEY (feed_id, line_uid, fahrplanfeld),
+  FOREIGN KEY (feed_id, line_uid) REFERENCES line (feed_id, line_uid)
 );
 
 CREATE TABLE pattern (
@@ -72,12 +85,26 @@ CREATE TABLE trip (
   pattern_uid TEXT NOT NULL,
   service_uid TEXT NOT NULL,
   sjyid TEXT,
-  origin TEXT NOT NULL CHECK (origin IN ('scheduled', 'expanded_frequency')),
   source_file_hash TEXT NOT NULL,
   source_row_ref TEXT NOT NULL,
   pipeline_version TEXT NOT NULL,
   PRIMARY KEY (feed_id, trip_uid),
   FOREIGN KEY (feed_id, pattern_uid) REFERENCES pattern (feed_id, pattern_uid)
+);
+
+CREATE TABLE trip_frequency (
+  feed_id TEXT NOT NULL,
+  trip_uid TEXT NOT NULL,
+  start_s INTEGER NOT NULL CHECK (start_s >= 0),
+  end_s INTEGER NOT NULL,
+  headway_s INTEGER NOT NULL CHECK (headway_s > 0),
+  exact BOOLEAN NOT NULL,
+  source_file_hash TEXT NOT NULL,
+  source_row_ref TEXT NOT NULL,
+  pipeline_version TEXT NOT NULL,
+  PRIMARY KEY (feed_id, trip_uid, start_s),
+  FOREIGN KEY (feed_id, trip_uid) REFERENCES trip (feed_id, trip_uid),
+  CHECK (start_s < end_s)
 );
 
 CREATE TABLE trip_link (
@@ -106,7 +133,7 @@ CREATE TABLE call (
   dep_s INTEGER CHECK (dep_s >= 0),
   can_board BOOLEAN NOT NULL,
   can_alight BOOLEAN NOT NULL,
-  on_request BOOLEAN NOT NULL,
+  on_request TEXT NOT NULL CHECK (on_request IN ('yes', 'no', 'unknown')),
   source_file_hash TEXT NOT NULL,
   source_row_ref TEXT NOT NULL,
   pipeline_version TEXT NOT NULL,

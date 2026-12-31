@@ -2,7 +2,9 @@ CREATE TABLE coverage (
   comparison_id TEXT NOT NULL REFERENCES comparison (comparison_id),
   old_line_uid TEXT NOT NULL,
   operator_id TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('present', 'absent_voluntary', 'absent_unexplained')),
+  status TEXT NOT NULL CHECK (status IN (
+    'complete', 'trips_may_be_missing', 'absent_voluntary', 'absent_unexplained', 'line_match_uncertain'
+  )),
   basis TEXT NOT NULL,
   evidence_id TEXT NOT NULL,
   PRIMARY KEY (comparison_id, old_line_uid),
@@ -25,15 +27,16 @@ CREATE TABLE change_event (
   new_ref TEXT,
   magnitude DOUBLE,
   magnitude_unit TEXT CHECK (magnitude_unit IN ('seconds', 'trips', 'calls', 'metres')),
-  coverage_status TEXT NOT NULL CHECK (coverage_status IN ('present', 'absent_voluntary', 'absent_unexplained')),
+  coverage_status TEXT,
   confidence DOUBLE NOT NULL CHECK (confidence BETWEEN 0 AND 1),
   evidence_id TEXT NOT NULL,
   pipeline_version TEXT NOT NULL,
   FOREIGN KEY (comparison_id, old_line_uid, coverage_status) REFERENCES coverage (comparison_id, old_line_uid, status),
   CHECK (old_ref IS NOT NULL OR new_ref IS NOT NULL),
-  CHECK (old_line_uid IS NOT NULL OR type NOT IN ('trip_removed', 'trip_shortened', 'call_removed', 'line_removed', 'not_in_draft')),
+  CHECK ((old_line_uid IS NULL) = (coverage_status IS NULL)),
+  CHECK (type NOT IN ('trip_removed', 'trip_shortened', 'call_removed', 'line_removed') OR (coverage_status IS NOT NULL AND coverage_status = 'complete')),
   CHECK ((magnitude IS NULL) = (magnitude_unit IS NULL)),
-  CHECK ((type = 'not_in_draft') = (coverage_status <> 'present'))
+  CHECK (type <> 'not_in_draft' OR (coverage_status IS NOT NULL AND coverage_status <> 'complete'))
 );
 
 CREATE TABLE residual (

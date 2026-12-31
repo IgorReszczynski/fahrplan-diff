@@ -2,19 +2,24 @@ CREATE TABLE comparison (
   comparison_id TEXT PRIMARY KEY,
   old_feed_id TEXT NOT NULL REFERENCES feed (feed_id),
   new_feed_id TEXT NOT NULL REFERENCES feed (feed_id),
+  purpose TEXT NOT NULL CHECK (purpose IN ('consultation', 'annual_change', 'backtest')),
   pipeline_version TEXT NOT NULL,
-  UNIQUE (old_feed_id, new_feed_id, pipeline_version)
+  UNIQUE (old_feed_id, new_feed_id, pipeline_version),
+  CHECK (old_feed_id <> new_feed_id)
 );
 
-CREATE TABLE comparable_day (
-  comparison_id TEXT NOT NULL REFERENCES comparison (comparison_id),
+CREATE TABLE day_type_member (
+  feed_id TEXT NOT NULL REFERENCES feed (feed_id),
   canton TEXT NOT NULL,
-  day_type TEXT NOT NULL CHECK (day_type IN ('weekday', 'saturday', 'sunday')),
-  old_date DATE NOT NULL,
-  new_date DATE NOT NULL,
-  stable BOOLEAN NOT NULL,
+  date DATE NOT NULL,
+  day_type TEXT NOT NULL CHECK (day_type IN ('weekday', 'saturday', 'sunday', 'excluded')),
+  exclusion TEXT,
+  shown_as_example BOOLEAN NOT NULL,
   method TEXT NOT NULL,
-  PRIMARY KEY (comparison_id, canton, day_type)
+  pipeline_version TEXT NOT NULL,
+  PRIMARY KEY (feed_id, canton, date),
+  CHECK ((day_type = 'excluded') = (exclusion IS NOT NULL)),
+  CHECK (day_type <> 'excluded' OR NOT shown_as_example)
 );
 
 CREATE TABLE stop_match (

@@ -21,6 +21,17 @@ CREATE TABLE municipality_crosswalk (
   PRIMARY KEY (old_bfs, new_bfs, valid_from)
 );
 
+CREATE TABLE regional_centre (
+  bfs_nr INTEGER NOT NULL,
+  centre_bfs_nr INTEGER NOT NULL,
+  ref_date DATE NOT NULL,
+  list_version TEXT NOT NULL,
+  basis TEXT NOT NULL,
+  PRIMARY KEY (bfs_nr, centre_bfs_nr, list_version),
+  FOREIGN KEY (bfs_nr, ref_date) REFERENCES municipality (bfs_nr, ref_date),
+  FOREIGN KEY (centre_bfs_nr, ref_date) REFERENCES municipality (bfs_nr, ref_date)
+);
+
 CREATE TABLE stop_municipality (
   feed_id TEXT NOT NULL,
   stop_uid TEXT NOT NULL,
@@ -42,8 +53,8 @@ CREATE TABLE municipality_metric (
   scope TEXT NOT NULL CHECK (scope IN ('inside', 'reachable')),
   day_type TEXT NOT NULL CHECK (day_type IN ('weekday', 'saturday', 'sunday')),
   metric TEXT NOT NULL CHECK (metric IN (
-    'trips_serving', 'stop_departures', 'first_departure', 'last_departure',
-    'last_arrival_from_centre', 'last_way_home', 'median_headway', 'longest_gap'
+    'journeys_serving', 'stop_departures', 'first_departure', 'last_departure',
+    'last_direct_from_centre', 'median_headway', 'longest_gap', 'operating_hours'
   )),
   qualifier TEXT NOT NULL,
   old_state TEXT NOT NULL CHECK (old_state IN ('value', 'no_service', 'unknown')),
@@ -52,8 +63,8 @@ CREATE TABLE municipality_metric (
   new_value DOUBLE,
   comparable BOOLEAN NOT NULL,
   reason TEXT CHECK (reason IN (
-    'outside_draft_coverage', 'unstable_day', 'low_match_confidence',
-    'municipal_status_changed', 'source_missing'
+    'outside_draft_coverage', 'trips_may_be_missing', 'low_match_confidence',
+    'municipal_status_changed', 'differs_between_dates', 'source_missing'
   )),
   evidence_id TEXT NOT NULL,
   pipeline_version TEXT NOT NULL,
