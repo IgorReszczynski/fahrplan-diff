@@ -91,6 +91,10 @@ Each departure is in the timetable for 2026 and in the final timetable for 2027,
 |07:04 |Falera, center |81 |Chur, Postautostation
 |===
 
+=== Sources
+
+Quelle / Bezugsort der Rohdaten: https://opentransportdata.swiss[opentransportdata.swiss]. The draft was a draft: it could change until the final timetable, and it did. All sources and terms are in link:../LICENCES.md[LICENCES.md].
+
 === Limits
 
 * One pair of years. The final timetable for 2025 is in an archive that excludes automated access.

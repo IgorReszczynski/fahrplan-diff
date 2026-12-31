@@ -36,6 +36,14 @@ Every part reads tables from the part before it and writes tables for the next o
 * "No service" and "unknown" are different states. A result with an unknown side cannot be marked as comparable.
 * A result without an evidence reference is rejected. Evidence rows point to a file hash and a row in that file.
 
+== Releases
+
+The work is split into https://github.com/IgorReszczynski/fahrplan-diff/milestones[seven releases], from the data audit to the timetable change on 12 December 2027.
+
+== Sources
+
+Every source with its terms and attribution is in link:LICENCES.md[LICENCES.md]. No licence for the code has been chosen yet.
+
 == Check it
 
 [source,sh]
