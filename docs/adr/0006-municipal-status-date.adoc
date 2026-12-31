@@ -1,0 +1,36 @@
+= ADR 0006: One municipal status for both years
+
+== Status
+
+Proposed
+
+== Context
+
+A timetable year starts in December. Municipalities change on 1 January and sometimes during the year. Timetable 2026 began on 14 December 2025. On 1 January 2026 Moutier left Bern (number 700) for Jura (number 6831), see the https://www.agvchapp.bfs.admin.ch/file/txt/dz-b-00.04-hgv-01.zip[register of the Federal Statistical Office]. A difference between two years must come from the timetable, never from a renumbered or merged municipality.
+
+swisstopo publishes the boundaries as dated editions. The edition for 1 January 2027 was published on 16 December 2026 (https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swissboundaries3d/items[list of editions]). So in May 2027 no edition for 1 January 2028 exists. "1 January of the new timetable year" is a rule that the consultation cannot follow.
+
+Measured on 31 December 2026: 139 of 27,462 stops in the federal stop list of 27 December (https://data.geo.admin.ch/api/stac/v1/collections/ch.bav.haltestellen-oev/items/haltestellen-oev[source]) carry a municipality number that disagrees with the polygon they lie in, using the edition of 1 January 2027. With the edition of 1 January 2026 it is 4.
+
+== Decision
+
+. Both years are shown in one status: the newest boundary edition in force on the day the result is published (`ref_date <= as_of`). A replay of an old draft uses the replayed day as `as_of`.
+. The stations of both feeds are placed by their coordinates in the polygons of that one edition. The polygon also gives the country: stops in Liechtenstein are foreign, even where a timetable file says `CH`. No value is converted with a correspondence table.
+. A matched station that moved by at most `joint_stop_shift_m` gets the place of its new position on both sides.
+. When a new edition comes into force, L5 runs again with the new `ref_date`. L3 and L4 stay as they are. The page shows the newest `ref_date` and names it.
+. `municipality_crosswalk` only serves the search: whoever looks for "Moutier BE" or a merged municipality finds its successor.
+. A comment goes to the canton of the municipality in which the stop of the comment lies, in the status in force on the day the comment is written. The user's home address plays no role. The page names both cantons and leaves the choice to the user in two cases: a change of canton is already decided for that timetable year, or the stop lies in another canton than the municipality of the page. St. Urban is such a stop: the village is in Lucerne, the station lies in Roggwil BE.
+
+For Moutier, a comparison of 2025 with 2026 shows both years under Bern until 31 December 2025, and both under Jura (6831) from 1 January 2026.
+
+== Consequences
+
+* A merger or a change of canton cannot create a gain or a loss, so no reason code for it exists.
+* A published number can move to another municipality on 1 January. The key holds `ref_date`, so both versions can be kept.
+* The day types of both years follow the public holidays of the canton at `ref_date`.
+* People from a merged municipality see the numbers of the whole new municipality.
+
+== What would change it
+
+* A canton says that it handles comments by line or operator. Point 6 then needs a table per line.
+* Offices ask for the numbers of a former municipality. An old edition can then be published next to the current one.
