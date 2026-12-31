@@ -8,7 +8,9 @@ NOTE: This is an independent project. It is not an official service of the Confe
 
 == Status
 
-Planning. There is no website and no result yet. The repository holds the contracts between the parts, and tests that try to break them.
+Planning. There is no website yet. The repository holds the contracts between the parts, and tests that try to break them.
+
+The data audit has its link:docs/data-audit-results.adoc[first result]: a loss in a draft timetable must be confirmed by the operator or the canton before it is published. For 2027, 31 of 80 municipalities with a clear loss in the draft had none in the final timetable.
 
 == How it is cut
 
