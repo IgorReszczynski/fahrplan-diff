@@ -1,0 +1,161 @@
+= Outcomes: past requests and the answers of the cantons
+
+== What it does
+
+Some cantons publish their answers to the requests from the timetable consultation as a PDF. This part turns each answer into a coded row: what was asked, what was decided, which reason was given, and on which page. The text of the requests stays out of the tables.
+
+== Reads and writes
+
+Reads:: Answer PDFs from a private store (link:../adr/0008-answer-documents-stay-private.adoc[ADR 0008]), and `line` and `line_fahrplanfeld` from link:../../contracts/l2_canonical.sql[l2_canonical.sql] for the optional line match.
+Writes:: `answer_document`, `past_request`, `request_part`, `request_line` and `outcome_label` in link:../../contracts/outcomes.sql[outcomes.sql].
+
+The view `independent_label_pair` feeds the agreement measurement. The view `answer_document_in_raw_store` lists violations of ADR 0008.
+
+== Rules that must always hold
+
+All checks are in `tests/contracts/test_outcomes.py`. Each `CHECK` and each foreign key was removed once to confirm that a test fails without it. Primary keys were not tested this way.
+
+[cols="3,2"]
+|===
+|Rule |Check
+
+|No text column accepts a sentence or a surname. Every text column has a closed list, a pattern or a foreign key. |`test_no_text_column_takes_words_from_a_resident`
+|Timetable year and consultation year are separate. The consultation is one or two years earlier. |"timetable year copied into the consultation year"
+|A private copy has a deletion date. |"private copy without a deletion date"
+|A sender type names the page that states it. Otherwise it is empty. |"sender type without the page that states it"
+|Each part of a request has its own answer. |`test_one_request_keeps_several_topics_with_their_own_answers`
+|A line reference is kept as printed, with or without a match. |`test_a_printed_line_reference_is_kept_without_a_match`
+|Decision and reason are never empty. "unclear" is a value. |"missing decision instead of unclear"
+|Only two human labels made without seeing each other count for agreement. |`test_only_a_blind_second_human_label_counts_for_agreement`
+|No answer PDF is in the public raw store. |`test_an_answer_document_in_the_raw_store_is_reported`
+|===
+
+The patterns stop words. They cannot tell whether a four-digit number is a line or a postcode. That stays a review task.
+
+== How it works
+
+. Download a PDF into the private store. Write URL, hash, both years and deletion date to `answer_document`.
+. Create one `past_request` per printed number. If a canton prints no numbers, assign them and set `number_origin` to `assigned`. If one entry sums up several requests, `submissions` holds how many.
+. Split the request into parts, in the order of the text. Part 1 is the first thing asked for.
+. Label each part from the answer text alone, with the codebook below. A second person labels the same parts without seeing the first label.
+. Give requests with the same wish one `shared_request_id`, also across cantons.
+
+Worked example, invented: request 12 to canton TG asks for a later last bus and for a new stop. The answer names 2029 for the bus because of money, and refuses the stop because the bus would miss its train. Part 1 is `extra_trip`, `later`, 2029, `cost`. Part 2 is `stop`, `rejected`, `timetable_structure`.
+
+=== Codebook, version 1
+
+[cols="1,3,3"]
+|===
+|Topic |Definition |Boundary
+
+|time_shift |An existing trip should run earlier or later. |The request names minutes or a clock time. If it names only the missed train, use `connection`.
+|extra_trip |More trips, longer hours, a denser interval, or a trip extended over a section the line already serves. |If the section is new for the line, use `route`.
+|route |A line should take another way, reach a new place, or be created. |If the vehicle already passes the place, use `stop`.
+|stop |A stop should be added, kept, moved or dropped. |A new name for a stop is `other`.
+|connection |A transfer should work, or a through service should replace a transfer. |If an extra trip is the wish and the transfer is the reason, use `extra_trip`.
+|other |Anything else, such as names, travel time or vehicles. |If the wish cannot be understood, use `unclear`.
+|===
+
+[cols="1,3,3"]
+|===
+|Decision |Definition |Boundary
+
+|accepted |The answer says the wish is met in this timetable year. |All of the part is met.
+|partly_accepted |Something is done this year, but less than asked or in another way. |A promise for a later year is `later`.
+|already_met |The service exists or was planned before the request. |The answer must say so.
+|later |The answer names a later year, or plans the change after this year. |"Not before 2029" is `later` with 2029. "Not possible now" is `rejected`.
+|under_review |The canton will examine the wish, with an open result. |If the check is finished, use its result.
+|rejected |The answer says no, or gives only reasons against. |An implied no counts, because the reader is left with no service.
+|noted |The wish was recorded or forwarded, and no reason against it is given. |If the text also refuses, use `rejected`.
+|unclear |The answer text does not show whether the wish is met. |Also when it only points to another page.
+|===
+
+[cols="1,3,3"]
+|===
+|Reason |Definition |Boundary
+
+|cost |Money, funding or cost coverage. |Applies when money is named, even together with low demand.
+|capacity |Track, platform, depot or vehicle is missing. |If the vehicle could be bought and only money is missing, use `cost`.
+|timetable_structure |It would break another connection, the regular interval, the running time or a link for others. |A crossing on single track is `capacity`.
+|low_benefit |Low demand, small gain, or a parallel service. |No refusal for money before it in the text.
+|other_authority |Another canton, a city or an operator decides. |If the other side's reason is given, code that reason.
+|out_of_scope |The procedure does not cover it, such as fares or rolling stock. |The answer must say so.
+|none_stated |A decision without a reason. |
+|not_applicable |Only for `accepted` and `already_met`. |
+|unclear |The reason cannot be read from the text. |
+|===
+
+If an answer gives several reasons, code the first one that is used to refuse or postpone.
+
+=== First test: Thurgau, timetable 2027
+
+Source: https://www.oev-info.ch/sites/default/files/2026-10/Fahrplanvernehmlassung%202027%20Kanton%20Thurgau.pdf[answers of Canton Thurgau], 20 pages, consultation 2026, read on 31 December 2026. SHA-256 starts with `24756b59fc86`. It holds 57 request numbers in 49 printed entries, because nine numbers share one entry.
+
+Method: one reader, an AI model, read every answer and gave each number one topic (its first wish) and one decision from the answer text alone. *This is one reader's labelling. There is no second label yet, so the agreement is unknown.*
+
+[cols="2,1,1,1,1,1,1,1,1"]
+|===
+|Topic |Accepted |Partly |Already met |Later |Under review |Rejected |Unclear |Total
+
+|Shift in time |0 |0 |0 |1 |1 |3 |0 |5
+|Extra trip |0 |3 |1 |7 |0 |6 |0 |17
+|Route |0 |0 |0 |0 |0 |6 |9 |15
+|Stop |0 |1 |1 |1 |0 |2 |3 |8
+|Connection |0 |1 |0 |0 |0 |8 |0 |9
+|Other |0 |0 |0 |0 |2 |1 |0 |3
+|*Total* |*0* |*5* |*2* |*9* |*3* |*26* |*12* |*57*
+|===
+
+First reason for the 26 rejections: timetable structure 10, cost 7, capacity 3, low benefit 3, other authority 2, none stated 1. Of the 9 answers "later", 7 name cost.
+
+* *The 12 unclear cases are one subject.* They object to one new stop and the route to it. The answer reads like a refusal. The https://oev.tg.ch/public/upload/assets/193003/261022_FAQ_Linie_823_Fahrplan_2027.pdf?fp=1[canton's questions and answers of 22 October 2026] say that the new stop is not introduced at this change and that the existing stop is used on trial. Read with that page, 11 would be accepted for now and 1 partly. The canton does not say that the requests caused this.
+* *Numbers are not independent wishes.* The 3 partly accepted extra trips are one wish, sent three times.
+* *Close calls:* one implied refusal counted as rejected, one plan for a closure counted as already met, one later timetable that may not solve the problem raised, and the nine shared numbers, which could also be `stop`.
+* *All 7 postponed extra trips point past 2028.* Four requests of other kinds point to 2028: two planned, two possible after a check.
+
+What it means for the comment feature: no request got a plain yes for the same year in the answer text. The test gives no support for promising that a small shift in time succeeds: 3 of 5 were refused. It supports a small feature that states facts, names the kind of request, and shows how such requests were answered. It cannot show whether a better written comment has more success.
+
+== Decisions
+
+[cols="2,3,3,2"]
+|===
+|Decision |Reason |Trade-off |What would change it
+
+|Label from the answer text alone |One hash and one page reproduce the label. Linked pages change. |12 of 57 stay unclear here. |Many unclear cases in other cantons
+|Topic is part of the label |Readers can disagree on it, so it must be measured. |The split into parts is shared and its agreement is not measured. |Frequent disputes about the split
+|One reason per part |Counts add up. |Second reasons are lost. |A question that needs them
+|Labels are rows, never overwritten |Disagreement and older codebooks stay visible. |Each query must choose a labeller and a version. |Nothing foreseen
+|Cantonal codes are labels of kind `canton` |They can be compared with human labels. |A code must first be mapped to the codebook. |See Solothurn below
+|===
+
+Solothurn's letters (B, K, P, U) are no decisions. https://www.oev-info.ch/sites/default/files/2026-09/Fahrplanvernehmlassung%202027%20Kanton%20Solothurn.pdf[Its report] says they are given before the operators reply, as an instruction to them. Entries marked K, "noted", can carry a refusal in the text. Do not import them as decisions. Schwyz prints a real decision column.
+
+What the data can say:: How the cantons that publish answers responded to which kind of request, and which reason they gave.
+What it cannot say:: That a request caused a change, or that a kind of request succeeds elsewhere. It shows association only. For timetable 2027 it covers 7 cantons that chose to answer in public: AG, SG, SO, SZ, TG, ZG and ZH. Zug publishes a selection, Zurich long-distance requests only. No French-speaking canton is included, and neither is Ticino.
+
+== Not known yet
+
+[cols="3,3,2"]
+|===
+|Question |Measurement |Who can answer
+
+|How well do two readers agree? |Cohen's kappa for topic, decision and reason on Thurgau 2027. The threshold is open until this is measured. |A second human reader
+|Does an in-between year look different? 2028 is one, 2027 is not. |The same table for timetable 2026, also an in-between year |The Thurgau answers for 2026
+|May PDFs be kept and coded, and for how long? |None |An expert in data protection law, see ADR 0008
+|Can tables be read by machine? |Share of requests with the correct cells, against hand-made rows. Plain text extraction mixes columns. |Work package 3
+|===
+
+== Work packages
+
+[cols="1,2,1,2,2,3,1"]
+|===
+|No. |Title |Release |Input |Output |Done when |Depends on
+
+|1 |Private store for answer PDFs |v1.1 |ADR 0008 |Command that fetches, hashes, registers and deletes copies |It refuses a path inside the repository, and lists copies past their date |Expert answer
+|2 |Register the 24 known answer PDFs |v1.1 |Links on oev-info.ch, current and archived |`answer_document` rows |Both years are read from the document, never from the file name |1
+|3 |Read table cells by position |v1.1 |PDFs of TG, SZ and AG |`past_request` and line rows |Every printed number is found once, and misses are listed |2
+|4 |Second label for Thurgau 2027 |v1.1 |Codebook 1, the PDF |Two blind human labels per part, agreement report |Kappa is reported per column and disputes changed the codebook |1
+|5 |Label Thurgau 2026 |v1.1 |Codebook after package 4 |Labels and one comparison table |The in-between year stands next to 2027 with counts |2, 4
+|6 |Label the other cantons with rules |v1.1 |Rows from package 3, human sample |Rule labels and agreement per canton |A canton below the agreed threshold is left out and named |3, 4
+|7 |Publish aggregates |v1.1 |Labels |Counts per canton, year, topic and decision |No request number is published, and the limits stand next to the table |5, 6
+|===

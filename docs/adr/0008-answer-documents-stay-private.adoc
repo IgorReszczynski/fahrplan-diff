@@ -1,0 +1,35 @@
+= 0008: Answer documents stay private
+
+== Status
+
+Proposed
+
+== Context
+
+The project stores every raw file unchanged, so that a result can be reproduced. It also wants to remove personal data before storage. Both cannot hold for the PDFs in which cantons answer consultation requests. They contain requests in the writer's own words. Even without a name, a workplace, a small stop and shift times can point to one person. Removing text changes the file and its hash.
+
+The Swiss https://www.fedlex.admin.ch/eli/cc/2022/491/de[Data Protection Act] counts storing as processing (Art. 5) and asks for deletion or anonymisation once the data is no longer needed (Art. 6 para. 4).
+
+== Decision
+
+* Answer PDFs are an exception to the raw store. They never get a row in `raw_file` and never enter the repository, its history, a test or a build log.
+* An unchanged copy lies in a private store outside the repository, with access for the people who label. Extracted text counts as a copy and has the same deletion date.
+* Each copy has a deletion date from the day it is fetched. It ends with the labelling and the agreement check. The longest permitted period is open.
+* Only coded rows, the URL, the hash and the page number go further.
+* Coded rows stay outside the public repository. While the canton's PDF is online, a request number leads back to its text, so the rows are not anonymous. Only aggregates are published.
+* No request text is sent to a hosted language model. The first test on the Thurgau answers for 2027 was read by one before this rule was written. The rule applies from now on.
+
+== Consequences
+
+* The contract has no column for request text, and its constraints reject sentences and names.
+* After deletion, a label can be checked only while the canton keeps the same file online. The hash shows whether it is the same file. If it is gone, the label cannot be verified again.
+* The view `answer_document_in_raw_store` must be empty before each release.
+* This is a design decision, no legal verdict.
+
+Question for an expert in data protection law: may a private project store these published PDFs and code them for statistics under Art. 31 para. 2 e, for how long, does Art. 20 para. 2 lift the duty to inform the writers, and are aggregates with counts of one acceptable?
+
+== What would change it
+
+* The expert says that storage is not allowed, or sets a period.
+* A canton provides coded answers without request text. Then its file can go to the normal raw store.
+* Labels often need checking after deletion because cantons remove their files.
