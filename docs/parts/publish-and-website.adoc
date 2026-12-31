@@ -82,6 +82,7 @@ The cost is file size, and https://docs.github.com/en/pages/getting-started-with
 |===
 |Situation |What comes first
 
+|Numbers differ, or departures differ that no event names |The change statement as well. An event is not required: a line match can be uncertain, or the two years have another mix of weekdays. The page then says that the differences are not assigned.
 |Nothing changed, all lines complete |"Keine Änderung gefunden", with the number of compared lines. The timetable numbers follow.
 |Nothing changed on the complete lines |"Keine Änderung auf den vergleichbaren Linien", and in the same block the lines that cannot be compared.
 |The draft has fewer or more departures and nobody has confirmed the lines |"Der Entwurf zeigt weniger Abfahrten, nicht bestätigt", or "mehr". Both values are shown without a difference, with the names of the open lines.

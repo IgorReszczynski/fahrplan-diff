@@ -117,9 +117,40 @@
     {
       "if": {"required": ["headline"], "properties": {"headline": {"const": "changed"}}},
       "then": {
-        "properties": {
-          "changes": {"contains": {"required": ["type"], "properties": {"type": {"not": {"$ref": "#/$defs/open_type"}}}}}
-        }
+        "anyOf": [
+          {
+            "properties": {
+              "changes": {
+                "contains": {"required": ["type"], "properties": {"type": {"not": {"$ref": "#/$defs/open_type"}}}}
+              }
+            }
+          },
+          {
+            "properties": {
+              "metrics": {
+                "contains": {
+                  "required": ["change"],
+                  "properties": {
+                    "change": {"not": {"enum": [{"kind": "difference", "value": 0}, {"kind": "no_service_in_both"}]}}
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "direct_destinations": {
+                "contains": {"required": ["status"], "properties": {"status": {"enum": ["gained", "lost"]}}}
+              }
+            }
+          },
+          {
+            "properties": {
+              "unexplained": {"type": "object"},
+              "metrics": {"contains": {"required": ["comparable"], "properties": {"comparable": {"const": true}}}}
+            }
+          }
+        ]
       }
     },
     {

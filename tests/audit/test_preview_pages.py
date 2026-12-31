@@ -126,9 +126,9 @@ class Pages:
     def __init__(self, target):
         self.target = target
 
-    def read(self, kind, bfs=1, folder="pages/data"):
+    def read(self, kind, bfs=1):
         comparison = {"draft": "final2026-draft2027", "final": "final2026-final2027"}[kind]
-        return json.loads((self.target / folder / comparison / f"{bfs}.json").read_text(encoding="utf-8"))
+        return json.loads((self.target / "pages/data" / comparison / f"{bfs}.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -176,7 +176,7 @@ def test_only_a_stop_where_a_ride_can_begin_has_a_departure(make):
 def test_a_departure_after_midnight_belongs_to_the_day_before(make):
     late = [trip("1", "daily", 25, ONE), trip("1", "daily", 4, ONE)]
     trips = BASE + late
-    page = make(trips, trips, trips).read("final", folder="not-expressible")
+    page = make(trips, trips, trips).read("final")
     assert metric(page, "first_departure")["old"]["value"] == hour(6) + 300
     assert metric(page, "last_departure")["old"] == {"state": "value", "value": hour(28) + 600, "dates_holding": 251, "dates_total": 251}
     assert metric(page, "stop_departures", "saturday")["old"]["value"] == 8 * OLD_DAYS["saturday"] - 2
@@ -223,18 +223,27 @@ def test_a_line_that_ends_is_named_and_a_new_one_too(make):
     assert page["unexplained"] is None
 
 
-def test_other_numbers_without_a_named_event_get_no_page(make):
-    pages = make(BASE, BASE, BASE[1:])
-    page = pages.read("final", folder="not-expressible")
-    assert page["headline"] is None
+def test_other_numbers_without_a_named_event_are_a_change(make):
+    page = make(BASE, BASE, BASE[1:]).read("final")
+    assert page["headline"] == "changed"
+    assert page["changes"] == []
     assert page["unexplained"]["count"] == 2
     assert metric(page, "stop_departures")["change"] == {"kind": "difference", "value": -2}
-    assert not (pages.target / "pages/data/final2026-final2027/1.json").exists()
+
+
+def test_a_departure_at_another_time_is_a_change_although_every_number_stays(make):
+    noon, one = trip("1", "daily", 12, ONE), trip("1", "daily", 13, ONE)
+    page = make(BASE + [noon], BASE, BASE + [one]).read("final")
+    assert all(row["change"] == {"kind": "difference", "value": 0} for row in page["metrics"])
+    assert page["headline"] == "changed"
+    assert page["changes"] == []
+    stops, times, day_types = 2, 2, 3
+    assert page["unexplained"]["count"] == stops * times * day_types
 
 
 def test_a_clock_time_that_holds_on_few_dates_is_not_compared(make):
     mixed = BASE + [trip("1", "monday", 5, ONE), trip("1", "midweek", 5.25, ONE), trip("1", "daily", 5.5, ONE)]
-    page = make(mixed, BASE, mixed).read("final", folder="not-expressible")
+    page = make(mixed, BASE, mixed).read("final")
     row = metric(page, "first_departure")
     assert row["old"] == {"state": "value", "value": hour(5.25) + 300, "dates_holding": 104, "dates_total": 251}
     assert (row["comparable"], row["reason"]) == (False, "differs_between_dates")
@@ -247,7 +256,7 @@ def test_a_clock_time_that_holds_on_few_dates_is_not_compared(make):
 
 def test_a_destination_served_on_few_dates_is_not_compared(make):
     rare = trip("1", "once", 12, [*ONE, D1])
-    page = make(BASE + [rare], BASE, BASE).read("final", folder="not-expressible")
+    page = make(BASE + [rare], BASE, BASE).read("final")
     row = destinations(page)["Viertwil"]
     assert (row["status"], row["reason"]) == ("not_comparable", "differs_between_dates")
     assert row["old"] == {"dates_served": 1, "dates_total": 251}

@@ -217,8 +217,16 @@ EVIDENCE = {
     "rows": [[0, "FPLAN:120", "999", "Testwil, Post", 81000, 251]],
     "evidence": {"ev6": {"old": [0], "new": []}},
 }
+ONLY_A_NUMBER = {**PARTLY, "headline": "changed", "metrics": [DEPARTURES, UNCLEAR]}
+ONLY_A_DESTINATION = {**PARTLY, "headline": "changed", "direct_destinations": [DESTINATION]}
+ONLY_UNEXPLAINED_ROWS = {**PARTLY, "headline": "changed", "unexplained": {"count": 1, "evidence": "ev8"}}
+ONLY_OPEN_CHANGES = {**PARTLY, "changes": [NOT_IN_DRAFT, UNCLEAR_SHIFT]}
 VALID = {
     "changed": ("municipality", CHANGED),
+    "changed, and only a number shows it": ("municipality", ONLY_A_NUMBER),
+    "changed, and only a destination shows it": ("municipality", ONLY_A_DESTINATION),
+    "changed, and only unexplained rows show it": ("municipality", ONLY_UNEXPLAINED_ROWS),
+    "unchanged where comparable, with open changes": ("municipality", ONLY_OPEN_CHANGES),
     "unchanged": ("municipality", UNCHANGED),
     "unchanged where comparable": ("municipality", PARTLY),
     "not comparable": ("municipality", NOT_COMPARABLE),
@@ -339,7 +347,8 @@ REJECTED = {
     "page without the source of the timetable": ("changed", ["sources", 0, "id"], "other"),
     "page without the independence notice": ("changed", ["notice"], DELETE),
     "page with another notice": ("changed", ["notice"], "Offizielles Angebot"),
-    "change headline without a change": ("changed", ["changes"], [NOT_IN_DRAFT]),
+    "change headline without a change": ("unchanged", ["headline"], "changed"),
+    "change headline over unclear numbers": ("not comparable", ["headline"], "changed"),
     "nothing changed although a line is incomplete": ("unchanged", ["lines"], [RAIL]),
     "nothing changed although a line is new": ("unchanged", ["lines", 0, "coverage"], None),
     "nothing changed although a number differs": ("unchanged", ["metrics"], [*EVERY_DAY, DEPARTURES]),
@@ -388,7 +397,17 @@ REJECTED = {
     "confirmation without its day": ("changed", ["lines", 0, "coverage", "confirmation", "on"], DELETE),
     "confirmation of a final timetable": ("two final timetables", ["lines"], [BUS]),
     "closed stop without a name": ("changed", ["changes", 0], NAMELESS_CLOSURE),
-    "changed although every change is open": ("changed", ["changes"], [NOT_IN_DRAFT, UNCLEAR_SHIFT]),
+    "changed although every change is open": ("unchanged where comparable, with open changes", ["headline"], "changed"),
+    "changed because of unexplained rows, without a comparable number": (
+        "changed, and only unexplained rows show it",
+        ["metrics"],
+        [UNCLEAR],
+    ),
+    "changed although nobody runs in either year": (
+        "changed, and only a number shows it",
+        ["metrics"],
+        [{**DEPARTURES, "old": NO_SERVICE, "new": NO_SERVICE, "change": {"kind": "no_service_in_both"}}],
+    ),
     "draft without permission": ("changed", ["timetables", "new_draft_usage"], DELETE),
     "draft with an open question": ("changed", ["timetables", "new_draft_usage", "answer"], "unanswered"),
     "draft on the old side without permission": ("changed", ["timetables", "old", "kind"], "draft"),

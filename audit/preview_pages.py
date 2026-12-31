@@ -742,12 +742,11 @@ def make_page(con, files, infos, matches, comparison, bfs, name, canton):
     still = all(row["change"] in ({"kind": "difference", "value": 0}, {"kind": "no_service_in_both"}) for row in comparable)
     kept = all(row["status"] in ("kept", "not_comparable") for row in destinations)
     named = [row for row in changes if row["type"] != "not_in_draft"]
-    headline = None
     if not comparable and all(row["status"] == "not_comparable" for row in destinations) and not named:
         headline = "not_comparable"
-    elif named:
+    elif named or unexplained or not still or not kept:
         headline = "changed"
-    elif still and kept and not unexplained:
+    else:
         complete = all(row["coverage"] and row["coverage"]["status"] == "complete" for row in lines) and len(comparable) == len(shown) and all(row["status"] == "kept" for row in destinations)
         headline = "unchanged" if complete else "unchanged_where_comparable"
 
@@ -940,7 +939,6 @@ def run(arguments):
     started = time.perf_counter()
     files = raw_files(arguments.store)
     pages = arguments.target / "pages"
-    held = arguments.target / "not-expressible"
     spill = arguments.target / "spill"
     spill.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(config={"memory_limit": "700MB", "threads": 3, "temp_directory": str(spill)})
@@ -994,15 +992,10 @@ def run(arguments):
         for bfs in chosen:
             page, proof, notes = make_page(con, files, infos, matches, comparison, bfs, *names[bfs])
             times = departure_times(con, page)
-            wrong = broken_references(page, proof) + wrong_times(page, times) + problems(check["evidence"], proof)
-            if page["headline"] is not None:
-                wrong += problems(check["municipality"], page)
-                documents[pages / "data" / comparison / f"{bfs}.json"] = page
-                documents[pages / "data" / comparison / f"{bfs}.departures.json"] = times
-                documents[pages / page["evidence_file"]] = proof
-            else:
-                documents[held / comparison / f"{bfs}.json"] = page
-                documents[held / comparison / f"{bfs}.departures.json"] = times
+            wrong = broken_references(page, proof) + wrong_times(page, times) + problems(check["evidence"], proof) + problems(check["municipality"], page)
+            documents[pages / "data" / comparison / f"{bfs}.json"] = page
+            documents[pages / "data" / comparison / f"{bfs}.departures.json"] = times
+            documents[pages / page["evidence_file"]] = proof
             if wrong:
                 raise SystemExit(f"{comparison} {bfs}: invalid\n" + "\n".join(wrong[:20]))
             summary.append((comparison, bfs, page, notes))
@@ -1026,17 +1019,16 @@ def run(arguments):
     for path in documents:
         path.parent.mkdir(parents=True, exist_ok=True)
         (staging / path.relative_to(arguments.target)).replace(path)
-    for folder in (pages, held):
-        for path in folder.rglob("*.json"):
-            if path not in documents:
-                path.unlink()
+    for path in pages.rglob("*.json"):
+        if path not in documents:
+            path.unlink()
     for comparison, bfs, page, notes in summary:
         report(comparison, bfs, page, notes)
     print(f"{len(documents)} files after {time.perf_counter() - started:.0f} s")
 
 
 def report(comparison, bfs, page, notes):
-    print(f"\n{comparison} {bfs} {page['municipality']['name']}: {page['headline'] or 'NO HEADLINE FITS, page not written'}")
+    print(f"\n{comparison} {bfs} {page['municipality']['name']}: {page['headline']}")
     print("  lines", {f"{line['name']} {line['line_id']}": line["coverage"] and line["coverage"]["status"] for line in page["lines"]})
     for row in page["metrics"]:
         sides = []
