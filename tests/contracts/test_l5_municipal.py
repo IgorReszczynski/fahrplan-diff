@@ -284,6 +284,7 @@ EVERY_RESULT = {
     "comparable with a reason against it": ({}, {"reason": "differs_between_dates"}),
     "comparable value that nobody confirmed": ({}, {"confirmation": "not_confirmed"}),
     "no service with a value": ({"new_state": "no_service", "new_value": None}, {"new_value": 5}),
+    "state that has no meaning": ({"new_state": "no_service", "new_value": None}, {"new_state": "other"}),
     "value without a number": ({}, {"new_value": None}),
     "negative value": ({}, {"new_value": -1}),
     "value without the dates it holds for": ({}, {"new_dates_holding": None}),
@@ -787,6 +788,29 @@ def test_every_coverage_status_has_its_reason(good):
             insert(good, "municipality_metric", wrong)
             assert [row[0] for row in broken(good, "line_coverage")] == ["reason_differs_from_l4"]
             good.execute("DELETE FROM municipality_metric WHERE bfs_nr = ? AND metric = 'first_departure'", [number])
+
+
+EARLIER = dt.date(2027, 1, 1)
+
+
+@pytest.mark.parametrize(
+    "other", [{"line_side": "new"}, {"scope": "reachable"}, {"bfs_nr": 2}, {"comparison_id": "c2"}, {"ref_date": EARLIER}], ids=str
+)
+def test_only_its_own_interval_row_takes_a_line_out_of_the_totals(con, other):
+    insert(con, "municipality", municipality(EARLIER))
+    insert(con, "municipal_status", OTHER_STATUS)
+    insert(con, "coverage", {**COVERAGE, "comparison_id": "c2", "old_line_uid": "gondola"})
+    insert(con, "municipal_status", {**STATUS, "ref_date": EARLIER})
+    insert(con, "municipality_line", serves(1, "gondola"))
+    insert(con, "municipality_line", {**serves(1, "gondola"), **other})
+    insert(con, "interval_service", {**LIFT, "line_uid": "gondola", **other})
+    query = """
+        SELECT status, in_totals FROM municipality_line_coverage
+        WHERE comparison_id = 'c1' AND ref_date = ? AND bfs_nr = 1 AND scope = 'inside' AND line_uid = 'gondola'
+    """
+    assert con.execute(query, [REF_DATE]).fetchall() == [("absent_voluntary", True)]
+    insert(con, "interval_service", {**LIFT, "line_uid": "gondola"})
+    assert con.execute(query, [REF_DATE]).fetchall() == [("absent_voluntary", False)]
 
 
 def test_only_a_consultation_needs_a_canton(good):
