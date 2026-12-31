@@ -1,0 +1,33 @@
+= 0002: The HRDF adapter comes before the GTFS adapter
+
+== Status
+
+Proposed
+
+== Context
+
+The timetable is published in HRDF, a fixed-width text format, and in GTFS. GTFS is easier to read. During the consultation the date matters more. In 2025 the HRDF draft was in the catalogue https://opendata.swiss/en/dataset/fahrplanentwurf-54-hrdf[12 days] before the consultation closed, the https://data.opentransportdata.swiss/dataset/timetable-draft-gtfs[GTFS draft] 3 days before. In 2026 it was 14 days against 6.
+
+The first lines of the 2027 HRDF draft also show content that GTFS does not carry: stops on request and the days of each platform. Train splits and SJYID are present too.
+
+== Decision
+
+* The HRDF adapter is built first and must be ready for the draft of May 2027.
+* The GTFS adapter follows in the same release. It is the check on the first one.
+* The HRDF parser is our own. It follows the https://www.oev-info.ch/sites/default/files/2024-12/hrdf_2_0_7_d.pdf[realisation specification 2.0.7]. https://github.com/urban-travel/hrdf-parser[hrdf-parser] is run as a separate program to compare counts.
+
+The evidence for our own parser: hrdf-parser takes times modulo 24 hours. In the first 4 838 trips of the draft, 105 start after 24:00, and it cannot tell them from trips that start after 00:00. It reads the frequency fields and drops them. It is licensed under GPL-3.0, which would also apply to a program linked with it. This is our reading, no legal verdict.
+
+== Consequences
+
+* The adapter must handle repeated trip numbers, signs before times and calendars as bit fields. The rules are in link:../parts/adapters.adoc[adapters.adoc].
+* Drafts made before 21 January 2025 follow an older realisation. The version is set per file and never guessed.
+* The gap in the drafts stays. City networks such as Zurich, Winterthur and Geneva are missing in the spring drafts of both formats.
+* HRDF has no line key that survives the year. In GTFS it is `route_id` without the year at the end, the same for 3,820 of 4,401 lines (link:../data-audit-results.adoc[audit]). It was not found in the first 80 MB of FPLAN, in LINIE or in INFOTEXT. Until the GTFS draft is out, lines must be matched by operator, public number and stops.
+* Two adapters cost more than one. In return, an error in one of them shows as a difference.
+
+== What would change it
+
+* The publisher releases the GTFS draft on the same day as the HRDF draft.
+* Counting the whole FPLAN shows content that cannot be read reliably.
+* hrdf-parser keeps the day offset and the frequencies, and its licence fits the project.

@@ -1,0 +1,158 @@
+= Adapters: HRDF and GTFS into the same tables
+
+== What it does
+
+An adapter reads one timetable file and writes the canonical tables. The HRDF adapter comes first, the GTFS adapter second (link:../adr/0002-hrdf-before-gtfs.adoc[ADR 0002]). Later parts do not see which format a feed came from.
+
+== Reads and writes
+
+Reads:: Files from the raw store by hash, link:../../contracts/l0_raw.sql[l0_raw.sql].
+Writes:: All tables in link:../../contracts/l2_canonical.sql[l2_canonical.sql]. The views `trip_content` and `journey_day` serve the comparison of two formats.
+
+== Rules that must always hold
+
+Column rules are constraints. Rules over several rows are queries in `contracts/checks/`, where an empty result means that the rule holds. `tests/contracts/test_l2_canonical.py` plants an error for each query. Each constraint and each main condition was removed once to confirm that a test fails.
+
+[cols="3,2"]
+|===
+|Rule |Check
+
+|The calls of a trip equal its pattern. |`l2_calls_equal_pattern`
+|The last call is not boardable, unless a link continues on every date of the trip. |`l2_last_call_boardable`
+|A continuation is not counted as two departures. |`l2_departure_counted_twice`
+|Times never decrease along a trip. |`l2_times_decrease`
+|Every service has a date inside the validity of the feed. |`l2_service_without_date`
+|A platform has a station as parent, and a station has no parent. |`l2_parent_chain`
+|Calls are at stations. Their platform depends on the date and stands in `call_platform`. |`l2_call_level`
+|Stop number and station SLOID name the same station. |`l2_station_sloid_number`
+|"split" and "join" mean two links on the same date. |`l2_trip_link_kind`
+|The feed records from when its identifier schema applies. |`l2_feed_without_schema_date`
+|Two exports of one timetable have the same content. |`l2_same_timetable_differs`
+|===
+
+== How it works
+
+=== HRDF files and their tables
+
+Checked against the https://www.oev-info.ch/sites/default/files/2024-12/hrdf_2_0_7_d.pdf[official realisation specification 2.0.7]. Sample lines come from the https://data.opentransportdata.swiss/dataset/timetable-54-draft-hrdf[2027 draft of 22 May 2026].
+
+[cols="1,3,3"]
+|===
+|File |Goes to |Watch for
+
+|ECKDATEN |`feed` validity and version |
+|BAHNHOF |`stop` number and name |Master list: 22 527 stations without 71 pseudo stops, 21 154 of them in the GTFS draft.
+|BFKOORD_LV95 |`stop` coordinates |Valid only in and near Switzerland (6.2.1).
+|BHFART |`station_sloid` (`G A`), `platform_sloid` (`G a`), `country` (`L`) |Stops in Liechtenstein carry CH.
+|GLEISE_LV95 |`call_platform`, platforms |One trip can have several platforms, each with its own dates.
+|FPLAN |`trip`, `call`, `pattern`, `line`, `trip_frequency` |See below.
+|BITFELD |`service_day` |Bits `11`, then one per day, then `11`. Holds for all 4 487 fields.
+|DURCHBI |`trip_link` |Names trips by number, which is not unique.
+|INFOTEXT, ATTRIBUT |`sjyid`, meaning of the codes |
+|LINIE, ZUGART |`slnid`, `line.mode` |LINIE has only 51 lines.
+|BETRIEB |`operator` |Master list of 596 codes, no proof of coverage.
+|FEIERTAG |No table here. Input for the day types. |National holidays only
+|===
+
+Not read: RICHTUNG, METABHF, UMSTEIG*, BFPRIOS, KMINFO. An unknown line type, a `*KW` line or a filled ZEITVS file ends the import with an error.
+
+Only HRDF has:: stops on request, days of a platform within one trip, SLNID, country and SBOID, and an earlier date.
+Only GTFS has:: `direction_id` with a meaning (HRDF says `H` for all 4 838 trips read) and tidy line names.
+Neither has:: the timetable field number.
+
+=== The four unknowns, read in real lines
+
+Read were the first 5.7 of 562.8 MB of FPLAN: 4 838 trips, all of operator 000011 (SBB). DURCHBI, ATTRIBUT, INFOTEXT_DE and LINIE were read in full. Buses are not in this sample.
+
+On request:: Carried. 424 lines such as `*A X  8501580 8501580 010340` in 103 trips. All have the same dates as their trip. Code `XR` means that booking is required, so `on_request` has the value `booking_required`. In HRDF a missing code means `no`, in GTFS `unknown`.
+Train splits:: Carried in DURCHBI (24 783 rows). In the sample 9 splits and 8 joins resolve to trips. Worked example, real: train 3652 arrives in Sonceboz-Sombeval at 05:59 and continues as 3654 to La Chaux-de-Fonds and as 7354 to Moutier, both on 29 common days. This gives three trips and two `trip_link` rows of kind `split`. The stop in Sonceboz-Sombeval counts one departure per successor, and none for 3652.
+SJYID:: Carried as `*I JY` with the number of an INFOTEXT row. All 4 838 trips have exactly one. Several trips can share it, so it is no key.
+Timetable field number:: Not found. The specification has no field for it, and no text in INFOTEXT_DE has the form of one. It must come from the https://data.opentransportdata.swiss/dataset/timetable-field-number-v2[atlas list], which has no key to a line.
+
+Three more traps in the same lines:
+
+* Trip number and operator repeat for 602 of 4 158 pairs. TGV 9777 even has two variants on the same 71 days. GLEISE and DURCHBI must be joined by number, operator, stop and dates. No match, or two matches on one date, stops the import.
+* A minus sign before a time means no boarding or no alighting. It must be read as text, because `-00000` is midnight and an integer loses the sign.
+* Two equal negative times mean "passes through" (1 133 rows, all with numbers below 1 000 000). They are no calls.
+
+=== Identity of a stop
+
+`stop_number`, `station_sloid` and `platform_sloid` are three columns. Nothing is copied from one to another.
+
+Accepted, all real:: `ch:1:sloid:3000`, `ch:1:sloid:1100079` (Germany), `ch:1:sloid:3000:501:33`, `ch:1:sloid:1401761::1`, `ch:1:sloid:3677:0:`, `ch:1:sloid:94562:0:A`
+Rejected, all real:: `missingSLOID_5457076`, `ParentmissingSLOID_8302589`, `Parentch:1:sloid:10`, `8014228_gen:missingSLOID_pf:10`, `ch:1:sloid:10_gen:ch:1:sloid:10:3:6_pf:6AB`, `8011121`
+
+The rule accepts all 52 859 SLOIDs in BHFART and every SLOID in the `original_stop_id` of six GTFS files. `_gen` forms are built by the exporter for sectors and missing identifiers. The https://opentransportdata.swiss/de/cookbook/timetable-cookbook/hafas-rohdaten-format-hrdf/[cookbook] says that such additions are no official identifier.
+
+The GTFS adapter reads the SLOID from `original_stop_id` and the number from `didok`. The three documented forms without a SLOID (empty, number only, `missingSLOID`) give NULL and are counted in the import report. Any other form ends the import. `feed.schema_date` is the date from which the identifier form applies: 1 June 2026 had numbers in `stop_id`, 17 June 2026 had SLOIDs.
+
+=== Times and frequencies
+
+Times are seconds from the start of the service day, so `02409` is 86 940. The first arrival and the last departure are NULL. GTFS gives them a value, which the adapter drops together with the right to board. A frequency runs from `start_s` up to, but not including, `end_s`. HRDF counts the *further* trips, so 30 further trips every 30 minutes give `end_s = start_s + 31 × 1800`.
+
+=== Same content in both formats
+
+`journey_day` counts journeys per date and content. Compared are operator (without leading zeros), mode, public line name, and per call the stop number, both times, boarding and alighting, and the frequency. This does not depend on how a format cuts trips into services.
+
+[cols="3,4"]
+|===
+|Not compared |Expected difference
+
+|Internal keys, number of trips and services |Each format cuts them in its own way.
+|`on_request`, `slnid`, `country` |GTFS does not have them.
+|`direction`, platforms, `sjyid` |HRDF direction has no meaning. The others get their own report.
+|Stops without a call, operators without a line |HRDF files are master lists.
+|Coordinates |At most 1.3 m apart for 20 768 Swiss stations. HRDF gives whole metres.
+|===
+
+First measurement with the 2027 drafts of 22 May (HRDF) and 1 June (GTFS): all 21 154 GTFS stations are in HRDF with the same name, and all 203 agencies are in BETRIEB. Of 106 SBB category and line pairs, 103 give the GTFS name by one rule. The others are `TGV 3`, `RB 27` and `R L7`. Trips were not compared. Two exports from different days are not the same timetable, so `same_timetable` names the basis for each pair.
+
+=== Order of the rows
+
+Each table is sorted by content, never by position in the file:
+
+* `stop`: stop number, platform SLOID, platform name
+* `line`: operator, mode, public name, SLNID
+* `pattern`: line, stop numbers in order
+* `service_day`: hash of the sorted dates
+* `trip`: pattern, times, boarding and alighting, on request, frequency, dates, SJYID
+
+A `uid` is the SHA-256 of this key. Rows with an equal key get a running number. They differ only in `source_row_ref`, so a new file order changes this column and nothing else. Text is compared by bytes, and NULL comes first.
+
+== Decisions
+
+[cols="2,3,3,2"]
+|===
+|Decision |Reason |Trade-off |What would change it
+
+|Own HRDF parser, https://github.com/urban-travel/hrdf-parser[hrdf-parser] as a cross-check |It reduces times above 24:00. In the sample 105 trips start and 318 end after 24:00. It ignores frequencies and is GPL-3.0. |We maintain about ten fixed-width readers. |It keeps the day offset and frequencies, and the licence fits
+|Calls at stations, platforms apart |A new platform is no new stop pattern. |Platform questions need a join. |A result that needs platforms in the pattern
+|Links instead of merged trips |A split has two successors. |Each count must follow the links. |Work package 3 finds no real split
+|If an attribute covers only some dates of a trip, cut the trip by dates |One row has one truth. |More trips |Many such cases, none in the sample
+|===
+
+== Not known yet
+
+[cols="3,3,2"]
+|===
+|Question |Measurement |Who can answer
+
+|Do buses carry on request, SJYID and frequencies in the same way? |Count over the whole FPLAN |Work package 1
+|Is `PF` (provisional timetable) dropped trip by trip in the annual file? All 4 838 draft trips have it. If yes, it marks unfinished trips. |Share of `PF` in the draft, June and December files |Work package 1
+|DURCHBI has 526 pairs of successors on a common day, for 453 trip numbers. Are they all splits? |Resolve each pair against its trips |Work package 3
+|Does the national `call` table fit in memory with its keys? |Peak memory on one annual file |Work package 6
+|===
+
+== Work packages
+
+[cols="1,2,1,2,2,3,1"]
+|===
+|No. |Title |Release |Input |Output |Done when |Depends on
+
+|1 |Count line types and codes in the whole FPLAN |v0.1 |Two HRDF drafts, one annual file |Table per operator: lines, codes, cycles, night trips |The first two questions above have a number |Corpus fetched
+|2 |Read stops, operators and calendar from HRDF |v0.2 |HRDF files |`feed`, `operator`, `stop`, `service_day` |All L2 checks are empty, and shuffled lines give the same rows |1
+|3 |Read trips and links from HRDF |v0.2 |FPLAN, GLEISE, DURCHBI, INFOTEXT, LINIE |All other tables |Every GLEISE and DURCHBI row matches one trip per date or its reason is documented, and Sonceboz splits |2
+|4 |Read GTFS |v0.2 |GTFS files |The same tables |Both identifier schemas of June 2026 load, and an invented form stops the import |2
+|5 |Compare both formats |v0.2 |One HRDF and one GTFS file of the same export |Report by operator |Each difference is in the table above or is a listed error |3, 4
+|6 |National run |v0.2 |Annual files for 2026 and 2027 |Parquet files, time, peak memory |It runs with 16 GB, or ADR 0001 is changed |3
+|===

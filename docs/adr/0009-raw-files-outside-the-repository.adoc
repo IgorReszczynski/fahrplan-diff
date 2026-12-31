@@ -1,0 +1,29 @@
+= 0009: Raw files live outside the repository
+
+== Status
+
+Proposed
+
+== Context
+
+Results must be reproducible, so every source file is kept unchanged. The first corpus has 3.82 GB, and one HRDF file has up to 573 MB. https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github[GitHub blocks files above 100 MiB], and Git history keeps what is deleted later. For some sources no reuse terms were found. The terms of opentransportdata.swiss ask for regular updates of published data (clause 5.2).
+
+== Decision
+
+* The store is a directory outside every Git work tree. Its path comes from the setting `FAHRPLAN_RAW`. If the setting is missing or the path lies inside a work tree, the command ends with an error. There is no default path.
+* A file is named by its SHA-256, as `ab/cd/abcd...`. It is never changed or overwritten.
+* The manifest tables lie next to the files and are copied with them.
+* A second copy lies in another place. The owner chooses it, the options are in link:../parts/raw-store.adoc[raw-store.adoc].
+* The repository holds the source register, the contracts and small invented test data. A result names the hash and the public URL.
+* Answer documents of the cantons and VBG pages never enter this store.
+
+== Consequences
+
+* Somebody without our store can fetch a file from its public URL and compare the hash. This works only while the publisher keeps the file. For daily atlas files it stops working after a day.
+* Tests in GitHub Actions cannot use national files. Runs on real data happen on a machine that has the store.
+* A lost store cannot be rebuilt completely. This is why a missing second copy is listed as an error.
+
+== What would change it
+
+* The publisher confirms that old files may be republished. Then a public archive such as Zenodo (https://support.zenodo.org/help/en-gb/1-upload-deposit/80-what-are-the-size-limitations-of-zenodo[50 GB per record]) can hold the open part.
+* The publisher offers permanent addresses for old files.

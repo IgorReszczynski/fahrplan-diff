@@ -1,0 +1,955 @@
+{
+  "hosts": {
+    "data.opentransportdata.swiss": {
+      "robots_file": true,
+      "crawl_delay_s": 10,
+      "disallow": [
+        "/dataset/rate/",
+        "/revision/",
+        "/dataset/*/history",
+        "/api/"
+      ],
+      "read_on": "2026-12-31"
+    },
+    "opentransportdata.swiss": {
+      "robots_file": true,
+      "crawl_delay_s": null,
+      "disallow": [],
+      "read_on": "2026-12-31"
+    },
+    "data.geo.admin.ch": {
+      "robots_file": false,
+      "crawl_delay_s": null,
+      "disallow": [],
+      "read_on": "2026-12-31"
+    },
+    "www.swisstopo.admin.ch": {
+      "robots_file": true,
+      "crawl_delay_s": null,
+      "disallow": [],
+      "read_on": "2026-12-31"
+    },
+    "www.agvchapp.bfs.admin.ch": {
+      "robots_file": true,
+      "crawl_delay_s": 10,
+      "disallow": [
+        "/api*"
+      ],
+      "read_on": "2026-12-31"
+    },
+    "ckan.opendata.swiss": {
+      "robots_file": true,
+      "crawl_delay_s": 10,
+      "disallow": [
+        "/dataset/rate/",
+        "/revision/",
+        "/dataset/*/history",
+        "/api/"
+      ],
+      "read_on": "2026-12-31"
+    },
+    "www.bfs.admin.ch": {
+      "robots_file": true,
+      "crawl_delay_s": null,
+      "disallow": [],
+      "read_on": "2026-12-31"
+    },
+    "statistik.admin.ch": {
+      "robots_file": true,
+      "crawl_delay_s": null,
+      "disallow": [
+        "/core/",
+        "/profiles/",
+        "/admin/",
+        "/node/add/",
+        "/filter/tips",
+        "/search",
+        "/user/",
+        "/media/oembed",
+        "/bfs-dam/"
+      ],
+      "read_on": "2026-12-31"
+    },
+    "www.oev-info.ch": {
+      "robots_file": true,
+      "crawl_delay_s": null,
+      "disallow": [
+        "/core/",
+        "/profiles/",
+        "/admin/",
+        "/comment/reply/",
+        "/filter/tips",
+        "/node/add/",
+        "/search/",
+        "/user/"
+      ],
+      "read_on": "2026-12-31"
+    },
+    "download.geofabrik.de": {
+      "robots_file": true,
+      "crawl_delay_s": null,
+      "disallow": [
+        "*.osm.pbf",
+        "*.osm.bz2",
+        "*.osc.gz",
+        "*.shp.zip",
+        "*.md5"
+      ],
+      "allowed_client": "pyosmium",
+      "read_on": "2026-12-31"
+    },
+    "www.openstreetmap.org": {
+      "robots_file": true,
+      "crawl_delay_s": null,
+      "disallow": [
+        "/api/",
+        "/edit",
+        "/history",
+        "/search"
+      ],
+      "read_on": "2026-12-31"
+    }
+  },
+  "sources": [
+    {
+      "source_id": "timetable_gtfs",
+      "publisher": "Fahrplan (INFO+)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020",
+      "format": "GTFS",
+      "licence_tags": [
+        "terms_by",
+        "terms_open"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset timetable-2027-gtfs2020, take the resource with the latest issued date."
+      },
+      "update_rhythm": "twice a week, not on public holidays",
+      "traps": [
+        "One dataset per timetable year. Finals for 2025 and older are only on archive.opentransportdata.swiss, whose robots.txt forbids everything.",
+        "The first files of June are draft-like: 218 agencies on 2026-06-17 against 452 on 2026-12-10.",
+        "stop_id changed from numbers to SLOID between 2026-06-01 and 2026-06-17.",
+        "trip_id and route_id carry the timetable year.",
+        "The last 2026 file has 9665 route rows against 4401 a year before, so route rows are not lines."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "timetable_hrdf",
+      "publisher": "Fahrplan (INFO+)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/timetable-54-2027-hrdf",
+      "format": "HRDF 5.40.41",
+      "licence_tags": [
+        "terms_by",
+        "terms_open"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset timetable-54-2027-hrdf, take the resource with the latest issued date."
+      },
+      "update_rhythm": "twice a week",
+      "traps": [
+        "One dataset per timetable year. Finals for 2025 and older are only on archive.opentransportdata.swiss, whose robots.txt forbids everything.",
+        "The first file of 2027 is the spring draft: same name and same size.",
+        "File size is no measure of content: 383416948 bytes on 2026-12-11, 265884333 bytes on 2026-12-15."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "timetable_netex",
+      "publisher": "Fahrplan (INFO+)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/timetablenetex_2027",
+      "format": "NeTEx 1.10",
+      "licence_tags": [
+        "terms_by"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset timetablenetex_2027, take the resource with the latest issued date."
+      },
+      "update_rhythm": "twice a week, not on public holidays",
+      "traps": [
+        "One dataset per timetable year. Finals for 2025 and older are only on archive.opentransportdata.swiss, whose robots.txt forbids everything.",
+        "Only the last 30 files per year are listed.",
+        "The 2027 draft unpacks to 5534088611 bytes."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "draft_gtfs",
+      "publisher": "Fahrplan (INFO+)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/timetable-draft-gtfs",
+      "format": "GTFS",
+      "licence_tags": [
+        "terms_by",
+        "terms_open"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss. Fahrplanentwurf, kann bis zur definitiven Publikation noch ändern.",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset timetable-draft-gtfs, take the resource with the latest issued date."
+      },
+      "update_rhythm": "irregular",
+      "traps": [
+        "The catalogue gives no size for draft files.",
+        "Two files named FP2022_2020-09 are from 2021. Use feed_version in feed_info.txt.",
+        "Spring drafts exist only for 2023 to 2027.",
+        "251 of 452 agencies of the 2027 final are missing from its spring draft."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "draft_hrdf",
+      "publisher": "Fahrplan (INFO+)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/timetable-54-draft-hrdf",
+      "format": "HRDF 5.40.41",
+      "licence_tags": [
+        "terms_by",
+        "terms_open"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss. Fahrplanentwurf, kann bis zur definitiven Publikation noch ändern.",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset timetable-54-draft-hrdf, take the resource with the latest issued date."
+      },
+      "update_rhythm": "irregular",
+      "traps": [
+        "The catalogue gives no size for draft files.",
+        "BETRIEB lists operators whose lines are missing, so it is no proof of coverage.",
+        "Drafts made before 2025-01-21 follow an older realisation specification."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "draft_netex",
+      "publisher": "Fahrplan (INFO+)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/timetable-draft-netex",
+      "format": "NeTEx 1.10",
+      "licence_tags": [
+        "terms_open"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss. Fahrplanentwurf, kann bis zur definitiven Publikation noch ändern.",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset timetable-draft-netex, take the resource with the latest issued date."
+      },
+      "update_rhythm": "irregular",
+      "traps": [
+        "The catalogue gives no size for draft files.",
+        "Only the draft for 2027 is listed."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "service_points",
+      "publisher": "atlas (SKI Business Plattform)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/service-point-v2",
+      "format": "CSV",
+      "licence_tags": [
+        "terms_by"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset service-point-v2, take the resource with the latest issued date."
+      },
+      "update_rhythm": "daily",
+      "traps": [
+        "Rebuilt daily under one name, no older file is listed.",
+        "All coordinates are to be rounded in December 2026 or January 2027, which changes every row.",
+        "The older dataset service-points-full was closed on 2026-06-30."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "traffic_points",
+      "publisher": "atlas (SKI Business Plattform)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/traffic-point-v2",
+      "format": "CSV",
+      "licence_tags": [
+        "terms_by"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset traffic-point-v2, take the resource with the latest issued date."
+      },
+      "update_rhythm": "daily",
+      "traps": [
+        "Rebuilt daily under one name, no older file is listed."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "business_organisations",
+      "publisher": "atlas (SKI Business Plattform)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/business-organisation-v2",
+      "format": "CSV",
+      "licence_tags": [
+        "terms_by"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset business-organisation-v2, take the resource with the latest issued date."
+      },
+      "update_rhythm": "daily",
+      "traps": [
+        "Rebuilt daily under one name, no older file is listed."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "lines",
+      "publisher": "atlas (SKI Business Plattform)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/line-v2",
+      "format": "CSV",
+      "licence_tags": [
+        "terms_by"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset line-v2, take the resource with the latest issued date."
+      },
+      "update_rhythm": "daily",
+      "traps": [
+        "Rebuilt daily under one name, no older file is listed.",
+        "A new line model is announced for spring 2027. This dataset is expected to end around mid-2027."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "timetable_field_numbers",
+      "publisher": "atlas (SKI Business Plattform)",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/timetable-field-number-v2",
+      "format": "CSV",
+      "licence_tags": [
+        "terms_by"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset timetable-field-number-v2, take the resource with the latest issued date."
+      },
+      "update_rhythm": "not stated",
+      "traps": [
+        "Rebuilt under one name, no older file is listed.",
+        "It has no key to a GTFS route or an HRDF line."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "actual_departures",
+      "publisher": "Echtzeitdaten – CUS",
+      "dataset_page": "https://data.opentransportdata.swiss/dataset/ist-daten-v2",
+      "format": "CSV",
+      "licence_tags": [
+        "terms_by"
+      ],
+      "attribution": "Quelle / Bezugsort der Rohdaten: opentransportdata.swiss",
+      "terms_url": "https://opentransportdata.swiss/de/terms-of-use/",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "catalog.xml",
+        "url": "https://data.opentransportdata.swiss/catalog.xml",
+        "rule": "In the dataset ist-daten-v2, take the resource with the latest issued date."
+      },
+      "update_rhythm": "daily file, interval not stated on the page",
+      "traps": [
+        "About 661 MB per day.",
+        "Only about seven weeks are listed.",
+        "The stop field BPUIC holds a number of 7 or 9 digits or a SLOID."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "municipal_boundaries",
+      "publisher": "Bundesamt für Landestopografie swisstopo",
+      "dataset_page": "https://www.swisstopo.admin.ch/de/landschaftsmodell-swissboundaries3d",
+      "format": "GeoPackage",
+      "licence_tags": [
+        "terms_by",
+        "proprietary"
+      ],
+      "attribution": "©swisstopo",
+      "terms_url": "https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices",
+      "key_needed": false,
+      "robots": "no_robots_file",
+      "newest_file": {
+        "method": "STAC",
+        "url": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swissboundaries3d/items?limit=100",
+        "rule": "Take the edition of the wanted reference date, asset *_2056_5728.gpkg.zip."
+      },
+      "update_rhythm": "yearly at the start of the year, special editions for mergers during the year",
+      "traps": [
+        "The STAC licence field says proprietary, the written terms allow reuse with the source named.",
+        "An edition can be younger than the municipal status it is used for."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "municipality_register",
+      "publisher": "Bundesamt für Statistik (BFS)",
+      "dataset_page": "https://ckan.opendata.swiss/dataset/historisiertes-gemeindeverzeichnis-der-schweiz",
+      "format": "tab-separated text and XML",
+      "licence_tags": [
+        "terms_open"
+      ],
+      "attribution": "Quelle: Bundesamt für Statistik (BFS), Historisiertes Gemeindeverzeichnis der Schweiz",
+      "terms_url": "https://www.bfs.admin.ch/de/kommerzielle-nutzung",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "fixed URL",
+        "url": "https://www.agvchapp.bfs.admin.ch/file/txt/dz-b-00.04-hgv-01.zip",
+        "rule": "Overwritten under one name. The state date is in the member name."
+      },
+      "update_rhythm": "not stated",
+      "traps": [
+        "The REST services lie under /api/, which robots.txt forbids. The ZIP holds the same history.",
+        "The portal tag says open, BFS says that naming the source is mandatory. Name it always."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "population_grid",
+      "publisher": "Bundesamt für Statistik (BFS)",
+      "dataset_page": "https://statistik.admin.ch/de/asset/36856441",
+      "format": "Parquet and CSV",
+      "licence_tags": [
+        "OPEN-BY",
+        "terms_open"
+      ],
+      "attribution": "Quelle: Bundesamt für Statistik (BFS), Statistik der Bevölkerung und Haushalte (STATPOP), Geodaten 2025",
+      "terms_url": "https://www.bfs.admin.ch/de/kommerzielle-nutzung",
+      "key_needed": false,
+      "robots": "no_robots_file",
+      "newest_file": {
+        "method": "STAC",
+        "url": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bfs.statistik-bevoelkerung_haushalte/items?limit=100",
+        "rule": "Take the latest year, assets *_ha_2056.parquet and *_gmde_2056.csv."
+      },
+      "update_rhythm": "yearly",
+      "traps": [
+        "Values from 1 to 3 are published as 3, so sums over thinly settled hectares are too high.",
+        "E and N are the south-west corner of the hectare."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "openstreetmap_switzerland",
+      "publisher": "OpenStreetMap contributors, extract by Geofabrik",
+      "dataset_page": "https://download.geofabrik.de/europe/switzerland.html",
+      "format": "PBF",
+      "licence_tags": [
+        "ODbL-1.0"
+      ],
+      "attribution": "© OpenStreetMap contributors",
+      "terms_url": "https://www.openstreetmap.org/copyright",
+      "key_needed": false,
+      "robots": "named_client_only",
+      "newest_file": {
+        "method": "fixed URL",
+        "url": "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf",
+        "rule": "robots.txt allows this file only for pyosmium. Use pyosmium or download by hand."
+      },
+      "update_rhythm": "not stated",
+      "traps": [
+        "Share-alike: keep derived tables apart from the other sources.",
+        "The page gives 529 MB. The exact size was not measured."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "construction_closures",
+      "publisher": "SBB, published on oev-info.ch",
+      "dataset_page": "https://www.oev-info.ch/de/fahrplan-entwurf/baustellen-im-jahresfahrplan",
+      "format": "XLSX",
+      "licence_tags": [
+        "none_found"
+      ],
+      "attribution": "SBB, Baustellen im Jahresfahrplan, oev-info.ch",
+      "terms_url": "https://www.oev-info.ch/de/impressum",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "dataset page",
+        "url": "https://www.oev-info.ch/de/fahrplan-entwurf/baustellen-im-jahresfahrplan",
+        "rule": "Read the links of the page. The path contains the upload month."
+      },
+      "update_rhythm": "not stated",
+      "traps": [
+        "No reuse terms were found. Do not republish the file.",
+        "The columns are unknown, the files were not opened."
+      ],
+      "read_on": "2026-12-31"
+    },
+    {
+      "source_id": "change_reports",
+      "publisher": "Cantons and operators, linked from oev-info.ch",
+      "dataset_page": "https://www.oev-info.ch/de/fahrplan-entwurf/angebotsveraenderungen-zum-fahrplanwechsel",
+      "format": "PDF",
+      "licence_tags": [
+        "none_found"
+      ],
+      "attribution": "Name of the canton or operator, document title, year, page and link to the original",
+      "terms_url": "https://www.oev-info.ch/de/impressum",
+      "key_needed": false,
+      "robots": "allowed",
+      "newest_file": {
+        "method": "dataset page",
+        "url": "https://www.oev-info.ch/de/fahrplan-entwurf/angebotsveraenderungen-zum-fahrplanwechsel",
+        "rule": "Read the links of the page."
+      },
+      "update_rhythm": "yearly, when the consultation opens",
+      "traps": [
+        "No reuse terms were found. Do not republish the file.",
+        "The same page links the answers to requests. They must not enter the raw store."
+      ],
+      "read_on": "2026-12-31"
+    }
+  ],
+  "corpus": [
+    {
+      "order": 1,
+      "source_id": "timetable_gtfs",
+      "file": "GTFS_FP2026_20251210.zip",
+      "bytes": 141734934,
+      "audit_set": true
+    },
+    {
+      "order": 2,
+      "source_id": "timetable_gtfs",
+      "file": "GTFS_FP2026_20261210.zip",
+      "bytes": 345995809,
+      "audit_set": false
+    },
+    {
+      "order": 3,
+      "source_id": "timetable_gtfs",
+      "file": "GTFS_FP2026_2025-06-23.zip",
+      "bytes": 39038276,
+      "audit_set": false
+    },
+    {
+      "order": 4,
+      "source_id": "timetable_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2026_20251209_214235.zip",
+      "bytes": 129360886,
+      "audit_set": false
+    },
+    {
+      "order": 5,
+      "source_id": "timetable_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2026_20261211_204627.zip",
+      "bytes": 572836648,
+      "audit_set": false
+    },
+    {
+      "order": 6,
+      "source_id": "timetable_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2026_20250616_213323.zip",
+      "bytes": 38048017,
+      "audit_set": false
+    },
+    {
+      "order": 7,
+      "source_id": "service_points",
+      "file": "full-swiss-service-point.csv",
+      "bytes": 67669072,
+      "audit_set": true
+    },
+    {
+      "order": 8,
+      "source_id": "traffic_points",
+      "file": "full-world-traffic-point.csv",
+      "bytes": 56996642,
+      "audit_set": true
+    },
+    {
+      "order": 9,
+      "source_id": "business_organisations",
+      "file": "full-business-organisation.csv",
+      "bytes": 720923,
+      "audit_set": true
+    },
+    {
+      "order": 10,
+      "source_id": "timetable_field_numbers",
+      "file": "full-timetable-field-number.csv",
+      "bytes": 1300166,
+      "audit_set": true
+    },
+    {
+      "order": 11,
+      "source_id": "lines",
+      "file": "full-line.csv",
+      "bytes": 1444835,
+      "audit_set": true
+    },
+    {
+      "order": 12,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2026_20250523_212417.zip",
+      "bytes": 34429590,
+      "audit_set": true
+    },
+    {
+      "order": 13,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2027_20260522_205314.zip",
+      "bytes": 77181639,
+      "audit_set": true
+    },
+    {
+      "order": 14,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2026_2025-05-29.zip",
+      "bytes": 37346767,
+      "audit_set": true
+    },
+    {
+      "order": 15,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2027_2026-06-01.zip",
+      "bytes": 39661101,
+      "audit_set": true
+    },
+    {
+      "order": 16,
+      "source_id": "timetable_gtfs",
+      "file": "GTFS_FP2027_20261210.zip",
+      "bytes": 129963429,
+      "audit_set": true
+    },
+    {
+      "order": 17,
+      "source_id": "timetable_gtfs",
+      "file": "GTFS_FP2027_20261219.zip",
+      "bytes": 139507605,
+      "audit_set": true
+    },
+    {
+      "order": 18,
+      "source_id": "timetable_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2027_20261218_204413.zip",
+      "bytes": 279026728,
+      "audit_set": true
+    },
+    {
+      "order": 19,
+      "source_id": "municipal_boundaries",
+      "file": "swissboundaries3d_2026-01_2056_5728.gpkg.zip",
+      "bytes": 37361779,
+      "audit_set": true
+    },
+    {
+      "order": 20,
+      "source_id": "municipal_boundaries",
+      "file": "swissboundaries3d_2027-01_2056_5728.gpkg.zip",
+      "bytes": 38052661,
+      "audit_set": true
+    },
+    {
+      "order": 21,
+      "source_id": "municipality_register",
+      "file": "dz-b-00.04-hgv-01.zip",
+      "bytes": 132187,
+      "audit_set": true
+    },
+    {
+      "order": 22,
+      "source_id": "municipality_register",
+      "file": "dz-b-00.04-hgv-02.zip",
+      "bytes": 225531,
+      "audit_set": true
+    },
+    {
+      "order": 23,
+      "source_id": "population_grid",
+      "file": "STATPOP 2025 _ha_2056.parquet",
+      "bytes": 21981838,
+      "audit_set": true
+    },
+    {
+      "order": 24,
+      "source_id": "population_grid",
+      "file": "STATPOP 2025 _gmde_2056.csv",
+      "bytes": 587495,
+      "audit_set": true
+    },
+    {
+      "order": 25,
+      "source_id": "construction_closures",
+      "file": "baustellen_isb_2026.xlsx",
+      "bytes": 4062767,
+      "audit_set": true
+    },
+    {
+      "order": 26,
+      "source_id": "construction_closures",
+      "file": "baustellen_isb_2027.xlsx",
+      "bytes": 29020,
+      "audit_set": true
+    },
+    {
+      "order": 27,
+      "source_id": "construction_closures",
+      "file": "baustellen_isb_2028.xlsx",
+      "bytes": 80710,
+      "audit_set": true
+    },
+    {
+      "order": 28,
+      "source_id": "timetable_gtfs",
+      "file": "GTFS_FP2027_20260617.zip",
+      "bytes": 41160715,
+      "audit_set": false
+    },
+    {
+      "order": 29,
+      "source_id": "timetable_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2027_20260616_210156.zip",
+      "bytes": 78363658,
+      "audit_set": false
+    },
+    {
+      "order": 30,
+      "source_id": "timetable_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2027_20261211_212803.zip",
+      "bytes": 383416948,
+      "audit_set": false
+    },
+    {
+      "order": 31,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2025_2024-05-29.zip",
+      "bytes": 35897233,
+      "audit_set": false
+    },
+    {
+      "order": 32,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2025_20240523_145054.zip",
+      "bytes": 34829938,
+      "audit_set": false
+    },
+    {
+      "order": 33,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2024_2023-06-13_13-43.zip",
+      "bytes": 22405826,
+      "audit_set": false
+    },
+    {
+      "order": 34,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2024_20230522_075114.zip",
+      "bytes": 27054221,
+      "audit_set": false
+    },
+    {
+      "order": 35,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2023_2022-07-02_00-53.zip",
+      "bytes": 22923045,
+      "audit_set": false
+    },
+    {
+      "order": 36,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2023_20220609_210913.zip",
+      "bytes": 25405297,
+      "audit_set": false
+    },
+    {
+      "order": 37,
+      "source_id": "draft_netex",
+      "file": "PROD_NETEX_TT_1.10_CHE_SKI_2027_OEV-SCHWEIZ__1_1_202606021106.zip",
+      "bytes": 108610959,
+      "audit_set": false
+    },
+    {
+      "order": 38,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2024_2023-09-05_12-00.zip",
+      "bytes": 39435952,
+      "audit_set": false
+    },
+    {
+      "order": 39,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2024_20230831_162023.zip",
+      "bytes": 43901939,
+      "audit_set": false
+    },
+    {
+      "order": 40,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2023_2022-10-12_09-34.zip",
+      "bytes": 43155224,
+      "audit_set": false
+    },
+    {
+      "order": 41,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2023_20221001_215607.zip",
+      "bytes": 41510323,
+      "audit_set": false
+    },
+    {
+      "order": 42,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2023_20221008_211026.zip",
+      "bytes": 41957876,
+      "audit_set": false
+    },
+    {
+      "order": 43,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2022_2020-09-21.zip",
+      "bytes": 44389269,
+      "audit_set": false
+    },
+    {
+      "order": 44,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2022_2020-09-23.zip",
+      "bytes": 44617413,
+      "audit_set": false
+    },
+    {
+      "order": 45,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2022_2021-09-23.zip",
+      "bytes": 44985006,
+      "audit_set": false
+    },
+    {
+      "order": 46,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2022_20210917_100431.zip",
+      "bytes": 43620991,
+      "audit_set": false
+    },
+    {
+      "order": 47,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2022_20210922_125739.zip",
+      "bytes": 43638479,
+      "audit_set": false
+    },
+    {
+      "order": 48,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2022_20211020_212722.zip",
+      "bytes": 45603101,
+      "audit_set": false
+    },
+    {
+      "order": 49,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2022_20211022_211203.zip",
+      "bytes": 45864244,
+      "audit_set": false
+    },
+    {
+      "order": 50,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2022_20211027_214051.zip",
+      "bytes": 46699896,
+      "audit_set": false
+    },
+    {
+      "order": 51,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2022_20211029_212626.zip",
+      "bytes": 47378941,
+      "audit_set": false
+    },
+    {
+      "order": 52,
+      "source_id": "draft_gtfs",
+      "file": "GTFS_FP2021_2020-09-15.zip",
+      "bytes": 40565023,
+      "audit_set": false
+    },
+    {
+      "order": 53,
+      "source_id": "draft_hrdf",
+      "file": "OeV_Sammlung_CH_HRDF_5_40_41_2021_20200911_101522.zip",
+      "bytes": 38563879,
+      "audit_set": false
+    },
+    {
+      "order": 54,
+      "source_id": "municipal_boundaries",
+      "file": "swissboundaries3d_2025-01_2056_5728.gpkg.zip",
+      "bytes": 37023747,
+      "audit_set": false
+    },
+    {
+      "order": 55,
+      "source_id": "municipal_boundaries",
+      "file": "swissboundaries3d_2024-01_2056_5728.gpkg.zip",
+      "bytes": 36970514,
+      "audit_set": false
+    },
+    {
+      "order": 56,
+      "source_id": "municipal_boundaries",
+      "file": "swissboundaries3d_2023-01_2056_5728.gpkg.zip",
+      "bytes": 36553674,
+      "audit_set": false
+    }
+  ]
+}
