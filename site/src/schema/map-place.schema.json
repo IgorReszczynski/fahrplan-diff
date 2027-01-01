@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:site:map-place:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bfs_nr", "days", "stops", "lines", "patterns", "other_dates"],
+  "properties": {
+    "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
+    "other_dates": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 4,
+        "maxItems": 4,
+        "prefixItems": [{"type": "integer", "minimum": 0}, {"enum": ["weekday", "saturday", "sunday"]}, {"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}]
+      }
+    },
+    "days": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weekday", "saturday", "sunday"],
+      "properties": {
+        "weekday": {"$ref": "#/$defs/dates"},
+        "saturday": {"$ref": "#/$defs/dates"},
+        "sunday": {"$ref": "#/$defs/dates"}
+      }
+    },
+    "stops": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "string", "minLength": 1}, {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"}]
+          },
+          {
+            "type": "array",
+            "minItems": 5,
+            "maxItems": 5,
+            "prefixItems": [{"type": "null"}, {"type": "string", "minLength": 1}, {"type": "null"}, {"type": "integer"}, {"type": "integer"}]
+          }
+        ]
+      }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "operator", "mode"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "operator": {"type": "string", "minLength": 1},
+          "mode": {"enum": ["rail", "tram", "bus", "ship", "cable", "other"]}
+        }
+      }
+    },
+    "patterns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["side", "line", "calls", "minutes", "board", "departures"],
+        "properties": {
+          "side": {"enum": ["old", "new"]},
+          "line": {"type": "integer", "minimum": 0},
+          "calls": {"type": "array", "minItems": 2, "items": {"type": "integer", "minimum": 0}},
+          "minutes": {"$ref": "#/$defs/minutes"},
+          "board": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 0}},
+          "no_alight": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+          "linked_from": {"type": "integer", "minimum": 0},
+          "departures": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["weekday", "saturday", "sunday"],
+            "properties": {
+              "weekday": {"$ref": "#/$defs/minutes"},
+              "saturday": {"$ref": "#/$defs/minutes"},
+              "sunday": {"$ref": "#/$defs/minutes"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "dates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "new"],
+      "properties": {"old": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}, "new": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}}
+    },
+    "minutes": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+  }
+}

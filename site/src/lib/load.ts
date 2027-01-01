@@ -43,7 +43,7 @@ export interface SiteData {
 const SIDES: Side[] = ["old", "new"];
 const INDEX_NAME = "municipality-index.json";
 
-const ajv = new Ajv2020({ strict: true, strictRequired: false, strictTypes: false, strictTuples: false });
+export const ajv = new Ajv2020({ strict: true, strictRequired: false, strictTypes: false, strictTuples: false });
 ajv.addSchema(common);
 const validators = {
   index: ajv.compile(indexSchema),
@@ -52,7 +52,7 @@ const validators = {
   departures: ajv.compile(departuresSchema),
 };
 
-function read<T>(path: string, validate: ValidateFunction): T {
+export function read<T>(path: string, validate: ValidateFunction): T {
   let document: unknown;
   try {
     document = JSON.parse(readFileSync(path, "utf8"));
@@ -66,7 +66,7 @@ function read<T>(path: string, validate: ValidateFunction): T {
   return document as T;
 }
 
-function demand(condition: boolean, path: string, problem: string): asserts condition {
+export function demand(condition: boolean, path: string, problem: string): asserts condition {
   if (!condition) throw new DataError(`${path}: ${problem}`);
 }
 

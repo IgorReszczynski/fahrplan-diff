@@ -1,28 +1,21 @@
-import { sameName, suggest, type SearchEntry, type Suggestion } from "../lib/search.ts";
-
-function find<T extends Element>(selector: string, type: new () => T): T {
-  const element = document.querySelector(selector);
-  if (!(element instanceof type)) throw new Error(`Element fehlt: ${selector}`);
-  return element;
-}
+import { CANTON } from "../lib/labels.ts";
+import type { MapFile, SearchFile, StopColumns } from "../lib/map-types.ts";
+import { sameName, searchEntries, suggest, type FormerName, type SearchEntry, type Suggestion } from "../lib/search.ts";
+import { element, file, find } from "./files.ts";
 
 const box = find("[data-search]", HTMLElement);
 const input = find("#gemeinde", HTMLInputElement);
 const options = find("#vorschlaege", HTMLUListElement);
 const status = find(".search-status", HTMLElement);
-const entries = JSON.parse(find("#gemeinden", HTMLScriptElement).textContent ?? "") as SearchEntry[];
+const former = JSON.parse(box.dataset["former"] ?? "") as FormerName[];
 
+let entries: SearchEntry[] | null = null;
 let shown: Suggestion[] = [];
 let chosen = -1;
-
-function element(name: string, text: string): HTMLElement {
-  const created = document.createElement(name);
-  created.textContent = text;
-  return created;
-}
+let waiting = false;
 
 function say(headline: string, sentence: string): void {
-  status.replaceChildren(element("strong", headline), element("p", sentence));
+  status.replaceChildren(element("strong", "", headline), element("p", "", sentence));
 }
 
 function choose(position: number): void {
@@ -41,35 +34,49 @@ function close(): void {
   choose(-1);
 }
 
-function open(suggestion: Suggestion): void {
-  location.assign(`/g/${suggestion.number}/`);
+function open({ number, name, via, stop }: Suggestion): void {
+  input.value = via ?? name;
+  close();
+  const event = new CustomEvent("gemeinde", { detail: { number, stop }, cancelable: true });
+  if (document.dispatchEvent(event)) location.assign(`/#${number}`);
 }
 
 function option(suggestion: Suggestion, position: number): HTMLElement {
-  const created = document.createElement("li");
+  const created = element("li", "", element("span", "", suggestion.name), " ", element("small", "", suggestion.canton));
   created.id = `vorschlag-${position}`;
   created.setAttribute("role", "option");
   created.setAttribute("aria-selected", "false");
-  created.append(element("span", suggestion.name), " ", element("small", suggestion.canton));
-  if (suggestion.sentence) created.append(" ", element("small", suggestion.sentence));
+  if (suggestion.note !== null) created.append(" ", element("small", "", suggestion.note));
   created.addEventListener("mousedown", (event) => event.preventDefault());
   created.addEventListener("click", () => open(suggestion));
   return created;
 }
 
 function update(): void {
-  shown = suggest(entries, input.value);
+  waiting = false;
+  const text = input.value.trim();
+  shown = entries ? suggest(entries, text) : [];
   options.replaceChildren(...shown.map(option));
   choose(-1);
   options.hidden = shown.length === 0;
   input.setAttribute("aria-expanded", String(shown.length > 0));
-  const text = input.value.trim();
   if (text === "" || shown.length > 0) status.replaceChildren();
-  else {
-    say(
-      `«${text}» ist nicht in der Liste`,
-      `Diese Vorschau enthält erst ${entries.length} Gemeinden. Suchen Sie den Namen der Gemeinde, nicht der Haltestelle.`,
-    );
+  else if (!entries) status.replaceChildren(element("p", "", "Die Liste wird geladen."));
+  else say(`«${text}» ist nicht in der Liste`, "Suchen Sie eine Gemeinde oder eine Haltestelle in der Schweiz.");
+}
+
+async function load(): Promise<void> {
+  if (entries) return;
+  try {
+    const [map, stops, names] = await Promise.all([file<MapFile>("map.json"), file<StopColumns>("stops.json"), file<SearchFile>("search.json")]);
+    entries ??= searchEntries(map.municipalities, stops.bfs, names, former, (code) => CANTON[code]);
+    if (input.value.trim() === "" || document.activeElement !== input) return;
+    const pending = waiting;
+    update();
+    if (pending) enter();
+  } catch (error) {
+    say("Die Liste ist nicht geladen", "Prüfen Sie die Verbindung und klicken Sie noch einmal in das Feld.");
+    throw error;
   }
 }
 
@@ -79,12 +86,15 @@ function enter(): void {
     return;
   }
   if (options.hidden) update();
-  const exact = shown.filter((suggestion) => sameName(suggestion.name, input.value));
+  waiting = entries === null;
+  const exact = shown.filter(({ name, via }) => sameName(via ?? name, input.value));
   const target = shown[chosen] ?? (shown.length === 1 ? shown[0] : exact.length === 1 ? exact[0] : undefined);
   if (target) open(target);
   else if (shown.length > 0) choose(0);
 }
 
+input.addEventListener("focus", () => void load());
+input.addEventListener("click", () => void load());
 input.addEventListener("input", update);
 input.addEventListener("blur", close);
 input.addEventListener("keydown", (event) => {
@@ -103,3 +113,4 @@ input.addEventListener("keydown", (event) => {
   }
 });
 box.classList.add("ready");
+if (document.activeElement === input) void load();

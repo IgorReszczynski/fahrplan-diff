@@ -1,17 +1,14 @@
 ---
 import { site } from "../lib/site.ts";
-import { CANTON } from "../lib/labels.ts";
+import type { FormerName } from "../lib/search.ts";
 
-const entries = site.municipalities.map(({ entry }) => ({
-  number: entry.bfs_nr,
-  name: entry.name,
-  canton: CANTON[entry.canton],
-  former: entry.former.filter(({ name }) => name !== entry.name).map(({ name, relation }) => ({ name, split: relation === "split_into" })),
-}));
+const former = site.municipalities.flatMap(({ entry }) =>
+  entry.former.filter(({ name }) => name !== entry.name).map(({ name, relation }): FormerName => ({ name, number: entry.bfs_nr, split: relation === "split_into" })),
+);
 ---
 
-<div class="search" data-search>
-  <label for="gemeinde">Gemeinde</label>
+<div class="search" data-search data-former={JSON.stringify(former)}>
+  <label for="gemeinde">Gemeinde oder Haltestelle</label>
   <div class="search-box">
     <input
       id="gemeinde"
@@ -27,7 +24,6 @@ const entries = site.municipalities.map(({ entry }) => ({
     <ul id="vorschlaege" role="listbox" aria-label="Vorschläge" hidden></ul>
   </div>
   <div class="search-status" role="status"></div>
-  <script is:inline type="application/json" id="gemeinden" set:html={JSON.stringify(entries).replaceAll("<", "\\u003c")} />
 </div>
 
 <script>

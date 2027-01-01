@@ -1,0 +1,117 @@
+---
+import { DAY_NAME, DAY_TYPES } from "../lib/labels.ts";
+import { unevenText } from "../lib/marks.ts";
+import { pictureSize } from "../lib/picture.ts";
+import { country, site } from "../lib/site.ts";
+import Search from "./Search.astro";
+
+const { map } = country;
+const { old, new: now } = map.timetables;
+const size = pictureSize(map.extent);
+const hours = Array.from({ length: 25 }, (_, hour) => hour);
+const pages = site.municipalities.map(({ entry }) => entry.bfs_nr);
+const hour = (value: number) => `${String(value).padStart(2, "0")} Uhr`;
+---
+
+<div class="map" data-map data-old={old.timetable_year} data-new={now.timetable_year} data-pages={JSON.stringify(pages)}>
+  <Search />
+  <section class="map-area" aria-label="Karte">
+    <fieldset class="switch">
+      <legend class="hidden">Tag</legend>
+      {
+        DAY_TYPES.map((dayType, position) => (
+          <label>
+            <input type="radio" name="tag" value={dayType} checked={position === 0} autocomplete="off" />
+            <span>{DAY_NAME[dayType]}</span>
+          </label>
+        ))
+      }
+    </fieldset>
+    <details class="filters" hidden>
+      <summary>Filter</summary>
+      <form class="filter-fields">
+        <div class="filter-field show">
+          <label for="zeigen">Zeigen</label>
+          <select id="zeigen" name="zeigen" autocomplete="off">
+            <option value="all">Alle Verbindungen</option>
+            <option value="gone">Nur was wegfällt</option>
+            <option value="new">Nur was neu ist</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="von">Abfahrt von</label>
+          <select id="von" name="von" autocomplete="off">{hours.slice(0, 24).map((value) => <option value={value}>{hour(value)}</option>)}</select>
+        </div>
+        <div class="filter-field">
+          <label for="bis">Abfahrt bis</label>
+          <select id="bis" name="bis" autocomplete="off">{hours.slice(1).map((value) => <option value={value} selected={value === 24}>{hour(value)}</option>)}</select>
+        </div>
+        <div class="filter-field from-stop">
+          <label for="ab">Ab Haltestelle</label>
+          <select id="ab" name="ab" autocomplete="off"></select>
+        </div>
+        <div class="filter-field">
+          <label for="mit">Verkehrsmittel</label>
+          <select id="mit" name="mit" autocomplete="off"></select>
+        </div>
+        <div class="filter-field">
+          <label for="linie">Linie</label>
+          <select id="linie" name="linie" autocomplete="off"></select>
+        </div>
+      </form>
+    </details>
+    <div class="map-frame">
+      <img
+        class="map-picture"
+        src="/karte.svg"
+        width={size.width}
+        height={size.height}
+        alt={`Karte der Schweiz, Montag bis Freitag: Ringe, wo ${now.timetable_year} weniger Abfahrten sind als ${old.timetable_year}, Scheiben, wo es mehr sind.`}
+      />
+      <canvas class="map-canvas" tabindex="0" role="application" aria-label="Karte" aria-describedby="karte-hilfe" hidden></canvas>
+    </div>
+    <p id="karte-hilfe" class="hidden">Pfeiltasten verschieben die Karte, Plus und Minus zoomen. Eine Gemeinde wählen Sie mit der Suche. Alles, was die Karte dann zeigt, steht auch in der Liste.</p>
+    <div class="map-tools">
+      <div class="map-buttons">
+        <button type="button" data-zoom="in" aria-label="Näher"><span class="plus"></span></button>
+        <button type="button" data-zoom="out" aria-label="Weiter weg"><span class="minus"></span></button>
+        <button type="button" data-zoom="whole">Ganze Schweiz</button>
+      </div>
+      <p class="small map-credit">Grenzen: {map.boundaries.credit}</p>
+    </div>
+    <p class="map-status" role="status"></p>
+    <p class="legend" hidden>
+      <span class="sign line gone" aria-hidden="true"></span>nur {old.timetable_year}, <span class="sign line new" aria-hidden="true"></span>nur {now.timetable_year}, <span
+        class="sign line both"
+        aria-hidden="true"></span>in beiden Jahren, <span class="sign line open" aria-hidden="true"></span>nicht vergleichbar. Ring: weniger Fahrten. Scheibe: mehr.
+    </p>
+    <p class="small map-note map-uneven">{unevenText(map.uneven.weekday)}</p>
+    <p class="small map-note">
+      Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Nachgeprüft sind erst {pages.length} Gemeinden. Fehler
+      sind möglich.
+    </p>
+  </section>
+  <section class="direct" aria-labelledby="ort" hidden>
+    <div class="place-head">
+      <h2 id="ort" tabindex="-1"></h2>
+      <button type="button" class="text-button" data-close>Schliessen</button>
+    </div>
+    <p class="place-canton small"></p>
+    <p class="place-sentence" role="status"></p>
+    <button type="button" class="text-button" data-reset hidden>Filter zurücksetzen</button>
+    <div class="place-list"></div>
+    <div class="place-uneven"></div>
+    <div class="place-notes">
+      <p>Verbindungen mit Umsteigen sind nicht enthalten.</p>
+      <p class="place-days"></p>
+      <p class="place-season" hidden>Gezeigt ist ein normaler Tag. Saisonale Fahrten können fehlen.</p>
+      <p>Nachgeprüft sind erst {pages.length} Gemeinden. Fehler sind möglich.</p>
+      <p class="place-page"></p>
+    </div>
+  </section>
+  <p class="place-empty">Wählen Sie eine Gemeinde auf der Karte oder in der Suche. Dann zeigt die Karte nur noch die Verbindungen von dort.</p>
+</div>
+
+<script>
+  import "../scripts/map.ts";
+</script>
