@@ -14,7 +14,7 @@ The font Atkinson Hyperlegible Next in `site/public/fonts` is under the [SIL Ope
 |---|---|---|---|
 | [opentransportdata.swiss](https://opentransportdata.swiss/de/terms-of-use/): timetables, drafts, stop register | Everything about services and stops | Own terms of use. Processing, analysing and publishing are allowed. The source must be named, and results appear under the name of the user of the data. | Quelle / Bezugsort der Rohdaten: opentransportdata.swiss |
 | Federal Statistical Office (BFS): municipality register, STATPOP | Municipalities and population | Free use with the source named, also commercial | Quelle: Bundesamt für Statistik (BFS), with the name of the dataset |
-| [swisstopo](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices): swissBOUNDARIES3D | Municipality boundaries | Free use with the source named, also commercial | ©swisstopo |
+| [swisstopo](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices): swissBOUNDARIES3D, swissTLMRegio | Municipality boundaries. Lakes, railways and roads of the map, and the computed ways between two stops | Free use with the source named, also commercial | ©swisstopo |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), planned | Walking times | ODbL 1.0. A table made from it stays a separate file under the ODbL. | © OpenStreetMap contributors |
 
 ## What stays out of this repository
