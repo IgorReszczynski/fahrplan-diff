@@ -124,6 +124,28 @@ test("the start stays for the next stop, and without a direct way it says so", a
   assert.equal(await field().inputValue(), "Gleichwil, Mitte");
 });
 
+test("only the panel scrolls, the map under it stays where it is", async () => {
+  for (const [width, height] of [[1280, 440], [390, 600]] as const) {
+    await page.setViewportSize({ width, height });
+    await open("#9001");
+    if (width < 768) await page.locator(".region-tab").click();
+    await page.locator(".region-stop").last().waitFor({ state: "attached" });
+    assert.equal(await page.locator(".map").evaluate((one) => one.scrollHeight - one.clientHeight), 0, `${width}: the long panel of a municipality does not stretch the map`);
+    await open(addressOf("Testwil, Neue Halde"));
+    await page.locator(".beside .stop-sign.ended").waitFor();
+    await unfold();
+    await field().fill("Gleichwil");
+    await page.locator(".way-search [role=option]").first().waitFor();
+    await field().press("ArrowUp");
+    const [body, map, over] = await page.evaluate(() => {
+      const map_ = document.querySelector(".map")!;
+      return [document.querySelector(".region-body")!.scrollTop, map_.scrollTop, map_.scrollHeight - map_.clientHeight];
+    });
+    assert.ok(body! > 0, `${width}: the panel is long enough to scroll`);
+    assert.deepEqual([map, over], [0, 0], String(width));
+  }
+});
+
 test("with the field open nothing is cut off at 320 px, and axe finds nothing in the panel", async () => {
   await page.setViewportSize({ width: 320, height: 700 });
   await open(addressOf("Testwil, Alte Halde"));

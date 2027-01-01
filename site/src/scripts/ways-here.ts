@@ -115,7 +115,7 @@ function startField(goal: number, chosen: (result: Result) => void): HTMLElement
     options.hidden = results.length === 0;
     input.setAttribute("aria-expanded", String(results.length > 0));
     const panel = options.closest(".region-body");
-    if (panel && !options.hidden && options.getBoundingClientRect().bottom > panel.getBoundingClientRect().bottom) label.scrollIntoView({ block: "start" });
+    if (panel && !options.hidden && options.getBoundingClientRect().bottom > panel.getBoundingClientRect().bottom) panel.scrollTop += label.getBoundingClientRect().top - panel.getBoundingClientRect().top;
     mark(-1);
   };
   const take = (result: Result) => {

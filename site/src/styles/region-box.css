@@ -110,6 +110,7 @@
 }
 
 .region-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   padding: 0 1rem 0.75rem;
