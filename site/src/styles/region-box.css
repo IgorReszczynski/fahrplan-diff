@@ -43,6 +43,10 @@
   outline-offset: calc(-1 * var(--focus-width));
 }
 
+.region-heading {
+  font: inherit;
+}
+
 .region-tab {
   display: flex;
   align-items: center;
@@ -565,7 +569,7 @@
     width: min(37.5rem, calc(100vw - 2 * var(--region-edge)));
   }
 
-  .region-box.open .region-tab {
+  .region-box.open .region-heading {
     display: none;
   }
 

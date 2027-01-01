@@ -5,11 +5,13 @@ import Icon from "./Icon.astro";
 ---
 
 <section class="region-box" data-region-box aria-label="Zahlen zum Gebiet" hidden>
-  <button type="button" class="region-tab" aria-expanded="false" aria-controls="region-zahlen">
-    <span class="region-tab-name"></span>
-    <span class="region-tab-change"></span>
-    <span class="region-tab-sign"><Icon name="down" /></span>
-  </button>
+  <h2 class="region-heading">
+    <button type="button" class="region-tab" aria-expanded="false" aria-controls="region-zahlen">
+      <span class="region-tab-name"></span>
+      <span class="region-tab-change"></span>
+      <span class="region-tab-sign"><Icon name="down" /></span>
+    </button>
+  </h2>
   <div id="region-zahlen" class="region-panel" hidden>
     <div class="region-head">
       <button type="button" class="panel-back" data-back hidden><Icon name="back" /><span></span></button>

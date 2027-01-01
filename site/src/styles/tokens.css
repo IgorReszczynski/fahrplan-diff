@@ -172,8 +172,11 @@
     --rule: color-mix(in srgb, CanvasText 45%, Canvas);
     --lake: color-mix(in srgb, CanvasText 18%, Canvas);
     --ink-soft: CanvasText;
+    --old: LinkText;
+    --old-text: LinkText;
     --old-area: GrayText;
     --new: CanvasText;
+    --stop: GrayText;
     --seam: CanvasText;
     --hatch: CanvasText;
   }

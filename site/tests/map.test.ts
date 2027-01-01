@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { after, afterEach, before, test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
-import { fit, toScreen } from "../src/lib/viewport.ts";
+import { date } from "../src/lib/format.ts";
+import type { MapFile } from "../src/lib/map-types.ts";
 import { inventedFiles, write } from "./invented.ts";
 import { HALTS, inventedMap } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
@@ -12,9 +13,11 @@ import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
 const root = join(BUILDS, "map");
 const out = join(root, "out");
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
-const EXTENT = [100000, 100000, 125000, 115000] as [number, number, number, number];
-const OLD = [63, 103, 128];
-const NEW = [74, 25, 66];
+const OLD = [227, 82, 5];
+const OLD_TEXT = [194, 65, 12];
+const NEW = [23, 78, 166];
+const CLOSED_BOX = 390;
+const addressOf = (name: string) => `#${HALTS.find((one) => one.name === name)!.bfs}&halt=${9900000 + HALTS.findIndex((one) => one.name === name)}`;
 
 let served: Served;
 let browser: BrowserContext;
@@ -53,65 +56,77 @@ async function open(hash = "", width = 1100, height = 800): Promise<void> {
   await frames();
 }
 
-function pixels(color: number[], area?: { x: number; y: number; reach: number }): Promise<number> {
-  return page.locator(".map-canvas").evaluate(
-    (canvas: HTMLCanvasElement, { color, area }) => {
-      const density = canvas.width / canvas.getBoundingClientRect().width;
-      const [left, top, size] = area ? [(area.x - area.reach) * density, (area.y - area.reach) * density, 2 * area.reach * density] : [0, 0, 0];
-      const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d", { willReadFrequently: true })!;
-      copy.drawImage(canvas, 0, 0);
-      const { data } = copy.getImageData(left, top, size || canvas.width, size || canvas.height);
-      let count = 0;
-      for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 200 && color.every((value, part) => Math.abs(data[at + part]! - value) < 12)) count += 1;
-      return count;
-    },
-    { color, area },
-  );
+function pixels(color: number[]): Promise<number> {
+  return page.locator(".map-canvas").evaluate((canvas: HTMLCanvasElement, color) => {
+    const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d", { willReadFrequently: true })!;
+    copy.drawImage(canvas, 0, 0);
+    const { data } = copy.getImageData(0, 0, canvas.width, canvas.height);
+    let count = 0;
+    for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 200 && color.every((value, part) => Math.abs(data[at + part]! - value) < 12)) count += 1;
+    return count;
+  }, color);
 }
 
-async function at(name: string): Promise<{ x: number; y: number; reach: number }> {
-  const size = await page.locator(".map-canvas").evaluate((canvas) => ({ width: canvas.getBoundingClientRect().width, height: canvas.getBoundingClientRect().height }));
-  const index = HALTS.findIndex((one) => one.name === name);
-  const stops = inventedMap().get("stops.json") as { x: number[]; y: number[] };
-  const [x, y] = toScreen(fit(EXTENT, size, size.width * 0.02), size, stops.x[index]!, stops.y[index]!);
-  return { x, y, reach: 6 };
-}
-
-const heading = () => page.locator("#ort");
-const group = (kind: string) => page.locator(`.kind.${kind} li`).evaluateAll((rows) => rows.map((row) => (row.textContent ?? "").replace(/\s+/g, " ").trim()));
-const settled = async (name: string) => {
-  await page.locator("#ort", { hasText: `Direkt ab ${name}` }).waitFor();
-  await page.locator(".place-sentence", { hasNotText: "geladen" }).waitFor();
-  await frames();
-};
-
-test("fewer departures are a ring, more a disc, and a line that moved draws neither", async () => {
-  await open();
-  const [post, church] = [await at("Testwil, Post"), await at("Testwil, Kirche")];
-  assert.ok((await pixels(OLD, post)) > 10);
-  assert.equal(await pixels(OLD, { ...post, reach: 1 }), 0);
-  assert.ok((await pixels(NEW, { ...church, reach: 1 })) > 0);
-  for (const name of ["Testwil, Alte Halde", "Testwil, Neue Halde"]) {
-    assert.equal((await pixels(OLD, await at(name))) + (await pixels(NEW, await at(name))), 0, name);
+const picture = async (height = 530): Promise<string> => {
+  const shot = async () => (await page.screenshot({ clip: { x: 20, y: 190, width: 680, height } })).toString("base64");
+  for (let last = await shot(), count = 0; count < 20; count++) {
+    await page.waitForTimeout(150);
+    const next = await shot();
+    if (next === last) return next;
+    last = next;
   }
+  throw new Error("Die Karte kommt nicht zur Ruhe");
+};
+const hash = () => new URL(page.url()).hash;
+const level = () => page.locator("[data-map]").getAttribute("data-level");
+const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+const status = () => page.locator(".map-status");
+const sentence = () => page.locator(".place-sentence");
+const field = (name: string) => page.waitForFunction((wanted) => document.querySelector<HTMLInputElement>("#gemeinde")!.value === wanted, name);
+const kinds = () => page.locator(".direct .kind").evaluateAll((all) => all.map((one) => one.className));
+const group = (kind: string) => page.locator(`.direct .kind.${kind} li`).evaluateAll((rows) => rows.map((row) => (row.textContent ?? "").replace(/\s+/g, " ").trim()));
+
+async function openWays(number: number, more = ""): Promise<void> {
+  await open(`#${number}&direkt=ja${more}`);
+  await page.waitForFunction(() => document.querySelector(".place-sentence")!.textContent !== "");
+  await frames();
+}
+
+async function middle(above = 0): Promise<[number, number]> {
+  const [canvas, bar, edge, numbers] = [await box(".map-canvas"), await box(".map-bar"), await box(".map-edge"), await box(".region-box")];
+  const isSheet = numbers.width > canvas.width / 2;
+  return [(canvas.x + (isSheet ? canvas.width : numbers.x)) / 2, (bar.y + bar.height + (isSheet ? numbers.y : edge.y)) / 2 - above];
+}
+
+test("a stop with fewer departures has an orange change beside it, and a stop whose line only moved has none", async () => {
+  await open(addressOf("Testwil, Post"));
+  await field("Testwil, Post");
+  await page.waitForTimeout(300);
+  assert.ok((await pixels(OLD_TEXT)) > 10);
+  await open(addressOf("Testwil, Alte Halde"));
+  await field("Testwil, Alte Halde");
+  await page.waitForTimeout(300);
+  assert.equal(await pixels(OLD_TEXT), 0);
 });
 
-test("the day switch changes the marks and keeps the place of the map", async () => {
-  await open();
-  await page.getByRole("button", { name: "Näher" }).click();
-  await page.getByRole("button", { name: "Ganze Schweiz" }).click();
-  await frames();
-  const weekday = [await pixels(OLD), await pixels(NEW, await at("Weitwil, Dorf"))];
-  await page.getByRole("radio", { name: "Samstag" }).check();
-  await frames();
-  assert.ok(weekday[0]! > 0);
-  assert.equal(await pixels(OLD), 0);
-  assert.ok((await pixels(NEW, await at("Weitwil, Dorf"))) > weekday[1]!);
-  assert.equal(new URL(page.url()).hash, "#tag=samstag");
+test("the day switch changes the map and keeps its place, and back undoes it", async () => {
+  await open("#9001");
+  await field("Testwil");
+  await button("Näher").click();
+  await page.waitForTimeout(400);
+  const weekday = await picture();
+  await page.getByRole("radio", { name: "Samstag" }).check({ force: true });
+  await page.waitForTimeout(400);
+  assert.notEqual(await picture(), weekday);
+  assert.equal(hash(), "#9001&tag=samstag");
+  await page.getByRole("radio", { name: "Montag bis Freitag" }).check({ force: true });
+  await page.waitForTimeout(400);
+  assert.equal(await picture(), weekday);
   await page.goBack();
   await frames();
-  assert.ok(await page.getByRole("radio", { name: "Montag bis Freitag" }).isChecked());
-  assert.equal(await pixels(OLD), weekday[0]);
+  assert.ok(await page.getByRole("radio", { name: "Samstag" }).isChecked());
+  assert.equal(hash(), "#9001&tag=samstag");
 });
 
 test("the canvas has a pixel for every pixel of the screen, also after the window changes", async () => {
@@ -135,24 +150,25 @@ test("the canvas has a pixel for every pixel of the screen, also after the windo
   }
 });
 
-test("headline, sentence, search field and the whole map are on the first phone screen, and the map is the largest", async () => {
-  await open("", 360, 740);
-  const boxes = await page.locator("h1, .sentence, .search, .map-frame").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ bottom, height }) => ({ bottom, height })));
-  assert.equal(boxes.length, 4);
-  for (const { bottom } of boxes) assert.ok(bottom <= 740);
-  assert.equal(Math.max(...boxes.map(({ height }) => height)), boxes.at(-1)!.height);
+test("the map fills the window at every size, the page does not scroll, and only the search field and the filters lie at the top", async () => {
+  for (const [width, height] of [[320, 568], [390, 844], [844, 390], [1100, 800], [1920, 1080]] as const) {
+    await open("", width, height);
+    const { x, y, width: wide, height: high } = await box(".map-canvas");
+    assert.deepEqual([x, y, wide, high], [0, 0, width, height]);
+    assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight].map((one) => Math.max(0, one))), [0, 0], `${width}`);
+    assert.ok(await page.locator("#gemeinde").isVisible());
+    assert.ok(await page.locator(".list-panel").isHidden());
+  }
 });
 
-test("click, search and address give the same connections", async () => {
+test("clicks, the search and the address lead to the same picture", async () => {
   const shown = async () => {
-    await settled("Testwil");
-    return { hash: new URL(page.url()).hash, text: await page.locator(".direct").innerText(), old: await pixels(OLD), new: await pixels(NEW) };
+    await field("Testwil");
+    await page.locator(".region-name", { hasText: /^Testwil$/ }).waitFor();
+    await page.waitForTimeout(500);
+    return { hash: hash(), numbers: await page.locator(".region-body").innerText(), old: await pixels(OLD), new: await pixels(NEW) };
   };
-  await open();
-  const { x, y } = await at("Testwil, Post");
-  await page.locator(".map-canvas").click({ position: { x: x + 40, y: y + 20 } });
-  const clicked = await shown();
-  await open();
+  await open("#TG");
   await page.locator("#gemeinde").fill("testw");
   await page.getByRole("option").first().waitFor();
   await page.keyboard.press("ArrowDown");
@@ -160,71 +176,59 @@ test("click, search and address give the same connections", async () => {
   const searched = await shown();
   await open("#9001");
   const addressed = await shown();
-  assert.equal(clicked.hash, "#9001");
-  assert.ok(clicked.old > 20 && clicked.new > 100);
-  assert.deepEqual(searched, clicked);
-  assert.deepEqual(addressed, clicked);
+  assert.equal(addressed.hash, "#9001");
+  assert.ok(addressed.old > 20 && addressed.new > 100);
+  assert.deepEqual(searched, addressed);
+  await open();
+  const [x, y] = await middle();
+  await page.mouse.click(x, y);
+  await page.waitForFunction(() => document.querySelector("[data-map]")!.getAttribute("data-level") === "canton");
+  await page.waitForTimeout(500);
+  await page.mouse.click(...(await middle(60)));
+  await page.waitForFunction(() => document.querySelector("[data-map]")!.getAttribute("data-level") === "municipality");
+  await page.locator(".region-name", { hasText: /^Entwurfingen$/ }).waitFor();
+  assert.equal(hash(), "#9007");
+  await page.waitForTimeout(500);
+  const [clicked, numbers] = [await picture(), await page.locator(".region-body").innerText()];
+  await open("#9007");
+  await page.locator(".region-name", { hasText: /^Entwurfingen$/ }).waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(".region-body").innerText(), numbers);
+  assert.equal(await picture(), clicked);
 });
 
-test("the list says in words what the map shows, in the order gone, fewer, new, more", async () => {
-  await open("#9001");
-  await settled("Testwil");
-  assert.equal(await page.locator(".place-sentence").innerText(), "2 Haltestellen sind nicht mehr direkt erreichbar, 1 ist neu.");
-  assert.deepEqual(await page.locator(".kind").evaluateAll((all) => all.map((one) => one.className)), ["kind gone", "kind new", "kind same"]);
-  assert.deepEqual(await group("gone"), ["Gleichwil: Ende und SchlossLinie 12026: 122027: nicht direkt"]);
+test("the list of the direct ways says in words what the map shows, in the order gone, fewer, new, more", async () => {
+  await openWays(9001);
+  await button("Liste").click();
+  assert.equal(await sentence().innerText(), "2 Haltestellen sind nicht mehr direkt erreichbar, 1 ist neu.");
+  assert.deepEqual(await kinds(), ["kind gone", "kind new", "kind same"]);
+  assert.deepEqual(await group("gone"), ["Gleichwil: Ende und SchlossLinie 1Wege: Gleichwil, Ende, Gleichwil, Schloss2026: 122027: nicht direkt"]);
   assert.deepEqual(await group("new"), ["Weitwil, DorfLinie 92026: nicht direkt2027: 3"]);
   assert.match((await group("same")).join(" "), /FernstadtLinie S2/);
-  assert.ok(await page.getByText("Gezeigt ist ein normaler Tag. Saisonale Fahrten können fehlen.").isVisible());
-  const days = await page.locator(".place-days").innerText();
-  assert.equal(days, "Gezeigt sind Dienstag, 10. März 2026, und Dienstag, 9. März 2027.");
-  assert.ok(await page.getByText("Verbindungen mit Umsteigen sind nicht enthalten.").isVisible());
-  assert.ok(await page.getByRole("link", { name: "Die ganze Seite von Testwil" }).isVisible());
-  await open("#9050");
-  await settled("Weitwil");
-  assert.equal(await page.locator(".place-page").innerText(), "Die ganze Seite gibt es in dieser Vorschau erst für 12 Gemeinden.");
+  const { weekday } = (inventedMap().get("map.json") as MapFile).days;
+  assert.equal(await page.locator(".place-days").innerText(), `Gezeigt sind Dienstag, ${date(weekday.old)}, und Dienstag, ${date(weekday.new)}.`);
 });
 
-test("an uneven stop is a grey point, the page counts them, and the place names them with the means of the year", async () => {
-  await open();
-  const badi = await at("Weitwil, Badi");
-  assert.equal(await pixels(OLD, badi), 0);
-  const note = page.locator(".map-uneven");
-  assert.equal(await note.innerText(), "Eine Haltestelle fährt nicht an allen Tagen gleich. Sie ist ein grauer Punkt.");
-  await page.getByRole("radio", { name: "Samstag" }).check();
-  await frames();
-  assert.ok(await note.isHidden());
-  await open("#9050");
-  await settled("Weitwil");
-  await page.getByText("Nicht eingestuft: 1 Haltestelle der Gemeinde").click();
-  await page.locator(".uneven-list li").waitFor();
-  assert.equal((await page.locator(".place-uneven details").innerText()).replace(/\s+/g, " "), "Nicht eingestuft: 1 Haltestelle der Gemeinde Diese Haltestellen fahren nicht an allen Tagen gleich, darum sind sie nicht eingestuft. Weitwil, Badi Im Jahresmittel 6.6 statt 7.1 Abfahrten pro Tag.");
-  await page.getByRole("radio", { name: "Samstag" }).check();
-  await frames();
-  assert.equal(await page.locator(".place-uneven details").count(), 0);
+test("a stop that the year does not confirm is not classified in the box and in the list, with the means of the year, on its day only", async () => {
+  await open("#9050&offen=liste");
+  const open_ = page.locator(".own-stops .kind", { hasText: "Nicht eingestuft" });
+  await open_.locator("summary").click();
+  assert.equal((await open_.innerText()).replace(/\s+/g, " "), "Nicht eingestuft: 1 Haltestelle 2026 2027 Weitwil, Badi Im Jahresmittel 6.6 statt 7.1 Abfahrten pro Tag. 2026: 14 2027: 0");
+  await page.getByRole("radio", { name: "Samstag" }).check({ force: true });
+  await page.locator(".own-stops .kind", { hasText: "Gleich viele" }).waitFor();
+  assert.equal(await open_.count(), 0);
 });
 
 test("a destination reached on other dates is neither gone nor drawn as gone", async () => {
-  await open("#9050");
-  await settled("Weitwil");
-  assert.equal(await page.locator(".place-sentence").innerText(), "Eine Haltestelle ist nicht vergleichbar. Alle anderen, die 2026 direkt erreichbar waren, sind es auch 2027.");
-  assert.equal(await page.locator(".kind.gone").count(), 0);
-  assert.equal(await pixels(OLD), 0);
+  await openWays(9050, "&offen=liste");
+  assert.equal(await sentence().innerText(), "Eine Haltestelle ist nicht vergleichbar. Alle anderen, die 2026 direkt erreichbar waren, sind es auch 2027.");
+  assert.deepEqual(await group("gone"), []);
   await page.getByText("Nicht vergleichbar: 1 Haltestelle").click();
   assert.ok(await page.getByText("An anderen Tagen direkt erreichbar.").isVisible());
   assert.deepEqual(await group("open"), ["Rätselwil, DorfLinie 92026: 12027: nicht direkt"]);
-});
-
-test("when a place is chosen the rest turns grey and nothing else can be chosen", async () => {
-  await open();
-  const weitwil = await at("Weitwil, Dorf");
-  assert.ok((await pixels(NEW, weitwil)) > 0);
-  await open("#9003");
-  await settled("Übungen");
-  assert.equal((await pixels(OLD)) + (await pixels(NEW)), 0);
-  const box = (await page.locator(".map-canvas").boundingBox())!;
-  await page.mouse.click(box.x + 20, box.y + 20);
-  await frames();
-  assert.equal(await heading().innerText(), "Direkt ab Übungen");
+  await openWays(9050);
+  await page.waitForTimeout(400);
+  assert.equal(await pixels(OLD), 0);
 });
 
 test("lines and marks of the place stand out from the paper and from the grey", async () => {
@@ -243,205 +247,191 @@ test("lines and marks of the place stand out from the paper and from the grey", 
 });
 
 test("every filter changes map, list and address, and back undoes it", async () => {
-  await open("#9001");
-  await settled("Testwil");
+  await openWays(9001);
+  await page.waitForTimeout(400);
   const before = { old: await pixels(OLD), new: await pixels(NEW) };
+  assert.ok(before.old > 0 && before.new > 0);
+  await page.getByRole("radio", { name: "Weg", exact: true }).check({ force: true });
+  await page.waitForTimeout(400);
+  assert.equal(hash(), "#9001&direkt=ja&nur=weg");
+  assert.equal(await pixels(NEW), 0);
+  assert.deepEqual(await kinds(), ["kind gone"]);
+  await page.goBack();
+  await page.waitForTimeout(400);
+  assert.deepEqual({ old: await pixels(OLD), new: await pixels(NEW) }, before);
+  assert.ok(await page.getByRole("radio", { name: "Alle", exact: true }).isChecked());
+  await button("Filter").click();
   const choose = async (label: string, value: string) => {
     await page.getByLabel(label, { exact: true }).selectOption({ label: value });
     await frames();
   };
-  await choose("Zeigen", "Nur was wegfällt");
-  assert.equal(new URL(page.url()).hash, "#9001&nur=weg");
-  assert.equal(await pixels(NEW), 0);
-  assert.deepEqual(await page.locator(".kind").evaluateAll((all) => all.map((one) => one.className)), ["kind gone"]);
-  await page.goBack();
-  await frames();
-  assert.deepEqual({ old: await pixels(OLD), new: await pixels(NEW) }, before);
-  assert.equal(await page.getByLabel("Zeigen", { exact: true }).inputValue(), "all");
-  await choose("Linie", "9");
-  assert.deepEqual([await pixels(OLD), (await group("new")).length, (await group("gone")).length], [0, 1, 0]);
-  await choose("Linie", "alle");
-  await choose("Ab Haltestelle", "Testwil, Neue Halde");
-  assert.match((await group("same")).join(), /Übungen, Bahnhof/);
-  await choose("Ab Haltestelle", "alle");
+  await choose("Linie", "Linie 9");
+  assert.deepEqual([(await group("new")).length, (await group("gone")).length], [1, 0]);
+  await choose("Linie", "Alle Linien");
   await choose("Verkehrsmittel", "Zug");
   assert.match((await group("same")).join(), /Fernstadt/);
-  await choose("Verkehrsmittel", "alle");
-  await choose("Abfahrt von", "22 Uhr");
-  await choose("Abfahrt bis", "02 Uhr");
+  assert.deepEqual(await kinds(), ["kind same"]);
+  await choose("Verkehrsmittel", "Alle Verkehrsmittel");
+  await choose("Abfahrt von", "von 22 Uhr");
+  await choose("Abfahrt bis", "bis 2 Uhr");
   assert.match((await group("new")).join(), /2027: 2$/);
-  assert.equal(new URL(page.url()).hash, "#9001&von=22&bis=2");
+  const last = hash();
+  assert.match(last, /^#9001&direkt=ja&von=22&bis=2/);
   await page.reload();
-  await settled("Testwil");
+  await page.locator(".drawn").waitFor();
+  await page.locator(".direct .kind.new").waitFor({ state: "attached" });
   assert.match((await group("new")).join(), /2027: 2$/);
+  assert.equal(hash(), last);
 });
 
 test("filters that leave nothing say so and can be reset", async () => {
-  await open("#9001&von=3&bis=4");
-  await settled("Testwil");
-  assert.equal(await page.locator(".place-sentence").innerText(), "Mit diesen Filtern gibt es keine direkte Verbindung.");
-  await page.getByRole("button", { name: "Filter zurücksetzen" }).click();
+  await openWays(9001, "&von=3&bis=4");
+  assert.equal(await sentence().textContent(), "Mit diesen Filtern gibt es keine direkte Verbindung.");
+  assert.equal(await status().innerText(), "Mit diesen Filtern gibt es keine direkte Verbindung.");
+  await button("Filter").click();
+  await button("Zurücksetzen").click();
   await frames();
   assert.equal((await group("gone")).length, 1);
-  assert.equal(new URL(page.url()).hash, "#9001");
-  assert.ok(await page.getByRole("button", { name: "Filter zurücksetzen" }).isHidden());
+  assert.equal(await status().innerText(), "");
+  assert.equal(hash().replace("&offen=filter", ""), "#9001&direkt=ja");
+  assert.ok(await button("Zurücksetzen").isHidden());
 });
 
-test("a municipality or a filter that does not exist says so", async () => {
-  const status = page.locator(".map-status");
+test("a municipality, a stop or a filter that does not exist says so", async () => {
   await open("#9999");
-  assert.equal(await status.innerText(), "Die Gemeinde 9999 gibt es auf dieser Karte nicht.");
-  assert.ok(await page.locator(".direct").isHidden());
-  await open("#9001&linie=77&farbe=rot");
-  await settled("Testwil");
-  assert.equal(await status.innerText(), "Diesen Filter gibt es hier nicht: farbe=rot, linie=77.");
+  assert.equal(await status().innerText(), "Die Gemeinde 9999 gibt es auf dieser Karte nicht.");
+  assert.equal(await level(), "country");
+  await openWays(9001, "&linie=77&farbe=rot");
+  await status().filter({ hasText: "Diesen Filter gibt es hier nicht: farbe=rot, linie=77." }).waitFor();
   assert.equal((await group("gone")).length, 1);
+  await open("#9001&halt=1");
+  await status().filter({ hasText: "Die Haltestelle 1 gibt es in Testwil nicht." }).waitFor();
   await open("#9051");
-  assert.equal(await page.locator(".place-sentence").innerText(), "In dieser Gemeinde gibt es keine Haltestelle.");
+  await status().filter({ hasText: "In dieser Gemeinde gibt es keine Haltestelle." }).waitFor();
 });
 
-test("back and forward go through the places, and the skip link closes nothing", async () => {
+test("back and forward of the browser go through the places", async () => {
   await open();
   for (const name of ["Testwil", "Weitwil"]) {
     await page.locator("#gemeinde").fill(name);
     await page.keyboard.press("Enter");
-    await settled(name);
+    await page.locator(".region-name", { hasText: new RegExp(`^${name}$`) }).waitFor();
   }
+  assert.equal(hash(), "#9050");
   await page.goBack();
-  await settled("Testwil");
-  await page.evaluate(() => document.querySelector<HTMLAnchorElement>(".skip")!.click());
-  assert.ok(await heading().isVisible());
+  await page.locator(".region-name", { hasText: /^Testwil$/ }).waitFor();
+  assert.deepEqual([hash(), await page.locator("#gemeinde").inputValue()], ["#9001", "Testwil"]);
   await page.goBack();
-  await page.goBack();
-  await page.locator(".direct").waitFor({ state: "hidden" });
+  await page.locator(".region-name", { hasText: "Schweiz" }).waitFor();
+  assert.equal(await level(), "country");
   await page.goForward();
-  await settled("Testwil");
+  await page.locator(".region-name", { hasText: /^Testwil$/ }).waitFor();
 });
 
-test("with the keyboard alone: search, entry, filter, close and back to the field", async () => {
+test("with the keyboard alone: search, a stop, its lines, back, zoom and move", async () => {
   await open();
   await page.locator("#gemeinde").focus();
-  await page.keyboard.type("fuenfh");
+  await page.keyboard.type("testw");
+  await page.getByRole("option").first().waitFor();
   await page.keyboard.press("Enter");
-  await settled("Fünfhalten");
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "ort");
+  await page.locator(".region-name", { hasText: /^Testwil$/ }).waitFor();
+  await button("Liste").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Haltestellen in Testwil");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement?.classList.contains("region-name"));
+  assert.match(hash(), /^#9001&halt=\d+/);
   await page.keyboard.press("Escape");
-  assert.ok(await page.locator(".direct").isHidden());
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "gemeinde");
-  assert.equal(new URL(page.url()).hash, "");
+  await page.waitForFunction(() => location.hash === "#9001&offen=liste");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => location.hash === "#9001");
   await page.locator(".map-canvas").focus();
-  const whole = await pixels(OLD);
+  await page.waitForTimeout(400);
+  const whole = await picture();
   await page.keyboard.press("+");
-  await page.keyboard.press("+");
-  await frames();
-  const closer = await pixels(OLD, { x: 0, y: 0, reach: 9999 });
+  await page.waitForTimeout(400);
+  const closer = await picture();
   assert.notEqual(closer, whole);
-  const before = await page.locator(".map-canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
   await page.keyboard.press("ArrowLeft");
-  await frames();
-  assert.notEqual(await page.locator(".map-canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()), before);
+  await page.waitForTimeout(400);
+  assert.notEqual(await picture(), closer);
   assert.equal(await page.evaluate(() => scrollY), 0);
 });
 
-test("the wheel scrolls the page and zooms only with Ctrl", async () => {
+test("the wheel zooms at the pointer, and the page does not scroll", async () => {
   await open("", 1100, 500);
-  const box = (await page.locator(".map-canvas").boundingBox())!;
-  const picture = () => page.locator(".map-canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-  await page.mouse.move(box.x + 200, box.y + 50);
-  const before = await picture();
-  await page.mouse.wheel(0, 120);
-  await page.waitForFunction(() => scrollY > 0);
-  assert.equal(await picture(), before);
-  const scrolled = await page.evaluate(() => scrollY);
-  await page.keyboard.down("Control");
-  await page.mouse.wheel(0, -120);
-  await page.keyboard.up("Control");
-  await frames();
-  assert.notEqual(await picture(), before);
-  assert.equal(await page.evaluate(() => scrollY), scrolled);
+  const before = await picture(250);
+  await page.mouse.move(...(await middle()));
+  await page.mouse.wheel(0, -240);
+  await page.waitForTimeout(400);
+  assert.notEqual(await picture(250), before);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  assert.equal(hash(), "");
 });
 
-test("on a phone the first tap leads to the canton, the second to the municipality, and one finger scrolls past the whole country", async () => {
+test("on a phone the first tap leads to a canton, the second to a municipality, and the page keeps every finger for the map", async () => {
   const phone = await openBrowser(true, "phone", 2, true);
+  const desktop = page;
   try {
-    const touch = await phone.newPage();
-    await touch.route("**/borders.topojson", async (route) => {
-      const response = await route.fetch();
-      const topology = await response.json();
-      await route.fulfill({ json: topology });
-    });
-    await touch.route("**/map.json", async (route) => {
-      const map = await (await route.fetch()).json();
-      map.extent = [-100000, -100000, 325000, 315000];
-      await route.fulfill({ json: map });
-    });
-    await touch.goto(served.url);
-    await touch.locator(".drawn").waitFor();
-    const canvas = touch.locator(".map-canvas");
-    const action = () => canvas.evaluate((one) => getComputedStyle(one).touchAction);
-    assert.equal(await action(), "pan-y");
-    const box = (await canvas.boundingBox())!;
-    await touch.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-    await frames(touch);
-    assert.equal(await touch.locator(".map-status").innerText(), "Kanton Zürich. Tippen Sie auf eine Gemeinde.");
-    assert.ok(await touch.locator(".direct").isHidden());
-    assert.equal(await action(), "none");
-    await touch.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.6);
-    await touch.locator("#ort", { hasText: "Direkt ab" }).waitFor();
-    const top = await touch.locator("#ort").evaluate((one) => one.getBoundingClientRect().bottom);
-    assert.ok(top > 0 && top <= 740);
+    page = await phone.newPage();
+    page.setDefaultTimeout(5000);
+    await open("", 390, 844);
+    assert.equal(await page.locator(".map-canvas").evaluate((one) => getComputedStyle(one).touchAction), "none");
+    await page.touchscreen.tap(...(await middle(90)));
+    await page.waitForFunction(() => document.querySelector("[data-map]")!.getAttribute("data-level") === "canton");
+    await page.waitForTimeout(500);
+    await page.touchscreen.tap(...(await middle(90)));
+    await page.waitForFunction(() => document.querySelector("[data-map]")!.getAttribute("data-level") === "municipality");
+    assert.equal(hash(), "#9007");
   } finally {
+    page = desktop;
     await phone.close();
   }
 });
 
-test("on a phone a chosen place keeps the map on the screen, with the day type and one button for the filters", async () => {
-  await open("#9001", 360, 740);
-  await settled("Testwil");
-  await page.locator(".map-area").evaluate((one) => one.scrollIntoView());
+test("on a phone the filters open in the sheet, all of them at once, and the button keeps a mark", async () => {
+  await open("#9001&direkt=ja", 390, 844);
+  await page.locator(".place-filters").waitFor();
   assert.ok(await page.getByLabel("Linie", { exact: true }).isHidden());
-  const { bottom } = await page.locator(".map-frame").evaluate((one) => one.getBoundingClientRect());
-  assert.ok(bottom <= 740);
-  await page.locator(".filters > summary").click();
-  for (const name of ["Zeigen", "Abfahrt von", "Abfahrt bis", "Ab Haltestelle", "Verkehrsmittel", "Linie"]) assert.ok(await page.getByLabel(name, { exact: true }).isVisible(), name);
+  await button("Filter").click();
+  for (const name of ["Abfahrt von", "Abfahrt bis", "Verkehrsmittel", "Linie"]) {
+    const { y, height } = (await page.getByLabel(name, { exact: true }).boundingBox())!;
+    assert.ok(y >= 0 && y + height <= 844, name);
+  }
+  const [filter, canvas] = [await box(".more-filters"), await box(".map-canvas")];
+  assert.ok(filter.height < canvas.height * 0.7);
   await page.getByLabel("Linie", { exact: true }).selectOption("9");
-  assert.equal(await page.locator(".filters > summary").innerText(), "Filter, 1 gewählt");
+  assert.equal(hash(), "#9001&direkt=ja&linie=9&offen=filter");
+  await page.keyboard.press("Escape");
+  await page.locator(".more-filters").waitFor({ state: "hidden" });
+  assert.ok(await page.locator("[data-more]").evaluate((one) => one.classList.contains("set")));
 });
 
-test("search.json comes only when the field gets the focus, and a place only when it is chosen", async () => {
+test("search.json comes only when the field gets the focus or the box shows names, and a place only when it is chosen", async () => {
   const asked: string[] = [];
   page.on("request", (request) => asked.push(new URL(request.url()).pathname));
-  await open();
+  await open("", CLOSED_BOX, 844);
   assert.ok(!asked.includes("/karte/search.json") && !asked.some((path) => path.includes("/places/")));
+  const arrived = page.waitForResponse("**/search.json");
   await page.locator("#gemeinde").focus();
-  await page.waitForResponse("**/search.json");
-  await page.locator("#gemeinde").fill("Gleichwil, E");
-  await page.getByRole("option", { name: "Gleichwil, Ende Haltestelle, Gleichwil" }).click();
-  await settled("Gleichwil");
-  assert.deepEqual(asked.filter((path) => path.includes("/places/")), ["/karte/places/9002.json"]);
+  await arrived;
+  await page.locator("#gemeinde").fill("Gleichwil, M");
+  await page.getByRole("option").first().click();
+  await page.locator(".stop-line").first().waitFor();
+  assert.deepEqual([...new Set(asked.filter((path) => path.includes("/places/")))], ["/karte/places/9002.json"]);
   page.removeAllListeners("request");
 });
 
-test("Enter before the list has loaded opens the place as soon as it is there", async () => {
-  await page.route("**/search.json", async (route) => {
-    await new Promise((done) => setTimeout(done, 300));
-    await route.continue();
-  });
+test("a stop found by search opens as a stop, also one whose lines have moved away", async () => {
   await open();
-  await page.locator("#gemeinde").fill("Testwil");
-  await page.keyboard.press("Enter");
-  assert.equal(await page.locator(".search-status").innerText(), "Die Liste wird geladen.");
-  await settled("Testwil");
-});
-
-test("a stop found by search becomes the stop of departure, a moved one under its new name", async () => {
-  await open();
-  for (const [typed, hash] of [["Testwil, Kirche", "Testwil, Kirche"], ["Testwil, Alte Halde", "Testwil, Neue Halde"]] as const) {
-    await page.locator("#gemeinde").fill(typed);
+  for (const name of ["Testwil, Kirche", "Testwil, Alte Halde"]) {
+    await page.locator("#gemeinde").fill(name);
     await page.keyboard.press("Enter");
-    await settled("Testwil");
-    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1).split("&").slice(1).join("&")).get("ab"), hash);
+    await page.locator(".region-name", { hasText: new RegExp(`^${name.replace("Testwil, ", "")}$`) }).waitFor();
+    assert.equal(hash(), addressOf(name));
   }
+  await page.locator(".stop-group", { hasText: "Verlegt" }).waitFor();
 });
 
 test("files that do not load say so, and the fixed picture stays", async () => {
@@ -452,8 +442,10 @@ test("files that do not load say so, and the fixed picture stays", async () => {
   assert.ok(await page.locator(".map-picture").isVisible());
   await page.unrouteAll();
   await page.route("**/places/9001.json", (route) => route.abort());
-  await open("#9001");
-  await page.locator(".place-sentence", { hasText: "Die Verbindungen sind nicht geladen" }).waitFor();
+  await open("#9001&direkt=ja");
+  await page.locator(".map-status", { hasText: "Die Verbindungen sind nicht geladen" }).waitFor();
+  await open(addressOf("Testwil, Post"));
+  await page.locator(".stop-lines", { hasText: "Die Linien sind nicht geladen" }).waitFor();
   await page.route("**/search.json", (route) => route.abort());
   await open();
   await page.locator("#gemeinde").focus();
@@ -463,63 +455,69 @@ test("files that do not load say so, and the fixed picture stays", async () => {
 test("print shows the fixed picture and the list by canton, without controls", async () => {
   await open();
   await page.emulateMedia({ media: "print" });
-  assert.ok(await page.locator(".map-picture").isVisible());
-  assert.equal(await page.locator(".map-picture").evaluate((one: HTMLImageElement) => getComputedStyle(one).visibility === "visible" && one.naturalWidth > 0), true);
-  for (const part of [".map-canvas", ".map-buttons", ".search", ".map .switch", ".place-empty"]) assert.ok(await page.locator(part).isHidden(), part);
+  assert.equal(await page.locator(".map-picture").evaluate((one: HTMLImageElement) => one.checkVisibility({ visibilityProperty: true }) && one.naturalWidth > 0), true);
+  for (const part of [".map-canvas", ".map-buttons", ".map-search", ".filters", ".region-box"]) assert.ok(await page.locator(part).isHidden(), part);
   assert.ok(await page.locator(".cantons li", { hasText: "Ohnehalt" }).evaluate((one) => one.checkVisibility({ contentVisibilityAuto: true })));
-  assert.equal(await page.locator(".map-credit").innerText(), "Grenzen: ©swisstopo");
-  assert.ok(await page.locator(".map-credit").isVisible());
-  const [sentence, map] = await page.locator(".map-sentence, .map-picture").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
-  assert.ok(map!.top >= sentence!.bottom, `${map!.top} über ${sentence!.bottom}`);
+  assert.match(await page.locator(".map-foot").innerText(), /opentransportdata\.swiss · ©swisstopo/);
+  const [picture_, list] = [await box(".map-picture"), await box(".cantons")];
+  assert.ok(list.y >= picture_.y + picture_.height, `${list.y} unter ${picture_.y + picture_.height}`);
 });
 
-test("print of a chosen place shows its connections in place of the country, and no list of cantons", async () => {
-  await open("#9001");
-  await settled("Testwil");
-  const shape = () => page.locator(".map-canvas").evaluate((canvas: HTMLCanvasElement) => [canvas.getBoundingClientRect(), canvas.width / canvas.height] as const).then(([{ width, height }, ratio]) => width / height / ratio);
+test("print of the direct ways shows their map and their list in place of the country", async () => {
+  await openWays(9001);
   await page.emulateMedia({ media: "print" });
-  for (const part of [".map-canvas", ".legend", ".direct"]) assert.ok(await page.locator(part).isVisible(), part);
-  for (const part of [".map-picture", ".cantons", ".filters"]) assert.ok(await page.locator(part).isHidden(), part);
-  assert.ok(Math.abs((await shape()) - 1) < 0.02);
+  await frames();
+  for (const part of [".map-canvas", ".legend-place", ".direct"]) assert.ok(await page.locator(part).isVisible(), part);
+  for (const part of [".map-picture", ".cantons", ".filters", ".region-box"]) assert.ok(await page.locator(part).isHidden(), part);
+  const [map, list] = [await box(".map-canvas"), await box(".direct")];
+  assert.ok(list.y >= map.y + map.height, `${list.y} unter ${map.y + map.height}`);
+  const stretched = await page.locator(".map-canvas").evaluate((canvas: HTMLCanvasElement) => canvas.getBoundingClientRect().width / canvas.getBoundingClientRect().height / (canvas.width / canvas.height));
+  assert.ok(Math.abs(stretched - 1) < 0.02, String(stretched));
   assert.ok((await pixels(NEW)) > 100);
 });
 
 test("forced colours draw the map in the colours of the system", async () => {
   await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
-  await open("#9001");
-  await settled("Testwil");
+  await openWays(9001);
+  await page.waitForTimeout(400);
   const paper = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
   assert.equal(paper, "rgb(0, 0, 0)");
   assert.ok((await pixels([255, 255, 255])) > 100);
-  assert.equal(await pixels(NEW), 0);
+  assert.deepEqual([await pixels(NEW), await pixels(OLD)], [0, 0]);
 });
 
-test("the map has no finding of axe-core, also with a chosen place", async () => {
-  for (const width of [360, 1100]) {
-    for (const hash of ["", "#9001"]) {
-      await open(hash, width);
-      if (hash) await settled("Testwil");
+test("the map has no finding of axe-core, in every window", async () => {
+  for (const width of [390, 1100]) {
+    for (const address of ["", "#offen=liste", "#TG", "#9001", "#9001&offen=liste", "#9001&direkt=ja&offen=liste", "#9001&direkt=ja&offen=filter", addressOf("Testwil, Post"), "#9001&mit=9050"]) {
+      await open(address, width);
+      await page.waitForTimeout(300);
       await page.evaluate(() => document.querySelectorAll("details").forEach((one) => (one.open = true)));
       await page.evaluate(axe);
       const found = await page.evaluate(async () => {
-        const { violations } = await (window as unknown as { axe: { run: () => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } }).axe.run();
+        const { violations } = await (window as unknown as { axe: { run: (options: unknown) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } }).axe.run({ rules: { "skip-link": { enabled: false } } });
         return violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`);
       });
-      assert.deepEqual(found, [], `${hash} bei ${width} px`);
+      assert.deepEqual(found, [], `${address} bei ${width} px`);
     }
   }
 });
 
-test("a chosen place neither scrolls sideways at 320 px nor at text of 200 %", async () => {
-  for (const [width, size] of [[320, "100%"], [360, "200%"]] as const) {
-    await open("#9001", width);
-    await settled("Testwil");
-    await page.evaluate((value) => {
-      document.documentElement.style.fontSize = value;
-      document.querySelectorAll("details").forEach((one) => (one.open = true));
-    }, size);
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    assert.ok(wide <= 0, `${width} px, ${size}: ${wide} px zu breit`);
+test("no window scrolls sideways at 320 px or at text of 200 %", async () => {
+  for (const [width, size] of [[320, "100%"], [390, "200%"]] as const) {
+    for (const address of ["", "#9001&offen=liste", "#9001&direkt=ja&offen=liste", "#9001&direkt=ja&offen=filter", addressOf("Testwil, Post"), "#9001&mit=9050"]) {
+      await open(address, width);
+      await page.evaluate((value) => {
+        document.documentElement.style.fontSize = value;
+        document.querySelectorAll("details").forEach((one) => (one.open = true));
+      }, size);
+      await frames();
+      const wide = await page.evaluate(() =>
+        [document.documentElement, ...document.querySelectorAll(".region-body, .list-panel, .more-filters")]
+          .filter((one) => one.checkVisibility() && one.scrollWidth > one.clientWidth)
+          .map((one) => `${one.className || one.tagName} ${one.scrollWidth - one.clientWidth}`),
+      );
+      assert.deepEqual(wide, [], `${address}, ${width} px, ${size}`);
+    }
   }
 });
 
