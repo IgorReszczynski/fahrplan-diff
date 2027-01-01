@@ -342,7 +342,7 @@
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
-          "description": "For each day type with a change in the normal day that does not hold on all dates, or whose break lies in the old year.",
+          "description": "For each day type with a change in the normal day that misses more than 2 % of the dates, or that has a period in the new or the old year.",
           "properties": {
             "weekday": {
               "$ref": "#/$defs/period"
