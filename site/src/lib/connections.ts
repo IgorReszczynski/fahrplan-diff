@@ -1,5 +1,6 @@
 import { lineNumber, list, natural, shownDifference } from "./format.ts";
 import { DAY_NAME, DAY_TYPES, ON_DAY, reasonText } from "./labels.ts";
+import { provenWithoutLinks } from "./links.ts";
 import { isDraft, openDraft } from "./metrics.ts";
 import { DIFFERS_FROM, changeOn, leadDay, shownPair, splitRows, type ListRow, type RowDay } from "./rows.ts";
 import type { DayType, Destination, MunicipalityFile, Side, Trips } from "./types.ts";
@@ -22,8 +23,7 @@ function mostlyByLinks(row: Destination): boolean {
   const change = ({ old, new: now }: Record<Side, number>) => shownDifference(old, now);
   const all = change(pairOf(row, ({ trips }) => trips));
   const withoutLinks = change(pairOf(row, ({ trips, linked_trips }) => trips - linked_trips));
-  const proven = Math.abs(withoutLinks) >= DIFFERS_FROM && Math.sign(withoutLinks) === Math.sign(all) && Math.abs(withoutLinks) > Math.abs(shownDifference(withoutLinks, all));
-  return Math.abs(all) >= DIFFERS_FROM && !proven;
+  return Math.abs(all) >= DIFFERS_FROM && !provenWithoutLinks(all, withoutLinks, DIFFERS_FROM);
 }
 
 function dayOf(row: Destination | undefined, dayType: DayType): RowDay {

@@ -1,38 +1,27 @@
 ---
 import Base from "../layouts/Base.astro";
-import Example from "../components/Example.astro";
-import Search from "../components/Search.astro";
-import { CANTON } from "../lib/labels.ts";
-import { natural } from "../lib/format.ts";
-import { example, site } from "../lib/site.ts";
+import CountryList from "../components/CountryList.astro";
+import Map from "../components/Map.astro";
+import { country } from "../lib/site.ts";
 
-const { old, new: now } = example.lead.file.timetables;
-const municipalities = site.municipalities.map(({ entry }) => entry).sort((a, b) => natural(a.name, b.name));
-const former = (entry: (typeof municipalities)[number]) => [...new Set(entry.former.map(({ name }) => name).filter((name) => name !== entry.name))];
+const { old, new: now } = country.map.timetables;
 ---
 
 <Base
-  title="Fahrplan-Diff: was der neue Fahrplan in einer Gemeinde ändert"
-  description={`Fahrplan ${old.timetable_year} und ${now.timetable_year} im Vergleich, Gemeinde für Gemeinde.`}
+  title={`Fahrplan-Diff: wo der Fahrplan ${now.timetable_year} etwas ändert`}
+  description={`Fahrplan ${old.timetable_year} und ${now.timetable_year} im Vergleich, Haltestelle für Haltestelle auf einer Karte der Schweiz.`}
+  wide
 >
-  <h1 class="statement">Was ändert der Fahrplan {now.timetable_year} in Ihrer Gemeinde?</h1>
-  <p class="sentence">
-    Abfahrten, erste und letzte Verbindung, alt neben neu. Verglichen mit dem Fahrplan {old.timetable_year}.
+  <Fragment slot="head">
+    <link rel="preload" href="/karte/stops.json" as="fetch" crossorigin />
+    <link rel="preload" href="/karte/borders.topojson" as="fetch" crossorigin />
+  </Fragment>
+  <h1 class="statement">Wo ändert der Fahrplan&nbsp;{now.timetable_year} etwas?</h1>
+  <p class="sentence map-sentence">
+    Jeder Punkt ist eine Haltestelle. <span class="sign ring" aria-hidden="true"></span>Ring: weniger Abfahrten als {old.timetable_year}. <span
+      class="sign disc"
+      aria-hidden="true"></span>Scheibe: mehr. Je grösser, desto mehr Abfahrten pro Tag.
   </p>
-  <Search />
-  <section class="all">
-    <h2>Alle Gemeinden in dieser Vorschau</h2>
-    <ul>
-      {
-        municipalities.map((entry) => (
-          <li>
-            <a href={`/g/${entry.bfs_nr}/`}>{entry.name}</a>
-            <span class="small">{CANTON[entry.canton]}</span>
-            {former(entry).length > 0 && <span class="small former">früher auch {former(entry).join(", ")}</span>}
-          </li>
-        ))
-      }
-    </ul>
-  </section>
-  <Example />
+  <Map />
+  <CountryList />
 </Base>

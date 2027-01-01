@@ -1,4 +1,5 @@
 import { date } from "./format.ts";
+import type { Mode } from "./map-types.ts";
 import type { Canton, CoverageStatus, DayType, EventType, Line, Reason } from "./types.ts";
 
 export const DAY_TYPES: DayType[] = ["weekday", "saturday", "sunday"];
@@ -34,6 +35,8 @@ export const CANTON: Record<Canton, string> = {
   ZG: "Zug",
   ZH: "Zürich",
 };
+
+export const MODE: Record<Mode, string> = { rail: "Zug", tram: "Tram", bus: "Bus", ship: "Schiff", cable: "Seilbahn", other: "anderes" };
 
 export const HOLIDAYS = "Feiertage sind nicht enthalten, ausser sie fallen auf einen Sonntag.";
 

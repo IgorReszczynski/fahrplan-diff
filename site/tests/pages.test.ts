@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { BrowserContext, Page, Request } from "playwright-core";
 import { FOLDER, LONG_STOP, PLACES, inventedFiles, write } from "./invented.ts";
+import { inventedMap } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
 
 const root = join(BUILDS, "pages");
@@ -18,7 +19,7 @@ let browser: BrowserContext;
 let page: Page;
 
 before(async () => {
-  const result = await build(write(join(root, "data"), files), out, "9001");
+  const result = await build({ data: write(join(root, "data"), files), map: write(join(root, "map"), inventedMap()) }, out, "9001");
   assert.equal(result.code, 0, result.output);
   served = await serve(out);
   browser = await openBrowser();
@@ -75,6 +76,7 @@ test("axe-core finds nothing on any page, also with source rows and suggestions 
     await check(`Quellenzeilen bei ${width} px`);
     await open("/", width);
     await page.getByRole("combobox").fill("wil");
+    await page.getByRole("option").first().waitFor();
     await page.keyboard.press("ArrowDown");
     await check(`Vorschläge bei ${width} px`);
   }
@@ -543,7 +545,8 @@ test("search: keyboard, former names, no match and empty field", async () => {
   await field.press("Enter");
   assert.equal(await status(), "Geben Sie eine Gemeinde ein Oder wählen Sie eine aus der Liste.");
   await field.fill("Bern");
-  assert.equal(await status(), "«Bern» ist nicht in der Liste Diese Vorschau enthält erst 12 Gemeinden. Suchen Sie den Namen der Gemeinde, nicht der Haltestelle.");
+  await page.locator(".search-status", { hasNotText: "geladen" }).waitFor();
+  assert.equal(await status(), "«Bern» ist nicht in der Liste Suchen Sie eine Gemeinde oder eine Haltestelle in der Schweiz.");
   await field.fill("alt-testwil");
   assert.equal(await page.getByRole("option").count(), 2);
   assert.equal(await status(), "");
@@ -555,7 +558,7 @@ test("search: keyboard, former names, no match and empty field", async () => {
   await field.press("ArrowDown");
   assert.equal(await field.getAttribute("aria-activedescendant"), "vorschlag-0");
   await field.press("Enter");
-  await page.waitForURL("**/g/9002/");
+  await page.waitForURL("**/#9002");
 });
 
 test("print shows all day types, open groups and no controls", async () => {
@@ -585,10 +588,11 @@ test("the figures on «So funktioniert es» stand in the audit", () => {
 
 test("images are only the drawings and the page icon", () => {
   const images = readdirSync(out, { recursive: true, encoding: "utf8" }).filter((name) => /\.(png|jpe?g|gif|webp|avif|svg|ico|pdf)$/.test(name));
-  assert.deepEqual(images, ["icon.svg"]);
+  assert.deepEqual(images.sort(), ["icon.svg", "karte.svg"]);
   for (const path of PAGES.slice(0, -1).filter((name) => name !== "/gibt-es-nicht/")) {
     const html = readFileSync(join(out, path, "index.html"), "utf8");
-    assert.doesNotMatch(html, /<(img|picture|video|canvas|iframe)\b/, path);
+    const map = path === "/" ? ["canvas", "img"] : [];
+    assert.deepEqual([...html.matchAll(/<(img|picture|video|canvas|iframe)\b/g)].map(([, tag]) => tag).sort(), map, path);
     for (const [tag] of html.matchAll(/<svg\b[^>]*>/g)) assert.match(tag, /class="drawing /, path);
   }
 });
