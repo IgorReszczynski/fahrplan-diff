@@ -14,12 +14,19 @@ export interface Section {
   open: boolean;
 }
 
+export interface Call {
+  stop: number;
+  old: number;
+  new: number;
+}
+
 export interface Leg {
   mode: Mode;
   line: string;
   from: number;
   to: number;
   sections: Section[];
+  calls: Call[];
 }
 
 export interface Way {
@@ -53,6 +60,7 @@ interface Found {
   departures: Record<Side, number[]>;
   sure: Record<Side, number>;
   sections: Map<string, Section>;
+  calls: Map<number, Call>;
 }
 
 const HOURS = 24;
@@ -96,7 +104,7 @@ export function waysTo(place: Place, stop: number, filters: Filters): Way[] {
       const inTime = allDay ? entries : entries.filter((at) => inHours(departure + leaving[at]!, filters.from, filters.to));
       for (const { from, entry, exit, minutes: duration, sure } of ridesTo(pattern, target, inTime)) {
         const key = `${mode} ${line} ${from}`;
-        const way: Found = found.get(key) ?? { mode, line, from, minutes: duration, departures: { old: [], new: [] }, sure: { old: 0, new: 0 }, sections: new Map() };
+        const way: Found = found.get(key) ?? { mode, line, from, minutes: duration, departures: { old: [], new: [] }, sure: { old: 0, new: 0 }, sections: new Map(), calls: new Map() };
         found.set(key, way);
         const certain = sure && !incomplete;
         way.minutes = Math.min(way.minutes, duration);
@@ -110,17 +118,22 @@ export function waysTo(place: Place, stop: number, filters: Filters): Way[] {
           section[side] += 1;
           way.sections.set(name, section);
         }
+        for (const stop of new Set(calls.slice(entry, exit + 1))) {
+          const call = way.calls.get(stop) ?? { stop, old: 0, new: 0 };
+          call[side] += 1;
+          way.calls.set(stop, call);
+        }
       }
     }
   }
 
   const size = ({ departures }: Way) => Math.max(departures.old.length, departures.new.length);
   return [...found.values()]
-    .map(({ mode, line, from, minutes, departures, sure, sections }): Way => {
+    .map(({ mode, line, from, minutes, departures, sure, sections, calls }): Way => {
       for (const side of SIDES) departures[side].sort((a, b) => a - b);
       const open = isOpen(departures.old.length, departures.new.length, sure.old, sure.new);
       const shown = [...sections.values()].map((section) => ({ ...section, open }));
-      return { legs: [{ mode, line, from, to: target, sections: shown }], minutes, departures, open };
+      return { legs: [{ mode, line, from, to: target, sections: shown, calls: [...calls.values()] }], minutes, departures, open };
     })
     .sort((a, b) => size(b) - size(a) || a.minutes - b.minutes || natural(a.legs[0]!.line, b.legs[0]!.line) || natural(place.name(a.legs[0]!.from), place.name(b.legs[0]!.from)));
 }

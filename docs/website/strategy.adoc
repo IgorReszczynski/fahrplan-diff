@@ -138,7 +138,7 @@ A click on a stop or a search for it opens the stop in the panel, and the map sh
 
 *Direkt daneben.* Under the lines stand the other stops within the distance that counts as nearby, the nearest first, with their lines. A click changes the panel to that stop. Opfikon, Bahnhof has only bus 761, the S-Bahn stops 44 m away at "Opfikon".
 
-*Wege hierher, nur direkt* is the last section and closed. One chooses a municipality or a stop, then there is one row per line and stop of departure: shortest time, trips of both years, and with a click the times. Without a way it says "Nicht direkt", and where lines are missing "Nicht direkt mit den gezählten Linien".
+*Wege hierher, nur direkt* is the last section and closed. One chooses a municipality or a stop, then there is one row per line and stop of departure: shortest time, trips of both years, and with a click the times. Pointing at a row or opening it draws this way on the map in place of the lines of the stop; one row is open at a time, and the map keeps its view. Without a way it says "Nicht direkt", and where lines are missing "Nicht direkt mit den gezählten Linien".
 
 Still to come: ways with one change. A way with a change counts only if no other way leaves later and arrives earlier or at the same time. The time to change comes from the timetable file, no value is made up. Both parts of a way run on the same date.
 

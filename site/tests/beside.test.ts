@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Place } from "../src/lib/direct.ts";
 import type { CantonStop, Pattern, PlaceFile } from "../src/lib/map-types.ts";
 import { stopsNear, withLines } from "../src/lib/beside.ts";
-import { durationText, noWayText, tripsText, waysHere } from "../src/lib/ways-here.ts";
+import { durationText, noWayText, onMap, tripsText, waysHere } from "../src/lib/ways-here.ts";
 
 const day = (weekday: number, saturday = 0) => ({ weekday, saturday, sunday: 0 });
 const stops = {
@@ -58,4 +58,14 @@ test("a way is told with its time and its trips of both years, and its absence o
   const departures = { old: [480, 540], new: [480] };
   assert.deepEqual([tripsText({ departures, open: false }), tripsText({ departures, open: true })], ["2 → 1 am Tag", "2 → 1 am Tag, nicht eingestuft"]);
   assert.deepEqual([noWayText(true), noWayText(false)], ["Nicht direkt", "Nicht direkt mit den gezählten Linien"]);
+});
+
+test("on the map a way has all its stops but the chosen one, and where it cannot be judged it says so", () => {
+  const way = waysHere(place, POST, MITTE, "weekday")[0]!;
+  const shown = (open: boolean) => {
+    const { destinations, segments } = onMap({ ...way, open, legs: way.legs.map((leg) => ({ ...leg, sections: leg.sections.map((section) => ({ ...section, open })) })) }, place, MITTE);
+    return [destinations.map(({ stop, kind, old, new: now }) => [stop, kind, old, now]), segments.map(({ from: first, to, kind }) => [first, to, kind])];
+  };
+  assert.deepEqual(shown(false), [[[0, "fewer", 2, 1], [1, "fewer", 2, 1]], [[0, 1, "both"], [1, 2, "both"]]]);
+  assert.deepEqual(shown(true), [[[0, "open", 2, 1], [1, "open", 2, 1]], [[0, 1, "open"], [1, 2, "open"]]]);
 });
