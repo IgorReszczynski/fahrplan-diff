@@ -4,6 +4,7 @@ import gzip
 import json
 import math
 import random
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -36,7 +37,8 @@ SOURCES = [
 ]
 BOUNDARY_FILE = "swissboundaries3d_2026-01_2056_5728.gpkg.zip"
 LAKE_FILE = "swisstlmregio_2026_2056.gpkg.zip"
-MAPSHAPER = "mapshaper@0.8.41"
+MAPSHAPER = Path(__file__).parent / "mapshaper"
+CANTON_CODE = re.compile(r"[A-Z]{2}")
 COUNTRY_BORDERS = {"interval": 250, "lake_m2": 1_000_000, "quantization": 10_000, "gzip": 150_000}
 CANTON_BORDERS = {"interval": 55, "lake_m2": 50_000, "quantization": 20_000, "gzip": 60_000}
 LAKE_POINTS = 100
@@ -273,6 +275,9 @@ def load_areas(con, path):
     if any(len(found) != 1 for found in codes.values()) or codes.keys() != {number for number, _, _ in cantons}:
         raise SystemExit(f"stop register and boundaries disagree about the cantons: {dict(codes)}")
     code = {number: min(found) for number, found in codes.items()}
+    wrong = [found for found in code.values() if not CANTON_CODE.fullmatch(found)]
+    if wrong:
+        raise SystemExit(f"stop register: these are not codes of a canton: {wrong}")
     return (
         [{"code": code[number], "name": name, "bbox": box(list(rings(blob)))} for number, name, blob in cantons],
         {bfs: {"bfs_nr": bfs, "name": name, "canton": code[numbers[bfs]], "bbox": box(outline), "at": point_inside(outline)} for bfs, (name, outline) in municipalities.items()},
@@ -1605,9 +1610,12 @@ def write_borders(files, spill, folder, cantons, municipalities):
     for name, features in (("areas", areas), ("lakes", lakes)):
         (work / f"{name}.json").write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
     (work / "commands.txt").write_text(mapshaper_commands(cantons), encoding="utf-8")
-    done = subprocess.run([shutil.which("npx"), "--yes", "--ignore-scripts", MAPSHAPER, "commands.txt"], cwd=work, capture_output=True, encoding="utf-8")
-    if done.returncode:
-        raise SystemExit(f"mapshaper: {done.stderr[-2000:]}")
+    for name in ("package.json", "package-lock.json"):
+        shutil.copy(MAPSHAPER / name, work)
+    for command in (["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["node", "node_modules/mapshaper/bin/mapshaper", "commands.txt"]):
+        done = subprocess.run([shutil.which(command[0]), *command[1:]], cwd=work, capture_output=True, encoding="utf-8")
+        if done.returncode:
+            raise SystemExit(f"{' '.join(command)}: {done.stderr[-2000:]}")
     sizes = {}
     for code in ["CH", *(canton["code"] for canton in cantons)]:
         topology = json.loads((work / f"{code}.json").read_text(encoding="utf-8"))
@@ -1732,6 +1740,6 @@ if __name__ == "__main__":
     parser.add_argument("work", type=Path, help="tables of load_gtfs.py")
     parser.add_argument("pages", type=Path, help="pages/data/final2026-final2027 of preview_pages.py, every municipality in it must agree")
     parser.add_argument("target", type=Path, help="folder that is replaced by the result")
-    parser.add_argument("--borders", action="store_true", help=f"also the borders, runs {MAPSHAPER} (MPL-2.0) with npx")
+    parser.add_argument("--borders", action="store_true", help="also the borders, installs mapshaper (MPL-2.0) from audit/mapshaper/package-lock.json with npm")
     parser.add_argument("--memory", default="3GB")
     run(parser.parse_args())
