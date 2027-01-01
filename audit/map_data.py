@@ -1135,7 +1135,7 @@ def find_other_dates(con, result, taken, moved):
     missing, known = {}, set()
     for bfs, patterns in result.items():
         found = destinations(patterns)
-        pairs = [(lost, gained, n) for label, _ in patterns.lines for lost, gained, _, n in moved.get(label, ())]
+        pairs = [(lost, gained, n) for label in {label for label, _ in patterns.lines} for lost, gained, _, n in moved.get(label, ())]
         for position, day_type in enumerate(pages.DAY_TYPES):
             old, new = (found[side, day_type] for side in SIDES)
             known |= {(bfs, stop, day_type) for lost, gained, n in pairs if n[position] and lost in old and gained in new for stop in (lost, gained)}
@@ -1175,7 +1175,10 @@ def stop_rows(used, stops, elsewhere):
 
 
 def moved_rows(patterns, used, moved):
-    return [[used[lost], used[gained], line, metres, *n] for line, (label, _) in enumerate(patterns.lines) for lost, gained, metres, n in moved.get(label, ()) if lost in used and gained in used]
+    lines = defaultdict(list)
+    for line, (label, _) in enumerate(patterns.lines):
+        lines[label].append(line)
+    return [[used[lost], used[gained], found, metres, *n] for label, found in lines.items() for lost, gained, metres, n in moved.get(label, ()) if lost in used and gained in used]
 
 
 def departures_sorted(departures):

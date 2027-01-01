@@ -218,14 +218,21 @@ def test_a_line_that_moved_to_a_stop_nearby_is_no_loss(make):
 
 
 def test_a_destination_that_moved_is_linked_to_its_new_stop_where_the_line_goes_there(make):
-    other = rides("6", (8, 9), [A3, A1])
+    other = rides("6", (8, 9), [A3, A1]) + rides("5", (12,), [C2, D1])
     result = make(rides("5", (8, 9), [B1, A1, C1]) + other, rides("5", (8, 9), [B1, A2, C1]) + other)
     for kind, bfs in (("places", 2), ("arrivals", 1)):
         document = result.read(f"{kind}/{bfs}")
         names, lines = [int(row[1].split()[1]) for row in document["stops"]], [line["name"] for line in document["lines"]]
-        assert [(names[a], names[b], lines[line], *rest) for a, b, line, *rest in document["moved"]] == [(A1, A2, "5", 80, 2, 0, 0)]
-    assert result.read("places/4")["moved"] == []
+        assert [(names[a], names[b], [lines[line] for line in found], *rest) for a, b, found, *rest in document["moved"]] == [(A1, A2, ["5"], 80, 2, 0, 0)]
+    assert [result.read(f"places/{bfs}")["moved"] for bfs in (3, 4)] == [[], []]
     assert "weekday: destinations of all places reached on the chosen date of one year only: gone 1, 1 of them because" in result.output
+
+
+def test_a_tram_that_becomes_a_railway_has_one_move_with_both_entries_of_the_line(make):
+    tram = [{**one, "type": 900} for one in rides("5", (8, 9), [B1, A1, C1])]
+    document = make(tram, [{**one, "type": 100} for one in rides("5", (8, 9), [B1, A2, C1])]).read("places/2")
+    assert [line["name"] for line in document["lines"]] == ["5", "5"]
+    assert [(found, *rest) for _, _, found, *rest in document["moved"]] == [([0, 1], 80, 2, 0, 0)]
 
 
 def test_two_lines_that_swap_their_stops_change_nothing(make):
