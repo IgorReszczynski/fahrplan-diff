@@ -5,6 +5,7 @@ import { after, test } from "node:test";
 import { loadMap } from "../src/lib/load-map.ts";
 import type { LinkRow } from "../src/lib/network.ts";
 import { DataError } from "../src/lib/read.ts";
+import { MOST_LETTERS } from "../src/lib/search.ts";
 import { write } from "./invented.ts";
 import { DAY_TYPES } from "../src/lib/labels.ts";
 import { HALTS, LEFT_OUT_STOPS, PARTLY, inventedMap, withDates, withLeftOut } from "./invented-map.ts";
@@ -32,6 +33,13 @@ test("the site gets a column of the changes that do not hold all year, and none 
   };
   assert.deepEqual(found(withDates), DAY_TYPES.map((dayType) => PARTLY[dayType]));
   assert.deepEqual(found(inventedMap), [[], [], []]);
+});
+
+test("a name that with its municipality does not fit into the search field stops the build", () => {
+  const named = (length: number) => (files: Map<string, any>) => void (files.get("map.json").municipalities[0].name = "T".repeat(length));
+  const room = MOST_LETTERS - "Testwil, Alte Halde, ".length;
+  load(named(room));
+  assert.throws(() => load(named(room + 1)), (error) => error instanceof DataError && /hat 101 Zeichen, die Suche nimmt 100/.test(error.message));
 });
 
 const period = (files: Map<string, any>, name: string) => files.get("stops/TG.json").stops.find((stop: { name: string }) => stop.name === name).period;

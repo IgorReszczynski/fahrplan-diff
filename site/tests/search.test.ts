@@ -55,6 +55,12 @@ test("umlauts, accents, hyphens, commas and capitals do not matter", () => {
   assert.deepEqual(names(all, "genevrier sur lac"), ["Génévrier-sur-Lac"]);
 });
 
+test("a name that is also a word of the language JavaScript is a name like any other", () => {
+  const all = index([[1, "Constructor"]], [["Testwil, Constructor", 1, 5], ["Testwil, toString", 1, 5]]);
+  assert.deepEqual(names(all, "constructor"), ["Constructor", "Testwil, Constructor"]);
+  assert.deepEqual(names(all, "tostring"), ["Testwil, toString"]);
+});
+
 test("«St.» is «Sankt», «Saint» is «St»", () => {
   const all = index([[1, "St. Testen"], [2, "Saint-Essai"]], [["St-Essai, gare", 2, 1], ["Ste-Preuve", 2, 1], ["Sankt Probe", 1, 1], ["Sainte-Mesure", 2, 1]]);
   for (const typed of ["sankt testen", "st testen", "St. Testen", "sankt te"]) assert.deepEqual(names(all, typed), ["St. Testen"], typed);

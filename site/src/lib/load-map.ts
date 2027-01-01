@@ -17,6 +17,7 @@ import { LEFT_OUT, countsByMunicipality, isMark, changeAt } from "./marks.ts";
 import { sectionOf, sectionsWithGaps, type LinkFile, type NetworkIndex, type RoadFile, type SectionFile, type TrackFile } from "./network.ts";
 import { withPeriods } from "./period.ts";
 import { DataError, ajv, demand, read } from "./read.ts";
+import { MOST_LETTERS } from "./search.ts";
 import { arcsOf, type Line } from "./topology.ts";
 
 export interface MapData {
@@ -304,8 +305,11 @@ export function loadMap(folder: string | undefined): MapData {
   const stops = read<StopColumns>(at("stops.json"), validators.stops);
   checkStops(at("stops.json"), stops, map);
   const { names, withPeriod } = checkCantons(root, map, stops);
+  const places = new Map(map.municipalities.map(({ bfs_nr, name }) => [bfs_nr, name]));
   for (const [name, index] of read<SearchFile>(at("search.json"), validators.search)) {
     demand(names.get(index) === name, at("search.json"), `${name}: die Haltestelle ${index} heisst ${names.get(index) ?? "nirgends so"}`);
+    const typed = `${name}, ${places.get(stops.bfs[index]!)}`;
+    demand(typed.length <= MOST_LETTERS, at("search.json"), `${typed}: hat ${typed.length} Zeichen, die Suche nimmt ${MOST_LETTERS}`);
   }
   const borders = read<Topology>(at("borders.topojson"), validators.borders);
   checkBorders(at("borders.topojson"), borders, map, null);
