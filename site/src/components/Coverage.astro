@@ -1,42 +1,49 @@
 ---
+import { onlyAlighting } from "../lib/by-line.ts";
 import { comparedLines, groupLines, onlyMatchOpen, openLines } from "../lib/changes.ts";
 import { coverageText } from "../lib/labels.ts";
-import type { Line, MunicipalityFile } from "../lib/types.ts";
-import { isDraft } from "../lib/statement.ts";
+import type { Comparison } from "../lib/load.ts";
+import { isDraft } from "../lib/metrics.ts";
+import type { Line } from "../lib/types.ts";
 
 interface Props {
-  file: MunicipalityFile;
+  comparison: Comparison;
 }
 
-const { file } = Astro.props;
+const { file, departures } = Astro.props.comparison;
 const draft = isDraft(file);
-const describe = (line: Line) => coverageText(line, draft);
+const describe = (line: Line) => `${coverageText(line, draft)}${!draft && onlyAlighting(file, departures, line) ? ", hier nur zum Aussteigen" : ""}`;
 const open = openLines(file);
-const rows = [...(draft ? open.flatMap((line) => groupLines([line], describe)) : groupLines(open, describe)), ...groupLines(comparedLines(file), describe)];
+const counted = !draft && onlyMatchOpen(file);
+const compared = counted ? [] : groupLines(comparedLines(file), describe);
+const rows = [...(draft ? open.flatMap((line) => groupLines([line], describe)) : groupLines(open, describe)), ...compared];
 const count = file.lines.length - open.length;
+const List = counted ? "details" : "div";
 ---
 
 <section class="coverage">
-  <h2>{count} von {file.lines.length} Linien {draft ? "verglichen" : "sicher zugeordnet"}</h2>
-  {!draft && onlyMatchOpen(file) && <p class="intro">Die Abfahrten aller Linien sind gezählt. Offen ist nur, welche alte Linie welcher neuen entspricht.</p>}
-  <ul class="lines">
-    {
-      rows.map(({ operator, status, names }) => (
-        names.length === 1 ? (
-          <li>
-            <strong>{names[0]}</strong>
-            <span>{operator}</span>
-            <span class="reason">{status}</span>
-          </li>
-        ) : (
-          <li class="joined">
-            <strong>{names.join(", ")}</strong>
-            <span>
-              {operator}, <span class="small">{status}</span>
-            </span>
-          </li>
-        )
-      ))
-    }
-  </ul>
+  <h2 class:list={[counted && "hidden"]}>{count} von {file.lines.length} Linien {draft ? "verglichen" : "sicher zugeordnet"}</h2>
+  <List>
+    {counted && <summary>Alle Linien sind gezählt. {open.length === 1 ? "Eine" : open.length} davon können wir keiner alten Linie sicher zuordnen.</summary>}
+    <ul class="lines">
+      {
+        rows.map(({ operator, status, names }) => (
+          names.length === 1 ? (
+            <li>
+              <strong>{names[0]}</strong>
+              <span>{operator}</span>
+              <span class="reason">{status}</span>
+            </li>
+          ) : (
+            <li class="joined">
+              <strong>{names.join(", ")}</strong>
+              <span>
+                {operator}, <span class="small">{status}</span>
+              </span>
+            </li>
+          )
+        ))
+      }
+    </ul>
+  </List>
 </section>

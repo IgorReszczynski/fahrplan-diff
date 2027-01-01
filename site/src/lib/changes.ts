@@ -1,6 +1,6 @@
 import { natural } from "./format.ts";
 import { DAY_TYPES, LOSSES } from "./labels.ts";
-import type { ChangeEvent, Destination, DayType, Line, MunicipalityFile } from "./types.ts";
+import type { ChangeEvent, Line, MunicipalityFile } from "./types.ts";
 
 export interface ChangeGroup {
   title: string;
@@ -35,38 +35,10 @@ export function changeGroups(file: MunicipalityFile): ChangeGroup[] {
   return named.sort((a, b) => Number(hasLoss(b.events)) - Number(hasLoss(a.events)) || natural(a.name, b.name));
 }
 
-export interface PlaceEntry {
-  name: string;
-  days: DayType[];
-  everyDay: boolean;
-  evidence: string[];
-  reason: Destination["reason"];
-}
-
-export function placesWith(file: MunicipalityFile, status: Destination["status"]): PlaceEntry[] {
-  const places = new Map<string, PlaceEntry>();
-  for (const row of file.direct_destinations) {
-    if (row.status !== status) continue;
-    const entry = places.get(row.place.id) ?? { name: row.place.name, days: [], everyDay: false, evidence: [], reason: row.reason };
-    entry.days.push(row.day_type);
-    entry.evidence.push(row.evidence);
-    places.set(row.place.id, entry);
-  }
-  for (const entry of places.values()) {
-    entry.days.sort((a, b) => DAY_TYPES.indexOf(a) - DAY_TYPES.indexOf(b));
-    entry.everyDay = entry.days.length === DAY_TYPES.length;
-  }
-  return [...places.values()].sort((a, b) => natural(a.name, b.name));
-}
-
-export function destinationsSentence(file: MunicipalityFile): string {
-  if (file.timetables.new.kind === "draft") return "";
-  const count = (status: Destination["status"], word: string) => {
-    const places = placesWith(file, status).filter(({ everyDay }) => everyDay).length;
-    if (places === 0) return [];
-    return [`${places === 1 ? "1 Gemeinde ist" : `${places} Gemeinden sind`} ${word} ohne Umsteigen erreichbar.`];
-  };
-  return [...count("lost", "nicht mehr"), ...count("gained", "neu")].join(" ");
+export function onlySomeDates(event: ChangeEvent, oldYear: number): string | null {
+  if (event.dates_affected >= event.dates_compared) return null;
+  if (event.type === "line_added") return "Fährt nur";
+  return event.type === "line_removed" ? `Fuhr ${oldYear} nur` : null;
 }
 
 export function openLines(file: MunicipalityFile): Line[] {

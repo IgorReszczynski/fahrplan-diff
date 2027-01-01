@@ -8,10 +8,11 @@ interface Props {
   source: Evidence;
   keys: string[];
   side?: Side;
-  line?: string;
+  line?: string | undefined;
+  stop?: string | undefined;
 }
 
-const { text, label, source, keys, side, line } = Astro.props;
+const { text, label, source, keys, side, line, stop } = Astro.props;
 ---
 
-<span class="num" data-source={source.url} data-bytes={source.bytes} data-keys={JSON.stringify(keys)} data-side={side} data-line={line} data-label={label}>{text}</span>
+<span class="num" data-source={source.url} data-bytes={source.bytes} data-keys={JSON.stringify(keys)} data-side={side} data-line={line} data-stop={stop} data-label={label}>{text}</span>

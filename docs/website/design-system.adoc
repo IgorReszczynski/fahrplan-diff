@@ -32,10 +32,11 @@ Other pairs: white on `--ink` 17.17 (chosen suggestion), `--old-area` on `--new`
 [%header,cols="2,1,1,4"]
 |===
 |Type token |360 px |1100 px |Use
-|`--text-statement` |28 |44 |Main statement, bold, line height 1.12, at most 22 characters wide, `text-wrap: balance`
+|`--text-statement` |28 |44 |Main statement, bold, line height 1.12, at most 24 characters wide, `text-wrap: balance`. Line numbers in a list
 |`--text-figure` |40 |40 |Departure figures up to 5 characters
 |`--text-figure-long` |32 |32 |Departure figures from 6 characters. If one figure on the page needs it, all take it
-|`--text-xl` |22 |28 |Municipality name, block headings, bold
+|`--text-xl` |22 |28 |Municipality name, block headings, bold. Values in a list
+|`--text-name` |22 |20 |Names of stops and municipalities in a list, bold
 |`--text-l` |18 |20 |Sentence below the statement, day type headings, "unbekannt" and "kein Angebot" in place of a figure
 |`--text-m` |16 |16 |Text, table values
 |`--text-s` |14 |14 |Dates, first and last time, notes. Nothing is smaller on a screen
@@ -44,6 +45,7 @@ Other pairs: white on `--ink` 17.17 (chosen suggestion), `--old-area` on `--new`
 * *Figures* always have `font-variant-numeric: tabular-nums`. The default figures of the font are proportional.
 * *Lines:* `--line` 1 px between rows, `--line-strong` 3 px below the chosen day type, below the search field and above opened source rows.
 * *Length of a line:* running text is at most `--measure-text` wide, 34rem on a screen and 44rem on paper, so a line has at most 80 characters. The sentence below the statement is larger and may take `--measure`.
+* *Long words:* the main statement and the names in a list never break inside a word. `lengthStep` takes the longest word, and the class `words-10`, `-14`, `-20` or `-30` limits the size to the width of the block divided by 6, 8.5, 12 or 18. At 100 % and 360 px this only makes words of more than 20 characters smaller. A break is allowed after a slash. Number and unit in the statement stay together while the line has room for both.
 * *Large text:* figures stop growing at a sixth of `--day-width`, dates may break and small drawings wrap, so text of 200 % needs no sideways scrolling at 360 px.
 * *Forced colours:* new marks, seam and hatching take `CanvasText`, old marks `GrayText`. Only the chosen day type keeps its line.
 * *Focus:* an ink outline of 3 px, 2 px away, on every control. Do not remove or recolour it.
@@ -156,7 +158,7 @@ Name as `h1` (`--text-xl`), canton below in `--ink-soft`. Then both timetables o
 
 === Main statement
 
-`h2` in `--text-statement`, sentence in `--text-l`, 8 px apart, left-aligned. Distance above: 24 px, on a desktop 48 px. The longest headline takes four lines at 360 px, and the figures still end at about 560 of 740 px. *Do not* colour it by gain or loss, and do not add an arrow.
+`h2` in `--text-statement`, sentence in `--text-l`, 8 px apart, left-aligned. Distance above: 24 px, on a desktop 48 px. With a stop name of 41 characters the headline takes four lines at 360 px, the sentence four more, and the figures end at about 585 of 740 px. The second paragraph (lines and direct connections) stands below the caption of the drawing, on every page: it can take ten lines, and above the drawing it would push the figures off the first screen. *Do not* colour it by gain or loss, and do not add an arrow.
 
 === Day type switch
 
@@ -164,15 +166,31 @@ Three radio buttons in a `fieldset`, shown as words, 16 px, 44 px high, 24 px ap
 
 === Coverage list
 
-Headline as `h2`. First each open line in a row of its own: name bold in a column of 56 px, operator, below it the reason in 14 px. Then the compared lines, one row per operator, all names in bold and in natural order. So 9 compared lines need 4 rows. At 1100 px it is the left half, the look back the right half, 80 px between them. If it is a draft, the date of the confirmation is part of the reason, so lines are only joined if the date is the same. *Do not* close this list by default.
+*In a final comparison whose open lines are all uncertain or new:* one closed `details`. Its summary is the sentence of the strategy, inside stand only the open lines, and the `h2` is only for a screen reader. In every other case the block is open:
+
+Headline as `h2`. First each open line in a row of its own: name bold in a column of 56 px, operator, below it the reason in 14 px. Then the compared lines, one row per operator, all names in bold and in natural order. So 9 compared lines need 4 rows. At 1100 px it is the left half, the look back the right half, 80 px between them. If it is a draft, the date of the confirmation is part of the reason, so lines are only joined if the date is the same.
 
 === Look back at the draft
 
-`h2`, sentence, three small drawings side by side (104 px each, 8 px apart), also at 360 px. Above each the day type and both figures in 14 px. A figure with more than 7 characters does not fit beside its neighbour: then the three stand below each other. New side always broken. Below: the line in 14 px that names the sides, then the lines that were missing. *Do not* show a difference.
+`h2`, sentence, three small drawings side by side (104 px each, 8 px apart), also at 360 px. Above each the day type and both figures in 14 px. A figure with more than 7 characters does not fit beside its neighbour: then the three stand below each other. New side always broken. Below: the line in 14 px that names the sides, then the lines that were missing, without those that the sentence already names. *Do not* show a difference.
+
+=== Lists of stops, lines and direct connections
+
+One component for all three, `Lists.astro`. The strategy has the rule for the order and the five rows.
+
+* *Anatomy:* title of the list (16 px, bold), the two years on the seam, a line in ink, then the rows. A row has the name, below it the operator or the old name (14 px) and a note such as "Keine Abfahrten mehr" (16 px, bold), then one pair per day type on the seam: day type in 14 px at the left edge, values in `--text-xl`, the difference in 14 px beside the new value.
+* *360 px:* the name over the full width, below it the day type to which the row belongs. The other two are in a `details` of 44 px, "Samstag und Sonntag". If one of them changes in the other direction, all three stand open and there is no group. A row with a name of one line is 136 px high.
+* *1100 px:* the name in the left column, all three day types on the right, the difference in a column of its own. The seam stands at the centre of the page. The group is held open by `::details-content`. A browser without it shows the group closed, with its summary.
+* The day type to which the row belongs always comes first.
+* The seam belongs to each pair, so it stops where the closed group stands.
+* *Words in place of a value:* "kein Angebot", for a direct connection "nicht direkt", in a draft "nicht im Entwurf". Then there is no difference.
+* The rest of a list and the rows without a change are `details` of 48 px with the same rows inside.
+* *Unconfirmed draft:* one list without a title and without differences. The reason stands above the list if it is the same for all places, else in the row.
+* *Do not* mark a gain or a loss with a colour, a sign or an arrow.
 
 === Change list per line
 
-One `details` per line, all closed, losses first. Summary: 48 px high, bold, a chevron of two borders on the right. An entry has the event (16 px), stop and day type (14 px), then old and new time on the seam. If one side has no time, it stays white, because the event already says it. The groups open with Enter or Space. Screen reader: "alt" and "neu" come from hidden words before each time. *Do not* draw arrows or strike a time through.
+One `details` per line, all closed, losses first. Summary: 48 px high, bold, a chevron of two borders on the right. An entry has the event (16 px), stop and day type (14 px), then old and new time on the seam. If one side has no time, it stays white, because the event already says it. The groups open with Enter or Space. Screen reader: "alt" and "neu" come from hidden words before each time. A whole line that runs only on some dates has "Fährt nur an 1 von 50 Tagen" in place of the event, and the number of dates is the button. *Do not* draw arrows or strike a time through.
 
 === Number table
 
@@ -185,7 +203,7 @@ One `details` per line, all closed, losses first. Summary: 48 px high, bold, a c
 
 === Destinations
 
-Four groups. "Gone" stands left of the seam in `--old-text`, "new" right of it in `--new`, bold. "Not comparable" below over the full width with its reason. "Kept" is last, a closed `details` with the names as running text. Alphabetical order. An empty group is left out.
+Direct trips per day, with the lists above. Below stand the places that cannot be compared on any day type, each group with its reason and the day types.
 
 === Number button and source rows
 
@@ -194,7 +212,7 @@ Four groups. "Gone" stands left of the seam in `--old-text`, "new" right of it i
 * *Name:* the first line repeats the name of the number without "Quelle zeigen", in bold. It also names the group.
 * *Rows:* name and value in two columns, 14 px, one block per source row. A table if the panel itself is 800 px wide, so the look back keeps the blocks.
 * *Name for the screen reader:* metric, value, year, day type, for example, invented, "Letzte Abfahrt 22.40 Uhr, 2026, Montag bis Freitag, Quelle zeigen".
-* *Loading:* the button gets `aria-busy`, and a bar shows how much of the file has arrived. The number of rows is in a region with `role="status"`. *Error:* headline, sentence and "Nochmals laden" in the same place, with `role="alert"`.
+* *Loading:* the button gets `aria-busy`, a region with `role="status"` says "Quellenzeilen werden geladen", and a bar shows how much of the file has arrived. Later the same region has the number of rows. *Error:* headline, sentence and "Nochmals laden" in the same place, with `role="alert"`.
 * *Do not* use a dialog, and do not fetch before the click. Without a script the number is plain text, with a link to the evidence file below the table.
 
 === Notice and footer
@@ -207,12 +225,12 @@ Always a bold sentence of 18 px and an explanation of 16 px at the place of the 
 
 === Print
 
-A4 portrait, margins of 14 mm. The three drawings stand side by side, 58 mm wide each, in small 26 mm. Page 1 has heading, statement, drawings and caption, page 2 coverage and look back, then the table. Header links, switch and "Schliessen" are absent, numbers lose their underline. All groups are open: `details::details-content { content-visibility: visible; block-size: auto }`, for older browsers a `beforeprint` handler sets `open`. The seam uses a background, so it needs `print-color-adjust: exact`. `break-inside: avoid` for drawings and rows.
+A4 portrait, margins of 14 mm. The three drawings stand side by side, 58 mm wide each, in small 26 mm. Page 1 has heading, statement, drawings, caption and the paragraph below it. Page 2 begins with the lists in a final comparison, with the coverage in a draft. Every day type of a row is printed. Header links, switch and "Schliessen" are absent, numbers lose their underline. All groups are open: `details::details-content { content-visibility: visible; block-size: auto }`, for older browsers a `beforeprint` handler sets `open`. The seam uses a background, so it needs `print-color-adjust: exact`. `break-inside: avoid` for drawings and rows.
 
 == Words the strategy does not have yet
 
-They were needed in the trial and are proposals until the strategy takes them over: "Links {A}, rechts der Entwurf, nicht bestätigt." below the small drawings, "Tag" as the hidden name of the switch, "Abfahrten pro Tag" and "Erste Abfahrt" as table rows, "gleich", "{n} mehr", "{n} weniger", the singular "1 Minute" and "1 Eintrag", "Schliessen", "Quelle zeigen", and the names in the source rows: "Datei", "Zeile", "Linie", "Haltestelle", "Zeit", "Tage".
+They were needed in the trial and are proposals until the strategy takes them over: "Links {A}, rechts der Entwurf, nicht bestätigt." below the small drawings, "Tag" as the hidden name of the switch, "Abfahrten pro Tag" and "Erste Abfahrt" as table rows, "gleich", "{n} mehr", "{n} weniger", the singular "1 Minute" and "1 Eintrag", "Schliessen", "Quelle zeigen", and the names in the source rows: "Datei", "Zeile", "Linie", "Haltestelle", "Zeit", "Tage". In the lists: "nicht direkt", "Haltestellen und Linien" as the heading of a block without a change, "Eine weitere Haltestelle", "Abfahrten pro Tag, alle Linien zusammen.", "Gemeinden, die ohne Umsteigen erreichbar sind, mit den direkten Fahrten pro Tag." and "Eine davon können wir keiner alten Linie sicher zuordnen."
 
 == Not checked
 
-No screen reader and no real phone was used. Only Chrome 159 was tried, at 320, 360 and 1100 px and as a PDF turned to grey. Destinations, the lanes of the plain field, the bars without times and the example on the search page are specified but were not drawn.
+No screen reader and no real phone was used. Only Chrome 159 was tried, at 320, 360 and 1100 px and as a PDF turned to grey. The lanes of the plain field, the bars without times and the example on the search page are specified but were not drawn.

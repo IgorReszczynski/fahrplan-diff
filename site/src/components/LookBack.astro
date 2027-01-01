@@ -1,7 +1,8 @@
 ---
+import { missingInDraft } from "../lib/by-line.ts";
 import { openLines } from "../lib/changes.ts";
 import type { Scale } from "../lib/drawing.ts";
-import { date, natural } from "../lib/format.ts";
+import { capital, date, natural } from "../lib/format.ts";
 import { coverageText } from "../lib/labels.ts";
 import type { Comparison } from "../lib/load.ts";
 import { lookBack } from "../lib/statement.ts";
@@ -14,20 +15,21 @@ interface Props {
 }
 
 const { draft, final, scale } = Astro.props;
-const statement = lookBack(draft.file, final.file);
+const statement = lookBack(draft, final);
 const { old, new: now } = draft.file.timetables;
 
+const named = new Set(draft.departures && final.departures ? missingInDraft(draft.file, draft.departures, final.departures) : []);
 const missing: string[] = [];
 const others = new Map<string, string[]>();
 for (const line of openLines(draft.file)) {
+  if (named.has(line.name)) continue;
   if (line.coverage?.status.startsWith("absent_")) missing.push(line.name);
   else {
     const reason = coverageText(line, true);
     others.set(reason, [...(others.get(reason) ?? []), line.name]);
   }
 }
-const named = (names: string[]) => `${names.length === 1 ? "Linie" : "Linien"} ${names.toSorted(natural).join(", ")}`;
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const together = (names: string[]) => `${names.length === 1 ? "Linie" : "Linien"} ${names.toSorted(natural).join(", ")}`;
 ---
 
 <section class="look-back">
@@ -37,7 +39,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   <div class="small">
     <p>Links {old.timetable_year}, rechts der Entwurf, nicht bestätigt.</p>
     {!statement.sentence?.includes(date(now.published_on)) && <p>Stand des Entwurfs: {date(now.published_on)}.</p>}
-    {missing.length > 0 && <p>Nicht im Entwurf enthalten: <strong>{named(missing)}</strong>.</p>}
-    {[...others].map(([reason, names]) => <p>{capital(reason)}: <strong>{named(names)}</strong>.</p>)}
+    {missing.length > 0 && <p>Nicht im Entwurf enthalten: <strong>{together(missing)}</strong>.</p>}
+    {[...others].map(([reason, names]) => <p>{capital(reason)}: <strong>{together(names)}</strong>.</p>)}
   </div>
 </section>

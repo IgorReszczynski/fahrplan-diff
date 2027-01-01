@@ -1,0 +1,50 @@
+---
+import { countDifference, lineNumber } from "../lib/format.ts";
+import { DAY_NAME } from "../lib/labels.ts";
+import type { Comparison } from "../lib/load.ts";
+import { changeOn, type ListRow, type RowDay } from "../lib/rows.ts";
+import { NOT_COMPARABLE, UNKNOWN, sourceLabel } from "../lib/view.ts";
+import Num from "./Num.astro";
+
+interface Props {
+  comparison: Comparison;
+  row: ListRow;
+  day: RowDay;
+  open: boolean;
+}
+
+const { comparison, row, day, open } = Astro.props;
+const { file, evidence } = comparison;
+const difference = changeOn(day);
+const halves = (["old", "new"] as const).map((side) => ({ side, value: day[side], year: file.timetables[side].timetable_year }));
+---
+
+<div class="pair">
+  {
+    halves.map(({ side, value, year }) => (
+      <p class={`half ${side}`}>
+        {side === "old" && <span class="row-day">{DAY_NAME[day.dayType]}</span>}{" "}
+        <span class="hidden">{year}: </span>
+        <span class:list={["row-value", !value && "word"]}>
+          {!value ? (
+            value === null ? UNKNOWN : row.nothing[side]
+          ) : (
+            <Num
+              text={lineNumber(value)}
+              label={sourceLabel(row.label, lineNumber(value), year, day.dayType)}
+              source={evidence}
+              keys={day.evidence}
+              side={side}
+              line={row.line}
+              stop={row.stop?.[side]}
+            />
+          )}
+        </span>{" "}
+        {side === "new" && !open && !day.comparable && <span class="row-difference">{NOT_COMPARABLE}</span>}
+        {side === "new" && !open && difference !== null && Boolean(day.old) && Boolean(day.new) && (
+          <span class="row-difference">{countDifference(day.old ?? 0, day.new ?? 0)}</span>
+        )}
+      </p>
+    ))
+  }
+</div>

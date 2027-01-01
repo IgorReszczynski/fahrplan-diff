@@ -1,75 +1,33 @@
 ---
-import { placesWith, type PlaceEntry } from "../lib/changes.ts";
-import { list } from "../lib/format.ts";
-import { DAY_NAME, reasonText } from "../lib/labels.ts";
+import { connectionRows, notComparable, sharedDraftReason } from "../lib/connections.ts";
 import type { Comparison } from "../lib/load.ts";
-import { isDraft } from "../lib/statement.ts";
-import type { Reason } from "../lib/types.ts";
-import Num from "./Num.astro";
+import { openDraft } from "../lib/metrics.ts";
+import Lists from "./Lists.astro";
 
 interface Props {
   comparison: Comparison;
 }
 
-const { file, evidence } = Astro.props.comparison;
-const lost = placesWith(file, "lost");
-const gained = placesWith(file, "gained");
-const kept = placesWith(file, "kept");
-const open = Map.groupBy(placesWith(file, "not_comparable"), ({ reason }) => reason);
-const days = (entry: PlaceEntry) => list(entry.days.map((day) => DAY_NAME[day]));
-const running = (entries: PlaceEntry[]) => entries.map((entry) => (entry.everyDay ? entry.name : `${entry.name} (${days(entry)})`)).join(", ");
-const text = (reason: Reason | undefined) => (reason ? reasonText(reason, isDraft(file)) : "");
-const { old, new: now } = file.timetables;
-const halves = [
-  { side: "old" as const, title: `Nur ${old.timetable_year}`, entries: lost, word: "weg" },
-  { side: "new" as const, title: `Neu ${now.timetable_year}`, entries: gained, word: "neu" },
-];
+const { comparison } = Astro.props;
+const { file } = comparison;
+const rows = connectionRows(file);
+const open = notComparable(file);
+const reason = sharedDraftReason(file);
 ---
 
 {
   file.direct_destinations.length > 0 && (
     <section class="destinations">
       <h2>Direktverbindungen</h2>
-      <p class="intro">Gemeinden, die ohne Umsteigen erreichbar sind.</p>
-      {lost.length + gained.length > 0 && (
-        <div class="pair" data-host>
-          {halves.map(({ side, title, entries, word }) => (
-            <div class={`half ${side}`}>
-              {entries.length > 0 && (
-                <Fragment>
-                  <h3>{title}</h3>
-                  <ul>
-                    {entries.map((entry) => (
-                      <li>
-                        <Num
-                          text={entry.name}
-                          label={`${entry.name}, ${word}, ${days(entry)}, Quelle zeigen`}
-                          source={evidence}
-                          keys={entry.evidence}
-                        />
-                        {!entry.everyDay && <span class="note">{days(entry)}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                </Fragment>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-      {[...open].map(([reason, entries]) => (
+      <p class="intro">Gemeinden, die ohne Umsteigen erreichbar sind, mit den direkten Fahrten pro Tag.{reason && ` ${reason}`}</p>
+      <Lists comparison={comparison} rows={rows} open={openDraft(file)} level="h3" counted="direkte Fahrten" dative="direkten Fahrten" unit="Fahrt" one="Gemeinde" many="Gemeinden" />
+      {open.map(({ reason, places }) => (
         <div class="open-places">
           <h3>Nicht vergleichbar</h3>
-          <p>{text(reason)}</p>
-          <p>{running(entries)}</p>
+          <p>{reason}</p>
+          <p>{places.join(", ")}</p>
         </div>
       ))}
-      {kept.length > 0 && (
-        <details>
-          <summary>In beiden Jahren gleich</summary>
-          <p>{running(kept)}</p>
-        </details>
-      )}
     </section>
   )
 }

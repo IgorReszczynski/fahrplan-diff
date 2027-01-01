@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DayType, Metric, MunicipalityFile, Reason } from "../src/lib/types.ts";
-import { drawnReasons, numberRow, sharedReason } from "../src/lib/view.ts";
+import type { DayType, DeparturesFile, Metric, MunicipalityFile, Reason } from "../src/lib/types.ts";
+import { drawnReasons, numberRow, sharedReason, spoken } from "../src/lib/view.ts";
 import { FOLDER, inventedFiles } from "./invented.ts";
 
 function page(name: string): MunicipalityFile {
@@ -39,7 +39,16 @@ test("a reason of the first day does not stand for the other days", () => {
 
 test("a value that is not confirmed or not comparable has no difference in the table", () => {
   const draft = page(`${FOLDER.draft}/9001.json`);
-  assert.deepEqual(new Set(draft.metrics.map((row) => numberRow(draft, row).difference)), new Set(["nicht bestätigt"]));
+  assert.deepEqual(new Set(draft.metrics.map((row) => numberRow(draft, row, null).difference)), new Set(["nicht bestätigt"]));
   const final = page(`${FOLDER.final}/9004.json`);
-  assert.deepEqual(new Set(final.metrics.map((row) => numberRow(final, row).difference)), new Set(["nicht vergleichbar"]));
+  assert.deepEqual(new Set(final.metrics.map((row) => numberRow(final, row, null).difference)), new Set(["nicht vergleichbar"]));
+});
+
+test("a first departure from the night before says so on its own day and side only", () => {
+  const file = page(`${FOLDER.final}/9001.json`);
+  const departures = inventedFiles().get(`${FOLDER.final}/9001.departures.json`) as DeparturesFile;
+  const said = file.metrics.flatMap((row) => (["old", "new"] as const).filter((side) => numberRow(file, row, departures)[side].notes.includes("(Fahrt aus der Nacht davor)")).map((side) => [row.metric, row.day_type, side]));
+  assert.deepEqual(said, [["first_departure", "weekday", "old"]]);
+  assert.match(spoken(file, "weekday", departures), /^[^.]+\. Fahrplan 2026: 41 Abfahrten pro Tag, erste um 05\.30 Uhr \(Fahrt aus der Nacht davor\), letzte um 22\.10 Uhr\. Fahrplan 2027: [^(]+$/);
+  assert.doesNotMatch(spoken(file, "saturday", departures), /Nacht davor/);
 });

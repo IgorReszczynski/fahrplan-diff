@@ -1,0 +1,9 @@
+---
+interface Props {
+  text: string;
+}
+
+const parts = Astro.props.text.split(/(?<=\/)/);
+---
+
+{parts.map((part, position) => <Fragment>{position > 0 && <wbr />}{part}</Fragment>)}

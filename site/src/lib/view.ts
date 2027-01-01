@@ -1,11 +1,12 @@
 import { clock, clockDifference, clockText, countDifference, minuteOf, minutesText, number, shownPerDay } from "./format.ts";
 import { DAY_NAME, reasonText } from "./labels.ts";
-import type { DayType, Metric, MetricName, MunicipalityFile, Side, StateValue } from "./types.ts";
+import type { DayType, DeparturesFile, Metric, MetricName, MunicipalityFile, Side, StateValue } from "./types.ts";
 
 export const NO_SERVICE = "kein Angebot";
 export const UNKNOWN = "unbekannt";
 export const NOT_CONFIRMED = "nicht bestätigt";
 export const NOT_COMPARABLE = "nicht vergleichbar";
+export const FROM_NIGHT = "(Fahrt aus der Nacht davor)";
 
 const TOTALS: ReadonlySet<MetricName> = new Set(["stop_departures", "direct_journeys"]);
 const DURATIONS: ReadonlySet<MetricName> = new Set(["mean_wait", "interval"]);
@@ -81,11 +82,16 @@ export function sourceLabel(name: string, value: string, year: number, dayType: 
   return `${name} ${value}, ${year}, ${DAY_NAME[dayType]}, Quelle zeigen`;
 }
 
-export function numberRow(file: MunicipalityFile, row: Metric): NumberRow {
+export function fromNight(departures: DeparturesFile | null, dayType: DayType, side: Side): string | null {
+  return departures?.first_from_night[dayType][side] ? FROM_NIGHT : null;
+}
+
+export function numberRow(file: MunicipalityFile, row: Metric, departures: DeparturesFile | null): NumberRow {
   const name = metricName(file, row);
   const cell = (side: Side): Cell => {
     const { text, note } = valueText(row, side);
-    const notes = [note, holding(row[side])].filter((part) => part !== null);
+    const night = row.metric === "first_departure" && row[side].state === "value" ? fromNight(departures, row.day_type, side) : null;
+    const notes = [note, night, holding(row[side])].filter((part) => part !== null);
     return {
       text,
       notes,
@@ -109,7 +115,7 @@ export function drawnReasons(file: MunicipalityFile): string[] {
   return totals.flatMap((row) => (row.reason ? [`${DAY_NAME[row.day_type]}: ${reasonText(row.reason, file.timetables.new.kind === "draft")}`] : []));
 }
 
-export function spoken(file: MunicipalityFile, dayType: DayType): string {
+export function spoken(file: MunicipalityFile, dayType: DayType, departures: DeparturesFile | null): string {
   const find = (name: MetricName) => file.metrics.find((row) => row.metric === name && row.day_type === dayType);
   const total = find("stop_departures");
   if (!total) throw new Error(`${file.municipality.name}: stop_departures fehlt für ${dayType}`);
@@ -127,7 +133,8 @@ export function spoken(file: MunicipalityFile, dayType: DayType): string {
     const first = time("first_departure");
     const last = time("last_departure");
     const at = (text: string) => (text === UNKNOWN ? text : `um ${text}`);
-    return `${head}: ${number(shown[side] ?? 0)} Abfahrten pro Tag, erste ${at(first)}, letzte ${at(last)}.`;
+    const night = first === UNKNOWN ? null : fromNight(departures, dayType, side);
+    return `${head}: ${number(shown[side] ?? 0)} Abfahrten pro Tag, erste ${at(first)}${night ? ` ${night}` : ""}, letzte ${at(last)}.`;
   };
   return `${DAY_NAME[dayType]} in ${file.municipality.name}. ${part("old")} ${part("new")}`;
 }

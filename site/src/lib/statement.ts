@@ -1,6 +1,10 @@
-import { countDifference, date, list, number, shownDifference, shownPerDay } from "./format.ts";
-import { DAY_NAME, DAY_TYPES, ON_DAY, reasonText } from "./labels.ts";
-import type { DayType, Metric, MunicipalityFile } from "./types.ts";
+import { leadingStops, type StopChange } from "./by-stop.ts";
+import { missingInDraft } from "./by-line.ts";
+import { capital, countDifference, date, lineNumber, list, number, shownDifference, shownPerDay } from "./format.ts";
+import { DAY_NAME, ON_DAY, reasonText } from "./labels.ts";
+import type { Comparison } from "./load.ts";
+import { departuresOf, isDraft } from "./metrics.ts";
+import type { DayType, DeparturesFile, Metric, MunicipalityFile } from "./types.ts";
 
 export const ALMOST_EQUAL_BELOW = 1;
 
@@ -11,23 +15,13 @@ export interface Statement {
   sentence: string | null;
 }
 
+type Lists = Pick<Comparison, "file" | "departures">;
+
 interface Day {
   dayType: DayType;
   metric: Metric;
   old: number;
   new: number;
-}
-
-export function isDraft(file: MunicipalityFile): boolean {
-  return file.timetables.new.kind === "draft";
-}
-
-export function departuresOf(file: MunicipalityFile): Metric[] {
-  return DAY_TYPES.map((dayType) => {
-    const metric = file.metrics.find((row) => row.metric === "stop_departures" && row.day_type === dayType);
-    if (!metric) throw new Error(`${file.municipality.name}, ${file.timetables.comparison_id}: stop_departures fehlt für ${dayType}`);
-    return metric;
-  });
 }
 
 export function hasNamedEvent(file: MunicipalityFile): boolean {
@@ -64,10 +58,6 @@ export function direction(file: MunicipalityFile): Direction | null {
   return directionOf(days);
 }
 
-function capital(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 function firstReason(file: MunicipalityFile, metrics: Metric[]): string {
   const reason = metrics.find((metric) => metric.reason)?.reason;
   if (!reason) throw new Error(`${file.municipality.name}, ${file.timetables.comparison_id}: kein Grund für «nicht vergleichbar»`);
@@ -89,9 +79,45 @@ function firstChange(day: Day, year: number): { headline: string; sentences: str
   const difference = shownDifference(day.old, day.new);
   if (service && difference === 0) return { headline: service, sentences: [] };
   const amount = Math.abs(difference);
-  const words = [capital(ON_DAY[day.dayType]), `${number(amount)}\u00a0${amount === 1 ? "Abfahrt" : "Abfahrten"}`, difference > 0 ? "mehr" : "weniger"];
+  const words = [capital(ON_DAY[day.dayType]), amountOf(amount), difference > 0 ? "mehr" : "weniger"];
   if (day.dayType === "weekday") words.push("pro Tag");
   return { headline: words.join(" "), sentences: [service ? `${service}.` : `Im Schnitt ${verb(day.new)} ${number(day.new)} statt ${number(day.old)}.`] };
+}
+
+function amountOf(count: number): string {
+  return `${lineNumber(count)}\u00a0${count === 1 ? "Abfahrt" : "Abfahrten"}`;
+}
+
+function stopSentence({ dayType, old, new: now }: StopChange, year: number): string {
+  const on = capital(ON_DAY[dayType]);
+  if (now === 0) return `${on} fährt dort nichts mehr ab, ${year} ${old === 1 ? "war es" : "waren es"} ${lineNumber(old)}.`;
+  if (old === 0) return `${on} fuhr dort ${year} nichts ab.`;
+  return `${on} ${verb(now)} ${lineNumber(now)} statt ${lineNumber(old)}.`;
+}
+
+function totalSentence(day: Day, file: MunicipalityFile): string {
+  const service = serviceChange(day, file.timetables.new.timetable_year);
+  if (service) return `${service}.`;
+  const values = day.old === day.new ? `sind es ${result(day)}` : `${verb(day.new)} ${number(day.new)} statt ${number(day.old)}`;
+  return `In ganz ${file.municipality.name} ${values}.`;
+}
+
+function stopStatement(file: MunicipalityFile, departures: DeparturesFile, days: Day[]): Statement | null {
+  const stops = leadingStops(departures);
+  if (!stops) return null;
+  const { lead, gain } = stops;
+  const total = days.find((day) => day.dayType === lead.dayType);
+  if (!total) throw new Error(`${file.municipality.name}: ${lead.dayType} fehlt`);
+  const weekday = lead.dayType === "weekday";
+  const words = [amountOf(Math.abs(lead.difference)), lead.difference > 0 ? "mehr" : "weniger", ...(weekday ? ["pro Tag"] : [])];
+  return {
+    headline: `${lead.name}: ${weekday ? "" : `${ON_DAY[lead.dayType]} `}${words.join(" ")}`,
+    sentence: [
+      stopSentence(lead, file.timetables.old.timetable_year),
+      ...(gain ? [`Am meisten dazu kommen in ${gain.name}: ${lineNumber(gain.difference)}.`] : []),
+      totalSentence(total, file),
+    ].join(" "),
+  };
 }
 
 function result(day: Day): string {
@@ -128,7 +154,7 @@ function lastConfirmation(file: MunicipalityFile): string {
   return date(last);
 }
 
-export function mainStatement(file: MunicipalityFile): Statement {
+export function mainStatement(file: MunicipalityFile, departures: DeparturesFile | null): Statement {
   const old = file.timetables.old.timetable_year;
   const now = file.timetables.new.timetable_year;
   const draft = isDraft(file);
@@ -200,6 +226,8 @@ export function mainStatement(file: MunicipalityFile): Statement {
       sentence: `${old} waren es ${ON_DAY[served.dayType]} im Schnitt ${number(served.old)} pro Tag.`,
     };
   }
+  const stops = departures && stopStatement(file, departures, days);
+  if (stops) return stops;
   const first = days.find((day) => step(day) !== 0);
   if (first) {
     const { headline, sentences } = firstChange(first, now);
@@ -216,7 +244,16 @@ export function mainStatement(file: MunicipalityFile): Statement {
   };
 }
 
-export function lookBack(draft: MunicipalityFile, final: MunicipalityFile): Statement {
+export function lookBack({ file: draft, departures: drafted }: Lists, { file: final, departures }: Lists): Statement {
+  const missing = drafted && departures ? missingInDraft(draft, drafted, departures) : [];
+  if (missing.length > 0) {
+    const year = final.timetables.new.timetable_year;
+    const one = missing.length === 1;
+    return {
+      headline: one ? `Im Entwurf fehlte eine Linie, die ${year} fährt` : `Im Entwurf fehlten ${missing.length} Linien, die ${year} fahren`,
+      sentence: `Nicht enthalten im Entwurf vom ${date(draft.timetables.new.published_on)}: ${one ? "Linie" : "Linien"} ${list(missing)}. Ob sie noch nicht geplant ${one ? "war oder nur in der Datei fehlte" : "waren oder nur in der Datei fehlten"}, sagen die Daten nicht.`,
+    };
+  }
   const before = direction(draft);
   const after = direction(final);
   const old = final.timetables.old.timetable_year;

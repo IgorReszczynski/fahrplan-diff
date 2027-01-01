@@ -71,6 +71,10 @@ export function countDifference(old: number, now: number): string {
   return `${number(Math.abs(difference))} ${difference > 0 ? "mehr" : "weniger"}`;
 }
 
+export function capital(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function list(items: string[]): string {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} und ${items.at(-1)}`;
 }

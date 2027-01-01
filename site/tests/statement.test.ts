@@ -254,18 +254,18 @@ const MAIN: Record<string, [MunicipalityFile, string, string]> = {
 };
 
 for (const [name, [file, headline, sentence]] of Object.entries(MAIN)) {
-  test(`main statement: ${name}`, () => assert.deepEqual(mainStatement(file), { headline, sentence }));
+  test(`main statement: ${name}`, () => assert.deepEqual(mainStatement(file, null), { headline, sentence }));
 }
 
 test("a page that cannot compare without a reason is refused", () => {
   const file = page("final", days([42, 34]), { headline: "not_comparable" });
-  assert.throws(() => mainStatement(file), /kein Grund/);
+  assert.throws(() => mainStatement(file, null), /kein Grund/);
 });
 
 test("a day type without departures in the file is refused", () => {
   const file = page("final", days([42, 34]));
   file.metrics.pop();
-  assert.throws(() => mainStatement(file), /stop_departures fehlt für sunday/);
+  assert.throws(() => mainStatement(file, null), /stop_departures fehlt für sunday/);
 });
 
 const fewer = days([42, 34]);
@@ -316,5 +316,5 @@ const BACK: Record<string, [Pairs, Pairs, { headline: string; sentence: string |
 };
 
 for (const [name, [before, after, expected, options]] of Object.entries(BACK)) {
-  test(`look back: ${name}`, () => assert.deepEqual(lookBack(page("draft", before), page("final", after, options)), expected));
+  test(`look back: ${name}`, () => assert.deepEqual(lookBack({ file: page("draft", before), departures: null }, { file: page("final", after, options), departures: null }), expected));
 }
