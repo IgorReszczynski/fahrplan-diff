@@ -33,38 +33,48 @@ const shows = [
       <Search />
       <button type="button" class="map-close" data-close aria-label="Zurück zur ganzen Schweiz" hidden><span class="cross"></span></button>
     </div>
+    <nav class="path" aria-label="Gebiet" hidden>
+      <button type="button" data-up aria-label="Eine Ebene zurück" title="Zurück"><span class="back"></span></button>
+      <ol></ol>
+    </nav>
     <form class="filters" aria-label="Filter">
-      <fieldset class="choice">
-        <legend class="hidden">Tag</legend>
-        {
-          DAY_TYPES.map((dayType, position) => (
-            <label title={DAY_NAME[dayType]}>
-              <input type="radio" name="tag" value={dayType} checked={position === 0} aria-label={DAY_NAME[dayType]} autocomplete="off" />
-              <span>{DAY_SHORT[dayType]}</span>
-            </label>
-          ))
-        }
-      </fieldset>
-      <div class="place-filters" hidden>
+      <div class="strip">
         <fieldset class="choice">
-          <legend class="hidden">Zeigen</legend>
+          <legend class="hidden">Tag</legend>
           {
-            shows.map(({ value, text }, position) => (
-              <label>
-                <input type="radio" name="zeigen" value={value} checked={position === 0} autocomplete="off" />
-                <span>{text}</span>
+            DAY_TYPES.map((dayType, position) => (
+              <label title={DAY_NAME[dayType]}>
+                <input type="radio" name="tag" value={dayType} checked={position === 0} aria-label={DAY_NAME[dayType]} autocomplete="off" />
+                <span>{DAY_SHORT[dayType]}</span>
               </label>
             ))
           }
         </fieldset>
+        <button type="button" data-direct aria-pressed="false" hidden>Verbindungen ab hier</button>
+        <div class="place-filters" hidden>
+          <fieldset class="choice">
+            <legend class="hidden">Zeigen</legend>
+            {
+              shows.map(({ value, text }, position) => (
+                <label>
+                  <input type="radio" name="zeigen" value={value} checked={position === 0} autocomplete="off" />
+                  <span>{text}</span>
+                </label>
+              ))
+            }
+          </fieldset>
+          <select name="ab" aria-label="Ab Haltestelle" autocomplete="off"></select>
+          <button type="button" data-more aria-expanded="false" aria-controls="mehr-filter">Filter</button>
+        </div>
+        <button type="button" data-list aria-expanded="false" aria-controls="liste">Liste</button>
+      </div>
+      <div id="mehr-filter" class="more-filters" hidden>
         <select name="von" aria-label="Abfahrt von" autocomplete="off">{hours.slice(0, 24).map((value) => <option value={value}>von {value} Uhr</option>)}</select>
         <select name="bis" aria-label="Abfahrt bis" autocomplete="off">{hours.slice(1).map((value) => <option value={value} selected={value === 24}>bis {value} Uhr</option>)}</select>
-        <select name="ab" aria-label="Ab Haltestelle" autocomplete="off"></select>
         <select name="mit" aria-label="Verkehrsmittel" autocomplete="off"></select>
         <select name="linie" aria-label="Linie" autocomplete="off"></select>
         <button type="button" data-reset hidden>Zurücksetzen</button>
       </div>
-      <button type="button" data-list aria-expanded="false" aria-controls="liste">Liste</button>
     </form>
     <p class="map-status" role="status"></p>
   </div>
@@ -72,7 +82,11 @@ const shows = [
   <div class="stop-label" hidden></div>
   <section id="liste" class="list-panel" aria-label="Liste">
     <button type="button" class="list-close" data-list-close aria-label="Liste schliessen"><span class="cross"></span></button>
-    <div class="direct" hidden>
+    <div class="own-stops" data-heading hidden>
+      <h2 tabindex="-1"></h2>
+      <div class="own-stops-list"></div>
+    </div>
+    <div class="direct" data-heading hidden>
       <h2 id="ort" tabindex="-1"></h2>
       <p class="place-sentence"></p>
       <div class="place-list"></div>

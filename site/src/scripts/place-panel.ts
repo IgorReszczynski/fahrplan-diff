@@ -1,11 +1,11 @@
 import { NO_FILTERS, type Filters } from "../lib/address.ts";
 import type { Direct, Place } from "../lib/direct.ts";
 import { date, number } from "../lib/format.ts";
-import { DAY_TYPES, MODE, ON_DAY } from "../lib/labels.ts";
+import { CANTON, DAY_TYPES, MODE, ON_DAY } from "../lib/labels.ts";
 import { lengthStep } from "../lib/longest.ts";
 import type { CantonStop, MapMunicipality, Mode } from "../lib/map-types.ts";
 import { listed, summary, type Group, type Row } from "../lib/place-list.ts";
-import type { DayType } from "../lib/types.ts";
+import type { Canton, DayType } from "../lib/types.ts";
 import { element, find } from "./files.ts";
 
 const ROWS_SHOWN = 5;
@@ -48,6 +48,9 @@ export class PlacePanel {
   readonly #uneven = find(".place-uneven", HTMLElement);
   #unevenOf = "";
   readonly #days = find(".place-days", HTMLElement);
+  readonly #moreButton = find("[data-more]", HTMLButtonElement);
+  readonly #more = find(".more-filters", HTMLElement);
+  #moreOpen = false;
   readonly #reset = find("[data-reset]", HTMLButtonElement);
   readonly #closing = find("[data-close]", HTMLButtonElement);
   readonly #form = find(".filters", HTMLFormElement);
@@ -68,6 +71,10 @@ export class PlacePanel {
       find("input[name=zeigen]", HTMLInputElement, this.#form).focus();
     });
     this.#closing.addEventListener("click", close);
+    this.#moreButton.addEventListener("click", () => {
+      this.#moreOpen = this.#more.hidden !== false;
+      this.#showMore();
+    });
   }
 
   #radio(name: string): string {
@@ -109,7 +116,7 @@ export class PlacePanel {
     select.hidden = values.length < 2 && chosen === null;
   }
 
-  #fill(filters: Filters): void {
+  fill(filters: Filters): void {
     this.#filters = filters;
     this.#check("tag", filters.dayType);
     this.#check("zeigen", filters.show);
@@ -120,21 +127,26 @@ export class PlacePanel {
     this.#select("ab").classList.toggle("set", filters.stop !== null);
     this.#select("mit").classList.toggle("set", filters.mode !== null);
     this.#select("linie").classList.toggle("set", filters.line !== null);
+    this.#showMore();
   }
 
-  opening({ name, stops }: MapMunicipality): void {
-    this.root.hidden = false;
-    this.#cantons.hidden = true;
-    this.#closing.hidden = false;
+  open(own: MapMunicipality | undefined, direct: boolean, canton: Canton | null, filters: Filters): void {
+    this.root.hidden = !own || !direct;
+    this.#cantons.hidden = own !== undefined;
+    for (const part of this.#cantons.querySelectorAll<HTMLDetailsElement>("[data-canton]")) {
+      part.hidden = canton !== null && part.dataset["canton"] !== canton;
+      if (canton !== null && !part.hidden) part.open = true;
+    }
+    this.#closing.hidden = !own;
     this.#fields.hidden = true;
-    this.heading.textContent = `Direkt ab ${name}`;
+    this.heading.textContent = own ? `Direkt ab ${own.name}` : "";
     this.#sentence.textContent = "";
-    this.#announcement.textContent = "";
-    if (stops === 0) this.#tell("In dieser Gemeinde gibt es keine Haltestelle.");
+    this.#announcement.textContent = own?.name ?? (canton ? `Kanton ${CANTON[canton]}` : "");
     this.#list.replaceChildren();
     this.#days.textContent = "";
     this.#uneven.replaceChildren();
     this.#unevenOf = "";
+    this.fill(filters);
   }
 
   #tell(text: string): void {
@@ -142,13 +154,12 @@ export class PlacePanel {
     this.#say(text);
   }
 
-  close(filters: Filters): void {
-    this.root.hidden = true;
-    this.#cantons.hidden = false;
-    this.#closing.hidden = true;
-    this.#fields.hidden = true;
-    this.#announcement.textContent = "";
-    this.#fill(filters);
+  #showMore(): void {
+    const { from, to, mode, line } = this.#filters;
+    const used = from !== NO_FILTERS.from || to !== NO_FILTERS.to || mode !== null || line !== null;
+    this.#more.hidden = this.#fields.hidden || !(this.#moreOpen || used);
+    this.#moreButton.setAttribute("aria-expanded", String(!this.#more.hidden));
+    this.#moreButton.classList.toggle("set", used);
   }
 
   failed(): void {
@@ -161,7 +172,7 @@ export class PlacePanel {
     this.#offer("ab", "Alle Haltestellen", stops, filters.stop, (stop) => `ab ${stop}`);
     this.#offer("mit", "Alle Verkehrsmittel", modes, filters.mode, (mode) => MODE[mode as Mode]);
     this.#offer("linie", "Alle Linien", lines, filters.line, (line) => `Linie ${line}`);
-    this.#fill(filters);
+    this.fill(filters);
     const filtered = (["stop", "mode", "line", "show", "from", "to"] as const).some((name) => filters[name] !== NO_FILTERS[name]);
     this.#reset.hidden = !filtered;
 

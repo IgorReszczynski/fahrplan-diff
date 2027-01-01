@@ -1259,6 +1259,16 @@ h1.statement + .sentence {
   transform: translateY(-50%) rotate(-45deg);
 }
 
+.back {
+  display: block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin: auto;
+  border: solid currentcolor;
+  border-width: 0 0 2px 2px;
+  transform: translateX(0.15rem) rotate(45deg);
+}
+
 .whole {
   height: 0.625rem;
   border: 2px solid currentcolor;
@@ -1289,6 +1299,9 @@ h1.statement + .sentence {
 .place-filters[hidden],
 .legend-open[hidden],
 .direct[hidden],
+.own-stops[hidden],
+.path[hidden],
+.cantons [hidden],
 .cantons[hidden],
 .stop-label[hidden],
 .filters [hidden] {
@@ -1588,13 +1601,73 @@ h1.statement + .sentence {
     grid-column: 1 / -1;
   }
 
+  .path {
+    display: flex;
+    grid-column: 1 / -1;
+    border-top: var(--line) solid var(--rule);
+  }
+
+  .path ol {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow: auto hidden;
+    list-style: none;
+    scrollbar-width: none;
+  }
+
+  .path li {
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .path li + li::before {
+    content: "›";
+    color: var(--ink-soft);
+  }
+
+  .path button {
+    min-width: var(--control-height);
+    min-height: var(--control-height);
+    padding: 0 0.6rem;
+    border: 0;
+    background: var(--paper);
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .path > button {
+    flex: none;
+    border-right: var(--line) solid var(--rule);
+  }
+
+  .path li button {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .path [aria-current] {
+    font-weight: var(--bold);
+    text-decoration: none;
+  }
+
+  .filters [aria-pressed="true"] {
+    font-weight: var(--bold);
+    box-shadow: inset 0 -3px var(--ink);
+  }
+
   .map-close,
   .list-close {
     position: absolute;
     top: 0;
     right: 0;
     display: block;
-    width: var(--control-height);
+    width: var(--target);
     height: var(--control-height);
     padding: 0;
     border: 0;
@@ -1603,20 +1676,27 @@ h1.statement + .sentence {
     cursor: pointer;
   }
 
-  .filters,
+  .filters {
+    display: contents;
+  }
+
+  .strip,
+  .more-filters,
   .place-filters {
     display: flex;
     align-items: stretch;
   }
 
-  .filters {
+  .strip,
+  .more-filters {
     min-width: 0;
     border-top: var(--line) solid var(--rule);
     overflow: auto hidden;
     scrollbar-width: none;
   }
 
-  .filters > * + *,
+  .strip > * + *,
+  .more-filters > * + *,
   .place-filters > * + * {
     border-left: var(--line) solid var(--rule);
   }
@@ -1680,13 +1760,27 @@ h1.statement + .sentence {
     padding-right: 0.3rem;
   }
 
-  .filters select.set {
+  .filters select.set,
+  .filters button.set {
     font-weight: var(--bold);
     box-shadow: inset 0 -3px var(--ink);
   }
 
-  .filters > button {
+  .strip > button,
+  .place-filters > button {
     border-left: var(--line) solid var(--rule);
+  }
+
+  .more-filters {
+    grid-column: 1 / -1;
+  }
+
+  .more-filters > :first-child {
+    border-left: 0;
+  }
+
+  .more-filters > :last-child {
+    border-right: var(--line) solid var(--rule);
   }
 
   .choice label:hover span,
@@ -1864,13 +1958,13 @@ h1.statement + .sentence {
 
 @media screen and (scripting: enabled) and (min-width: 48em) {
   .list-panel {
-    inset: 7rem auto 3.75rem var(--edge);
+    inset: 9.5rem auto 3.75rem var(--edge);
     width: 23rem;
     height: auto;
     border: var(--line) solid var(--control);
   }
 
-  .chosen .map-bar {
+  [data-level="direct"] .map-bar {
     width: auto;
     max-width: calc(100% - 2 * var(--edge));
   }
@@ -1878,19 +1972,21 @@ h1.statement + .sentence {
 
 @media screen and (scripting: enabled) and (min-width: 75em) {
   .map-bar,
-  .chosen .map-bar {
+  [data-level="direct"] .map-bar {
     grid-template-columns: 19rem minmax(0, auto);
     width: auto;
     max-width: calc(100% - 2 * var(--edge));
   }
 
-  .filters {
+  .strip {
+    grid-row: 1;
+    grid-column: 2;
     border-top: 0;
     border-left: var(--line) solid var(--rule);
   }
 
   .list-panel {
-    top: 4.25rem;
+    top: 7rem;
   }
 }
 

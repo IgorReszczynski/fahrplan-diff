@@ -1,6 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import { date, number } from "../lib/format.ts";
+import { gapText } from "../lib/gaps.ts";
 import { AUDIT, country } from "../lib/site.ts";
 
 const { map } = country;
@@ -19,6 +20,7 @@ const { old, new: now } = map.timetables;
     <h2>So zählen wir</h2>
     <p>Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Saisonale Fahrten und Feiertage können fehlen. Ein Unterschied zählt erst ab einer Abfahrt pro Tag.</p>
     <p>{number(map.uneven.weekday)} Haltestellen fahren von Montag bis Freitag nicht an allen Tagen gleich. Sie haben weder Ring noch Scheibe.</p>
+    {map.incomplete.length > 0 && <p>{gapText(map, map.incomplete)} Haltestellen dieser Linien haben weder Ring noch Scheibe.</p>}
     <p>Nennt nur ein Fahrplan, dass eine Fahrt ohne Umsteigen weitergeht, wissen wir nicht, ob sich wirklich etwas ändert. Solche Verbindungen sind gepunktet.</p>
     <p>Warum ein Fahrplan ändert, steht nicht in den Daten. Auch Verspätungen und Ausfälle sind nicht enthalten.</p>
     <p>Diese Karte ist eine Vorschau. Fehler sind möglich. <a href={AUDIT}>Die Prüfung der Daten</a> (auf Englisch, bei GitHub)</p>
