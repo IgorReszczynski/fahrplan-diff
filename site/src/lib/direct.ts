@@ -44,7 +44,7 @@ export interface Choices {
   lines: string[];
 }
 
-interface Day {
+export interface Day {
   patterns: Pattern[];
   moves: Move[];
   otherDates: Record<Side, ReadonlySet<number>>;
@@ -57,16 +57,30 @@ interface Counted {
   segments: Map<number, Record<Side, number> & { trips: Record<Side, number>; sure: Record<Side, number> }>;
 }
 
-const MODES: Mode[] = ["rail", "tram", "bus", "ship", "cable", "other"];
+export const MODES: Mode[] = ["rail", "tram", "bus", "ship", "cable", "other"];
+const RAILS: Mode[] = ["rail", "tram"];
 const MINUTES = 60;
 const HOURS = 24;
-const LEAST_DIFFERENCE = 1;
+export const LEAST_DIFFERENCE = 1;
 const UNSURE = 1;
 const DIRECT = 2;
 
-function inHours(minute: number, from: number, to: number): boolean {
+export function inHours(minute: number, from: number, to: number): boolean {
   const hour = Math.floor(minute / MINUTES) % HOURS;
   return from < to ? hour >= from && hour < to : hour >= from || hour < to;
+}
+
+function modesOf({ lines, patterns }: PlaceFile): Mode[] {
+  const runs = { old: new Set<number>(), new: new Set<number>() };
+  for (const { side, line } of patterns) runs[side].add(line);
+  const modesOn = (side: Side, same: number[]) => [...new Set(same.filter((line) => runs[side].has(line)).map((line) => lines[line]!.mode))];
+  const modes = lines.map(({ mode }) => mode);
+  for (const same of Map.groupBy(lines.keys(), (line) => JSON.stringify([lines[line]!.operator, lines[line]!.name])).values()) {
+    const [[before, ...moreBefore], [after, ...moreAfter]] = [modesOn("old", same), modesOn("new", same)];
+    if (!before || !after || moreBefore.length + moreAfter.length > 0 || !RAILS.includes(before) || !RAILS.includes(after)) continue;
+    for (const line of same) if (modes[line] === before) modes[line] = after;
+  }
+  return modes;
 }
 
 export class Place {
@@ -74,6 +88,7 @@ export class Place {
   readonly positions: Position[];
   readonly #nearMetres: number;
   readonly #days = new Map<DayType, Day>();
+  readonly #modes: Mode[];
   readonly #lineKeys: string[];
   readonly #names: string[];
   readonly #nameOf: number[];
@@ -82,7 +97,8 @@ export class Place {
     this.file = file;
     this.#nearMetres = nearMetres;
     this.positions = file.stops.map((stop) => (stop[0] === null ? [stop[3], stop[4]] : [stops.x[stop[0]]!, stops.y[stop[0]]!]));
-    this.#lineKeys = file.lines.map(({ name, mode }) => `${mode} ${name}`);
+    this.#modes = modesOf(file);
+    this.#lineKeys = file.lines.map(({ name }, line) => `${this.#modes[line]!} ${name}`);
     this.#names = [...new Set(file.lines.map(({ name }) => name))].sort(natural);
     const order = new Map(this.#names.map((name, position) => [name, position]));
     this.#nameOf = file.lines.map(({ name }) => order.get(name)!);
@@ -90,6 +106,10 @@ export class Place {
 
   name(stop: number): string {
     return this.file.stops[stop]![1];
+  }
+
+  modeOf(line: number): Mode {
+    return this.#modes[line]!;
   }
 
   #findMoves(patterns: Pattern[]): Map<string, Move> {
@@ -134,6 +154,10 @@ export class Place {
     return day;
   }
 
+  runningOn(dayType: DayType): Day {
+    return this.#day(dayType);
+  }
+
   departureStop(name: string, dayType: DayType): string | null {
     const { moves } = this.#day(dayType);
     const { stops } = this.choices(dayType);
@@ -146,7 +170,7 @@ export class Place {
     const sorted = <T extends string>(values: Iterable<T>): T[] => [...new Set(values)].sort(natural);
     return {
       stops: sorted(patterns.flatMap(({ calls, board }) => board.map((at) => this.name(calls[at]!)))),
-      modes: sorted(patterns.map(({ line }) => this.file.lines[line]!.mode)),
+      modes: sorted(patterns.map(({ line }) => this.modeOf(line))),
       lines: sorted(patterns.map(({ line }) => this.file.lines[line]!.name)),
     };
   }
@@ -180,7 +204,8 @@ export class Place {
     const allDay = filters.from % HOURS === filters.to % HOURS;
 
     for (const { side, line, calls, minutes, board, no_alight, linked_from, departures } of patterns) {
-      const { name, mode, incomplete } = this.file.lines[line]!;
+      const { name, incomplete } = this.file.lines[line]!;
+      const mode = this.modeOf(line);
       if ((filters.line !== null && filters.line !== name) || (filters.mode !== null && filters.mode !== mode)) continue;
       const entries = board.toSorted((a, b) => a - b).filter((at) => filters.stop === null || this.name(calls[at]!) === filters.stop);
       if (entries.length === 0) continue;
