@@ -39,7 +39,7 @@ def cut(xs, ys, offsets):
 
 class Lines:
     def __init__(self, lines):
-        self.lines = [(factor, xs, ys) for factor, xs, ys in lines if length_of(xs, ys) > 0]
+        self.lines = [line for line in lines if length_of(*line[1:]) > 0]
         self.cells = defaultdict(list)
         for number, (_, xs, ys) in enumerate(self.lines):
             touched = set()
@@ -64,7 +64,7 @@ class Graph:
         offsets = defaultdict(set)
         for number, offset in places:
             offsets[number].add(offset)
-        for number, (factor, xs, ys) in enumerate(lines):
+        for number, ((factor, fast_factor), xs, ys) in enumerate(lines):
             whole = length_of(xs, ys)
             inner = sorted(offset for offset in offsets.get(number, ()) if 1 <= offset <= whole - 1)
             parts = cut(xs, ys, inner) if inner else [list(zip(xs, ys))]
@@ -73,8 +73,8 @@ class Graph:
             ends.append(self.node((xs[-1], ys[-1])))
             for begin, end, part in zip(ends, ends[1:], parts):
                 length = sum(math.dist(a, b) for a, b in zip(part, part[1:]))
-                self.neighbours[begin].append((end, len(self.pieces), length * factor))
-                self.neighbours[end].append((begin, len(self.pieces), length * factor))
+                self.neighbours[begin].append((end, len(self.pieces), length * factor, length * fast_factor))
+                self.neighbours[end].append((begin, len(self.pieces), length * factor, length * fast_factor))
                 self.pieces.append((begin, end, part, length, number))
             for offset in offsets.get(number, ()):
                 self.at[number, offset] = ends[0] if offset < 1 else ends[-1] if offset > whole - 1 else self.nodes[number, offset]
@@ -86,7 +86,7 @@ class Graph:
             self.neighbours.append([])
         return self.nodes[key]
 
-    def way(self, sources, targets, limit):
+    def way(self, sources, targets, limit, fast=False, avoided=(), avoided_price=1):
         positions, neighbours = self.positions, self.neighbours
         east = sum(positions[node][0] for node in targets) / len(targets)
         north = sum(positions[node][1] for node in targets) / len(targets)
@@ -108,8 +108,9 @@ class Graph:
             here = cost[node]
             if node in targets and here + targets[node] < best[0]:
                 best = (here + targets[node], node)
-            for other, piece, step in neighbours[node]:
-                value = here + step
+            for other, piece, slow_step, fast_step in neighbours[node]:
+                step = fast_step if fast else slow_step
+                value = here + (step * avoided_price if piece in avoided else step)
                 if other not in done and value < cost.get(other, limit):
                     cost[other] = value
                     before[other] = (node, piece)
@@ -124,7 +125,7 @@ class Graph:
         return best[0], node, best[1], pieces[::-1]
 
 
-def find_ways(graph, lines, links, points, rules):
+def find_ways(graph, lines, links, points, rules, fast=()):
     candidates = {stop: [(distance * rules["snap_price"], graph.at[number, offset]) for distance, number, offset in lines.near(*point, rules["radius"], rules["candidates"])] for stop, point in points.items()}
 
     def search(link, prices):
@@ -135,7 +136,7 @@ def find_ways(graph, lines, links, points, rules):
                 found[node] = min(price, found.get(node, math.inf))
         if not sources or not targets:
             return None
-        return graph.way(sources, targets, rules["detour_searched"] * math.dist(points[a], points[b]) + rules["search_extra"])
+        return graph.way(sources, targets, rules["detour_searched"] * math.dist(points[a], points[b]) + rules["search_extra"], link in fast)
 
     votes = defaultdict(lambda: defaultdict(int))
     for link, trips in links.items():
@@ -149,6 +150,38 @@ def find_ways(graph, lines, links, points, rules):
         return [(0 if node == usual.get(stop) else price + rules["other_point"], node) for price, node in candidates[stop]]
 
     return {link: search(link, prices) for link in links}
+
+
+def metres(graph, pieces):
+    return sum(graph.pieces[piece][3] for piece, _ in pieces)
+
+
+def line_speeds(graph, ways, seconds, longest):
+    speeds = {}
+    for link, way in ways.items():
+        length = metres(graph, way[3]) if way else 0
+        if 0 < length <= longest:
+            for piece, _ in way[3]:
+                speeds[piece] = max(speeds.get(piece, 0), length / seconds[link])
+    return speeds
+
+
+def expected_seconds(graph, pieces, speeds, unknown):
+    return sum(graph.pieces[piece][3] / speeds.get(piece, unknown) for piece, _ in pieces)
+
+
+def compare_lines(graph, way, speeds, rules):
+    cost, begin, end, pieces = way
+    length = metres(graph, pieces)
+    used = {piece for piece, _ in pieces}
+    other = graph.way({begin: 0}, {end: 0}, length * rules["price"] + 1, avoided=used, avoided_price=rules["price"])
+    if other is None or metres(graph, other[3]) > rules["longer"] * length or sum(graph.pieces[piece][3] for piece, _ in other[3] if piece in used) > rules["shared"] * length:
+        return way, "only way"
+    unknown = sorted(speeds.values())[len(speeds) // 2] if speeds else 1
+    chosen_s, other_s = (expected_seconds(graph, found, speeds, unknown) for found in (pieces, other[3]))
+    if other_s < (1 - rules["faster"]) * chosen_s:
+        return (cost, begin, end, other[3]), "faster line"
+    return way, "fastest line" if chosen_s < (1 - rules["faster"]) * other_s else "open"
 
 
 def group_pieces(ways):

@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import inspect
 import json
 import math
 import pickle
@@ -23,6 +24,8 @@ SIDES = map_data.SIDES
 LAYER_FILE = map_data.LAKE_FILE
 LAYER_MEMBER = "Product_LV95.gpkg"
 LAYERS = ("railway", "road", "ship")
+MOTORWAYS = ("Autobahn", "Autostr", "Autobahn_Rampe", "Autostr_Rampe", "Autob_Ri", "Autob_Ri_Rampe")
+FAST_BUS_KMH = 50
 NETWORKS = {
     "normal": ("railway", {"NS_Bahn": 1, "MS_Bahn": 1.3, "NS_BahnAuto": 1}),
     "narrow": ("railway", {"SS_Bahn": 1, "MS_Bahn": 1.3, "SS_BahnAuto": 1}),
@@ -33,15 +36,15 @@ NETWORKS = {
         {
             **{kind: 1 for kind in ("HauptStrAB6", "HauptStrAB4", "VerbindStr6", "VerbindStr4", "NebenStr6")},
             **{kind: 1.1 for kind in ("NebenStr3", "HauptStrAB_Rampe", "VerbindStr_Rampe", "NebenStr_Rampe")},
-            **{kind: 1.2 for kind in ("Autobahn", "Autostr", "Autobahn_Rampe", "Autostr_Rampe", "Autob_Ri", "Autob_Ri_Rampe")},
+            **{kind: 1.6 for kind in MOTORWAYS},
             "Fahrstraes": 1.4,
             "Fussweg": 2,
         },
     ),
 }
 RULES = {
-    "normal": {"radius": 700, "candidates": 6, "snap_price": 2, "other_point": 200, "detour_searched": 4, "search_extra": 5000},
-    "narrow": {"radius": 700, "candidates": 6, "snap_price": 2, "other_point": 200, "detour_searched": 4, "search_extra": 5000},
+    "normal": {"radius": 700, "candidates": 6, "snap_price": 5, "other_point": 200, "detour_searched": 4, "search_extra": 5000},
+    "narrow": {"radius": 700, "candidates": 6, "snap_price": 5, "other_point": 200, "detour_searched": 4, "search_extra": 5000},
     "rope": {"radius": 400, "candidates": 4, "snap_price": 2, "other_point": 200, "detour_searched": 3, "search_extra": 1000},
     "water": {"radius": 1000, "candidates": 4, "snap_price": 2, "other_point": 200, "detour_searched": 3, "search_extra": 3000},
     "road": {"radius": 300, "candidates": 5, "snap_price": 2, "other_point": 100, "detour_searched": 3, "search_extra": 2000},
@@ -49,14 +52,18 @@ RULES = {
 CHOICES = {"rail": ("normal", "narrow"), "tram": ("road", "narrow"), "bus": ("road",), "boat": ("water",), "cable": ("rope",)}
 OTHER_NETWORK = 300
 TRACKS = ("normal", "narrow")
-ROUGH = {"snap_m": 300, "detour": 2, "detour_extra_m": 1000, "fastest_kmh": 120, "fast_from_m": 3000}
 LIMITS = {
-    "rail": {**ROUGH, "snap_m": 500, "detour_extra_m": 2000, "fastest_kmh": 230},
-    "tram": ROUGH,
-    "bus": ROUGH,
-    "boat": {**ROUGH, "snap_m": 600},
-    "cable": ROUGH,
+    "rail": {"snap_m": 300, "gap_m": 700, "detour": 4, "fastest_kmh": 200},
+    "tram": {"snap_m": 120, "detour": 3, "fastest_kmh": 90},
+    "bus": {"snap_m": 120, "detour": 3, "fastest_kmh": 90},
+    "boat": {"snap_m": 400, "detour": 2, "fastest_kmh": 30},
+    "cable": {"snap_m": 200, "detour": 2, "fastest_kmh": 60},
 }
+SHORT_WAY_M = 300
+MINUTE_S = 60
+LONG_RAIL_M = 15000
+TWO_LINES = {"price": 1.25, "longer": 1.15, "shared": 0.7, "faster": 0.1}
+GAP_SHARE = 0.125
 TOLERANCE = {"rail": 15, "local": 8, "road": 15}
 MAIN_ROADS = {"Autobahn", "Autostr", "HauptStrAB6", "HauptStrAB4"}
 SMALL_ROADS = {"VerbindStr6", "VerbindStr4", "NebenStr6", "NebenStr3"}
@@ -164,25 +171,33 @@ def stop_points(links):
 
 def route(layers, links, say):
     points = stop_points(links)
-    trips = defaultdict(int)
-    for side in links["sides"].values():
-        for key, vector in side["vectors"].items():
-            trips[key] += sum(array("H", vector))
+    trips, seconds = link_facts(links)
     found = {}
     for network, (layer, factors) in NETWORKS.items():
-        lines = routing.Lines([(factors[kind], xs, ys) for kind, _, xs, ys in layers[layer] if kind in factors])
+        lines = routing.Lines([((factors[kind], 1 if kind in MOTORWAYS else factors[kind]), xs, ys) for kind, _, xs, ys in layers[layer] if kind in factors])
         wanted = {((a, kind, agency), (b, kind, agency)): n for (a, b, kind, agency), n in trips.items() if network in CHOICES[kind]}
         used = {stop: points[stop] for link in wanted for stop in link}
         places = {(number, offset) for point in used.values() for _, number, offset in lines.near(*point, RULES[network]["radius"], RULES[network]["candidates"])}
         graph = routing.Graph(lines.lines, places)
-        ways = routing.find_ways(graph, lines, wanted, used, RULES[network])
+        fast = {(a, b) for a, b in wanted if speed_kmh(math.dist(used[a], used[b]), seconds[a[0], b[0], *a[1:]]) >= FAST_BUS_KMH}
+        ways = routing.find_ways(graph, lines, wanted, used, RULES[network], fast)
+        compared = {}
+        if network in TRACKS:
+            speeds = routing.line_speeds(graph, ways, {(a, b): seconds[a[0], b[0], *a[1:]] + MINUTE_S for a, b in ways}, LONG_RAIL_M)
+            for link, way in ways.items():
+                if way and routing.metres(graph, way[3]) > LONG_RAIL_M:
+                    ways[link], compared[link] = routing.compare_lines(graph, way, speeds, TWO_LINES)
         kept = {}
         for (a, b), way in ways.items():
             if way:
                 cost, begin, end, pieces = way
-                kept[a[0], b[0], a[1], a[2]] = {
+                link, length = (a[0], b[0], *a[1:]), routing.metres(graph, pieces)
+                kept[link] = {
                     "cost": cost,
-                    "length": sum(graph.pieces[piece][3] for piece, _ in pieces),
+                    "length": length,
+                    "straight_m": math.dist(points[a], points[b]),
+                    "seconds": seconds[link],
+                    "lines": compared.get((a, b)),
                     "snap": tuple(round(math.dist(points[stop], graph.positions[node])) for stop, node in ((a, begin), (b, end))),
                     "pieces": [((network, piece), forward) for piece, forward in pieces],
                 }
@@ -191,59 +206,69 @@ def route(layers, links, say):
         found[network] = {
             "ways": kept,
             "pieces": {piece: (graph.pieces[piece][0], graph.pieces[piece][1], graph.pieces[piece][2], graph.pieces[piece][4]) for piece in needed},
-            "own": {number for number, line in enumerate(lines.lines) if line[0] == 1} if whole else set(),
+            "own": {number for number, line in enumerate(lines.lines) if line[0][0] == 1} if whole else set(),
         }
         say(f"{network}: {len(graph.pieces)} pieces, {len(wanted)} links, {len(kept)} ways")
     return found
 
 
-def choose_networks(found, trips):
-    costs = defaultdict(dict)
-    for network, result in found.items():
-        for link, way in result["ways"].items():
-            costs[link][network] = way["cost"]
-    votes = defaultdict(lambda: defaultdict(int))
-    for link, options in costs.items():
-        votes[link[2:]][min(sorted(options), key=options.get)] += trips[link] + 1
-    usual = {operator: max(sorted(counts), key=counts.get) for operator, counts in votes.items()}
-    return {link: min(sorted(options), key=lambda network: options[network] + (network != usual[link[2:]]) * OTHER_NETWORK) for link, options in costs.items()}
+def speed_kmh(metres, seconds):
+    return metres / (seconds + MINUTE_S) * 3.6
 
 
-def doubt(way, straight_m, seconds, limits):
+def doubt(way, limits):
     if way is None:
         return "no way"
     if not way["pieces"]:
         return "same point"
-    if max(way["snap"]) > limits["snap_m"]:
+    if max(way["snap"]) > max(limits["snap_m"], min(limits.get("gap_m", 0), GAP_SHARE * way["length"])):
         return "far from the line"
-    if way["length"] > limits["detour"] * straight_m + limits["detour_extra_m"]:
+    if way["length"] > limits["detour"] * way["straight_m"] + SHORT_WAY_M:
         return "detour"
-    if seconds and way["length"] > limits["fast_from_m"] and way["length"] / seconds * 3.6 > limits["fastest_kmh"]:
+    if speed_kmh(way["length"], way["seconds"]) > limits["fastest_kmh"]:
         return "too fast"
     return None
 
 
+def choose_networks(found, trips, limits):
+    options = defaultdict(dict)
+    for network, result in found.items():
+        for link, way in result["ways"].items():
+            options[link][network] = (doubt(way, limits[link[2]]) is not None, way["cost"])
+    votes = defaultdict(lambda: defaultdict(int))
+    for link, costs in options.items():
+        best = min(sorted(costs), key=costs.get)
+        if not costs[best][0]:
+            votes[link[2:]][best] += trips[link] + 1
+    usual = {operator: max(sorted(counts), key=counts.get) for operator, counts in votes.items()}
+
+    def price(link, network):
+        doubtful, cost = options[link][network]
+        return doubtful, cost + (network != usual.get(link[2:])) * OTHER_NETWORK
+
+    return {link: min(sorted(costs), key=lambda network: price(link, network)) for link, costs in options.items()}
+
+
 def link_facts(links):
-    trips, seconds = defaultdict(int), {}
+    trips, seconds = defaultdict(int), defaultdict(int)
     for side in links["sides"].values():
         for link, vector in side["vectors"].items():
             trips[link] += sum(array("H", vector))
-        for link, (shortest, _) in side["seconds"].items():
-            seconds[link] = min(shortest, seconds.get(link, math.inf))
+        for link, (_, usual) in side["seconds"].items():
+            seconds[link] = max(usual, seconds[link])
     return trips, seconds
 
 
 def plan(links, found, points, limits):
-    trips, seconds = link_facts(links)
-    network_of = choose_networks(found, trips)
+    trips, _ = link_facts(links)
+    network_of = choose_networks(found, trips, limits)
     options = defaultdict(list)
     for link in sorted(trips, key=lambda link: (-trips[link], link)):
         a, b, kind, agency = link
         network = network_of.get(link)
         way = found[network]["ways"][link] if network else None
         straight_m = math.dist(points[a, kind, agency], points[b, kind, agency])
-        reason = doubt(way, straight_m, seconds.get(link), limits[kind])
-        options[a, b, kind].append({"operator": agency, "network": network, "way": way, "straight_m": straight_m, "reason": reason, "seconds": seconds.get(link)})
+        options[a, b, kind].append({"operator": agency, "network": network, "way": way, "straight_m": straight_m, "reason": doubt(way, limits[kind])})
     planned = {}
     for pair, listed in options.items():
         good = [option for option in listed if option["reason"] is None]
@@ -530,7 +555,7 @@ def run(arguments):
 
     layers, links = prepare(arguments, say)
     steps = arguments.target / "steps"
-    code = [Path(module.__file__).read_text(encoding="utf-8") for module in (routing,)]
+    code = [Path(routing.__file__).read_text(encoding="utf-8"), inspect.getsource(route), inspect.getsource(stop_points), TWO_LINES, LONG_RAIL_M, FAST_BUS_KMH]
     parts = [(steps / f"{name}.pickle") for name in ("layers", "links")]
     ways = step(steps, "ways", fingerprint(*parts, NETWORKS, RULES, CHOICES, *code), lambda: route(layers, links, say), say)
     check_stops(links)
