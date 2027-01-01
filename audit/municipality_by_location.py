@@ -33,24 +33,31 @@ def lv95(lat, lon):
     return east, north
 
 
-def rings(blob):
+def polygons(blob):
     if blob[:2] != b"GP" or not blob[3] & 1:
         raise SystemExit("geometry is not a little-endian GeoPackage blob")
     at = 8 + {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}[blob[3] >> 1 & 7]
-    kind, polygons = struct.unpack_from("<II", blob, at + 1)
-    if kind % 1000 != 6:
-        raise SystemExit(f"geometry type {kind} is not a multipolygon")
+    kind, number = struct.unpack_from("<II", blob, at + 1)
+    if kind % 1000 not in (3, 6):
+        raise SystemExit(f"geometry type {kind} is not a polygon")
     size = 2 + (kind // 1000 in (1, 3)) + (kind // 1000 in (2, 3))
-    at += 9
-    for _ in range(polygons):
+    at, number = (at, 1) if kind % 1000 == 3 else (at + 9, number)
+    for _ in range(number):
         count = struct.unpack_from("<I", blob, at + 5)[0]
         at += 9
+        outline = []
         for _ in range(count):
             points = struct.unpack_from("<I", blob, at)[0]
             values = array("d")
             values.frombytes(blob[at + 4 : at + 4 + points * size * 8])
             at += 4 + points * size * 8
-            yield values[0::size], values[1::size]
+            outline.append((values[0::size], values[1::size]))
+        yield outline
+
+
+def rings(blob):
+    for outline in polygons(blob):
+        yield from outline
 
 
 def region_kind(object_type, country, number):
