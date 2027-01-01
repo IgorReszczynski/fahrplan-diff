@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NO_FILTERS, type Filters } from "../src/lib/address.ts";
 import { Place, type Destination } from "../src/lib/direct.ts";
-import type { Pattern, PlaceFile } from "../src/lib/map-types.ts";
+import type { Mode, Pattern, PlaceFile } from "../src/lib/map-types.ts";
 import { listed, summary } from "../src/lib/place-list.ts";
 
 const HOME = 9001;
@@ -27,7 +27,7 @@ function pattern(side: Pattern["side"], calls: number[], { at = [480], saturday 
   };
 }
 
-function place(patterns: Pattern[], near = 100, other_dates: PlaceFile["other_dates"] = []): Place {
+function place(patterns: Pattern[], near = 100, other_dates: PlaceFile["other_dates"] = [], more: PlaceFile["lines"] = []): Place {
   const day = { old: "2026-03-10", new: "2027-03-09" };
   const file: PlaceFile = {
     bfs_nr: HOME,
@@ -45,6 +45,7 @@ function place(patterns: Pattern[], near = 100, other_dates: PlaceFile["other_da
       { name: "1", operator: "Erfunden AG", mode: "bus" },
       { name: "S2", operator: "Erfunden AG", mode: "rail" },
       { name: "3", operator: "Erfunden AG", mode: "bus" },
+      ...more,
     ],
     patterns,
     other_dates,
@@ -217,4 +218,33 @@ test("the summary counts stops that are gone and new", () => {
     "Eine Haltestelle ist nicht vergleichbar. Alle anderen, die 2026 direkt erreichbar waren, sind es auch 2027.",
   );
   assert.equal(of([gone, pattern("old", [POST, ENDE], { line: 1 }), added]), "2 Haltestellen sind nicht mehr direkt erreichbar, 1 ist neu.");
+});
+
+const sections = (one: Place) => all(one).segments.map(({ from, to, mode, old, new: now }) => [from, to, mode, old, now]);
+const filedAs = (before: Mode, after: Mode): PlaceFile["lines"] => [before, after].map((mode) => ({ name: "18", operator: "Erfunden AG", mode }));
+
+test("one replaced stop in the middle of a line changes only the sections that touch it", () => {
+  const one = place([pattern("old", [POST, KIRCHE, MITTE, WEIT, FERN]), pattern("new", [POST, KIRCHE, ENDE, WEIT, FERN])]);
+  assert.deepEqual(sections(one).sort(), [
+    [POST, KIRCHE, "bus", 1, 1],
+    [KIRCHE, MITTE, "bus", 1, 0],
+    [KIRCHE, ENDE, "bus", 0, 1],
+    [MITTE, WEIT, "bus", 1, 0],
+    [ENDE, WEIT, "bus", 0, 1],
+    [WEIT, FERN, "bus", 1, 1],
+  ].sort());
+});
+
+test("a line that is a tram in one file and a railway in the other is the same line, also where one stop got a new number beside the old", () => {
+  const calls: number[] = [POST, KIRCHE, ENDE, WEIT, FERN];
+  const one = place([pattern("old", calls, { line: 3 }), pattern("new", calls.with(2, NEUES_ENDE), { line: 4 })], 100, [], filedAs("tram", "rail"));
+  assert.deepEqual(sections(one), [[POST, KIRCHE, "rail", 1, 1], [KIRCHE, NEUES_ENDE, "rail", 1, 1], [NEUES_ENDE, WEIT, "rail", 1, 1], [WEIT, FERN, "rail", 1, 1]]);
+  assert.deepEqual(one.choices("weekday").modes, ["rail"]);
+});
+
+test("a bus in place of a tram stays another way, and so does a tram beside a railway with the same name", () => {
+  const replaced = place([pattern("old", [POST, MITTE], { line: 3 }), pattern("new", [POST, MITTE], { line: 4 })], 100, [], filedAs("tram", "bus"));
+  assert.deepEqual(sections(replaced), [[POST, MITTE, "tram", 1, 0], [POST, MITTE, "bus", 0, 1]]);
+  const beside = place([pattern("old", [POST, MITTE], { line: 3 }), pattern("old", [POST, MITTE], { line: 4 }), pattern("new", [POST, MITTE], { line: 4 })], 100, [], filedAs("tram", "rail"));
+  assert.deepEqual(sections(beside), [[POST, MITTE, "tram", 1, 0], [POST, MITTE, "rail", 1, 1]]);
 });
