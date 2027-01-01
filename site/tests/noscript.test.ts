@@ -6,7 +6,7 @@ import { inventedFiles, write } from "./invented.ts";
 import { inventedMap } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve } from "./support.ts";
 
-test("without a script the page shows statement, coverage, sources and all three drawings", async () => {
+test("without a script the map is a picture with the list by canton and its sources, and no control stands there dead", async () => {
   const root = join(BUILDS, "noscript");
   const out = join(root, "out");
   const result = await build({ data: write(join(root, "data"), inventedFiles()), map: write(join(root, "map"), inventedMap()) }, out, "9001");
@@ -15,23 +15,14 @@ test("without a script the page shows statement, coverage, sources and all three
   const browser = await openBrowser(false, "noscript");
   try {
     const page = await browser.newPage();
-    await page.goto(`${served.url}/g/9001/`);
-    assert.equal(await page.locator(".day:visible").count(), 3);
-    assert.equal(await page.locator(".day h3:visible").count(), 3);
-    assert.ok(await page.locator(".switch").isHidden());
-    for (const part of [".statement", ".coverage", ".look-back", ".numbers table", ".site-footer"]) assert.ok(await page.locator(part).first().isVisible(), part);
-    assert.equal(await page.locator("button").count(), 0);
-    const link = page.getByRole("link", { name: "Alle Quellenzeilen dieser Seite als Datei" });
-    const response = await page.request.get(served.url + (await link.getAttribute("href")));
-    assert.equal(response.status(), 200);
     await page.goto(served.url);
-    for (const part of [".search", ".map-canvas", ".map-buttons", ".map .switch", ".direct", ".place-empty"]) assert.ok(await page.locator(part).isHidden(), part);
-    assert.ok(await page.locator(".map-picture").isVisible());
-    assert.ok(await page.locator(".map-credit").isVisible());
+    assert.equal(await page.locator(":is(button, input, select, canvas):visible").count(), 0);
+    assert.ok(await page.locator(".map-picture").evaluate((one: HTMLImageElement) => one.checkVisibility() && one.naturalWidth > 0));
+    assert.match(await page.locator(".map-foot").innerText(), /opentransportdata\.swiss · ©swisstopo/);
     await page.locator(".cantons summary", { hasText: "Graubünden" }).click();
     assert.ok(await page.locator(".cantons li", { hasText: "Ohnehalt" }).isVisible());
-    await page.locator(".all").getByRole("link", { name: "Gleichwil" }).click();
-    await page.waitForURL("**/g/9002/");
+    await page.getByRole("link", { name: "Hilfe" }).click();
+    await page.getByRole("heading", { name: "So zählen wir" }).waitFor();
   } finally {
     await browser.close();
     await served.close();

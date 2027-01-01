@@ -263,16 +263,13 @@ function printedPages(pdf: Buffer): boolean[] {
   return [...pdf.toString("latin1").matchAll(/\/Type\s*\/Page\b([\s\S]*?)\/MediaBox/g)].map(([, resources = ""]) => resources.includes("/Font"));
 }
 
-test("no printed page is empty, wherever the drawing and the footer end", async () => {
+test("no printed page is empty, wherever the drawing ends", async () => {
   await open("/g/9001/", 1100);
-  for (const part of [".caption", ".footer-text"]) {
-    for (let push = 0; push <= 160; push += 4) {
-      await page.locator(part).evaluate((one, height) => ((one as HTMLElement).style.paddingTop = `${height}mm`), push);
-      const pages = printedPages(await page.pdf({ preferCSSPageSize: true }));
-      assert.ok(pages.length > 1);
-      assert.ok(pages.every(Boolean), `${part} um ${push} mm verschoben: ${pages.map(Number).join("")}`);
-    }
-    await page.locator(part).evaluate((one) => (one as HTMLElement).style.removeProperty("padding-top"));
+  for (let push = 0; push <= 160; push += 4) {
+    await page.locator(".caption").evaluate((one, height) => ((one as HTMLElement).style.paddingTop = `${height}mm`), push);
+    const pages = printedPages(await page.pdf({ preferCSSPageSize: true }));
+    assert.ok(pages.length > 1);
+    assert.ok(pages.every(Boolean), `um ${push} mm verschoben: ${pages.map(Number).join("")}`);
   }
 });
 

@@ -99,8 +99,12 @@ test("the buttons of the map are free at every width, also beside the open box, 
       await page.locator("[data-list]").click();
       assert.deepEqual(await covered(), [], `${width}, Liste`);
       const [path, list] = [(await page.locator(".path").boundingBox())!, (await page.locator(".list-panel").boundingBox())!];
-      assert.ok(list.y >= path.y + path.height, `${width}: Liste ab ${list.y}, Pfad bis ${path.y + path.height}`);
-      await page.locator("[data-list]").click();
+      assert.ok(list.x >= path.x + path.width || list.y >= path.y + path.height, `${width}: Liste ab ${list.x} und ${list.y}, Pfad bis ${path.x + path.width} und ${path.y + path.height}`);
+      await page.locator(".own-stops .station-link").first().click();
+      await page.locator(".region-box.at-stop").waitFor();
+      assert.deepEqual(await covered(), [], `${width}, Haltestelle`);
+      await open(page, "#9001");
+      await page.locator(".region-box").waitFor();
       await page.locator(".region-compare").click();
       await page.locator(".region-table").waitFor();
       assert.deepEqual(await covered(), [], `${width}, Vergleich`);

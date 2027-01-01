@@ -1970,6 +1970,11 @@ h1.statement + .sentence {
   .map:has(.region-box.open.comparing) .map-edge {
     bottom: 13rem;
   }
+
+  .map[data-window] .map-buttons,
+  .map:has(.region-box.open.at-stop) .map-buttons {
+    bottom: 4.5rem;
+  }
 }
 
 @media screen and (scripting: enabled) and (min-width: 75em) {

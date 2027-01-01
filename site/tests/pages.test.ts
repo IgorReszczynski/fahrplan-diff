@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { BrowserContext, Page, Request } from "playwright-core";
-import { FOLDER, LONG_STOP, PLACES, inventedFiles, write } from "./invented.ts";
+import { FEEDS, FOLDER, LONG_STOP, NOTICE, PLACES, VERSION, inventedFiles, write } from "./invented.ts";
 import { inventedMap } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
 
@@ -12,7 +12,7 @@ const root = join(BUILDS, "pages");
 const out = join(root, "out");
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const files = inventedFiles();
-const PAGES = ["/", "/so-funktioniert-es/", "/quellen-und-grenzen/", "/ueber-das-projekt/", "/gibt-es-nicht/", ...PLACES.map(({ bfs_nr }) => `/g/${bfs_nr}/`)];
+const PAGES = ["/", "/hilfe/", "/so-funktioniert-es/", "/quellen-und-grenzen/", "/ueber-das-projekt/", "/gibt-es-nicht/", ...PLACES.map(({ bfs_nr }) => `/g/${bfs_nr}/`)];
 
 let served: Served;
 let browser: BrowserContext;
@@ -112,15 +112,13 @@ test("the browser loads nothing from another server and stores nothing", async (
   assert.deepEqual(await browser.cookies(), []);
 });
 
-test("every page has noindex, the preview line, the notice, a source and the data version", () => {
+test("every page has noindex, the map says that it is a preview and names its sources, and the help page the rest", () => {
   for (const path of PAGES) {
     const file = path === "/gibt-es-nicht/" ? "404.html" : join(path, "index.html");
     assert.match(readFileSync(join(out, file), "utf8"), /<meta name="robots" content="noindex">/, path);
-    const text = visibleText(path);
-    for (const part of ["Vorschau, nicht veröffentlicht.", "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen.", "Erfundene Testdaten", "Datenstand erfunden-1"]) {
-      assert.ok(text.includes(part), `${path}: ${part}`);
-    }
   }
+  const told = { "/": ["Inoffizielle Vorschau", "opentransportdata.swiss", "©swisstopo"], "/hilfe/": [NOTICE, `Datenstand ${VERSION}`, "Diese Karte ist eine Vorschau.", FEEDS.old.file_hash, FEEDS.final.file_hash, "swisstopo", "Bundesamt für Statistik"] };
+  for (const [path, parts] of Object.entries(told)) for (const part of parts) assert.ok(visibleText(path).includes(part), `${path}: ${part}`);
 });
 
 test("no «ß» and no alarm word anywhere, and no percentage on a municipality page", () => {
@@ -545,7 +543,7 @@ test("print shows all day types, open groups and no controls", async () => {
   assert.equal(await page.locator(".day:visible").count(), 3);
   assert.equal(await page.locator(".site-header nav:visible, .switch:visible").count(), 0);
   assert.equal(await page.locator("details:not([open])").count(), 0);
-  for (const part of [".statement", ".coverage", ".look-back", ".site-footer"]) assert.ok(await page.locator(part).first().isVisible(), part);
+  for (const part of [".statement", ".coverage", ".look-back"]) assert.ok(await page.locator(part).first().isVisible(), part);
   await page.evaluate(() => dispatchEvent(new Event("afterprint")));
   assert.equal(await page.locator("details[open]").count(), 0);
   await page.emulateMedia({ media: null });

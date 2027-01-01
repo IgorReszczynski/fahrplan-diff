@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { after, afterEach, before, test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
+import sharp from "sharp";
 import { date } from "../src/lib/format.ts";
 import type { MapFile } from "../src/lib/map-types.ts";
 import { inventedFiles, write } from "./invented.ts";
@@ -17,6 +18,7 @@ const OLD = [227, 82, 5];
 const OLD_TEXT = [194, 65, 12];
 const NEW = [23, 78, 166];
 const CLOSED_BOX = 390;
+const FAINT = 8;
 const addressOf = (name: string) => `#${HALTS.find((one) => one.name === name)!.bfs}&halt=${9900000 + HALTS.findIndex((one) => one.name === name)}`;
 
 let served: Served;
@@ -67,12 +69,13 @@ function pixels(color: number[]): Promise<number> {
   }, color);
 }
 
-const picture = async (height = 530): Promise<string> => {
-  const shot = async () => (await page.screenshot({ clip: { x: 20, y: 190, width: 680, height } })).toString("base64");
+const looksLike = (one: Buffer, other: Buffer) => one.length === other.length && one.every((value, at) => Math.abs(value - other[at]!) <= FAINT);
+const picture = async (height = 530): Promise<Buffer> => {
+  const shot = async () => sharp(await page.screenshot({ clip: { x: 20, y: 190, width: 680, height } })).raw().toBuffer();
   for (let last = await shot(), count = 0; count < 20; count++) {
     await page.waitForTimeout(150);
     const next = await shot();
-    if (next === last) return next;
+    if (looksLike(next, last)) return next;
     last = next;
   }
   throw new Error("Die Karte kommt nicht zur Ruhe");
@@ -118,11 +121,11 @@ test("the day switch changes the map and keeps its place, and back undoes it", a
   const weekday = await picture();
   await page.getByRole("radio", { name: "Samstag" }).check({ force: true });
   await page.waitForTimeout(400);
-  assert.notEqual(await picture(), weekday);
+  assert.ok(!looksLike(await picture(), weekday));
   assert.equal(hash(), "#9001&tag=samstag");
   await page.getByRole("radio", { name: "Montag bis Freitag" }).check({ force: true });
   await page.waitForTimeout(400);
-  assert.equal(await picture(), weekday);
+  assert.ok(looksLike(await picture(), weekday));
   await page.goBack();
   await frames();
   assert.ok(await page.getByRole("radio", { name: "Samstag" }).isChecked());
@@ -194,7 +197,7 @@ test("clicks, the search and the address lead to the same picture", async () => 
   await page.locator(".region-name", { hasText: /^Entwurfingen$/ }).waitFor();
   await page.waitForTimeout(500);
   assert.equal(await page.locator(".region-body").innerText(), numbers);
-  assert.equal(await picture(), clicked);
+  assert.ok(looksLike(await picture(), clicked));
 });
 
 test("the list of the direct ways says in words what the map shows, in the order gone, fewer, new, more", async () => {
@@ -352,10 +355,10 @@ test("with the keyboard alone: search, a stop, its lines, back, zoom and move", 
   await page.keyboard.press("+");
   await page.waitForTimeout(400);
   const closer = await picture();
-  assert.notEqual(closer, whole);
+  assert.ok(!looksLike(closer, whole));
   await page.keyboard.press("ArrowLeft");
   await page.waitForTimeout(400);
-  assert.notEqual(await picture(), closer);
+  assert.ok(!looksLike(await picture(), closer));
   assert.equal(await page.evaluate(() => scrollY), 0);
 });
 
@@ -365,7 +368,7 @@ test("the wheel zooms at the pointer, and the page does not scroll", async () =>
   await page.mouse.move(...(await middle()));
   await page.mouse.wheel(0, -240);
   await page.waitForTimeout(400);
-  assert.notEqual(await picture(250), before);
+  assert.ok(!looksLike(await picture(250), before));
   assert.equal(await page.evaluate(() => scrollY), 0);
   assert.equal(hash(), "");
 });

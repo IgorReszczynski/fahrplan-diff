@@ -25,7 +25,7 @@ const { old, new: now } = map.timetables;
     <p>Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Saisonale Fahrten und Feiertage können fehlen. Ein Unterschied zählt erst ab einer Abfahrt pro Tag.</p>
     <p>{number(map.uneven.weekday)} Haltestellen fahren von Montag bis Freitag nicht an allen Tagen gleich. Sie sind graue Punkte.</p>
     {map.incomplete_operators.length > 0 && <p>{gapText(map, map.incomplete_operators)} Haltestellen dieser Linien sind graue Punkte.</p>}
-    <p>Seilbahnen und Standseilbahnen sind noch nicht verglichen. Rufbusse, die nur auf Bestellung fahren, zählen nicht mit. Eine Haltestelle, an der sonst nichts fährt, ist ein grauer Punkt. Ist eine Strecke wegen Bauarbeiten gesperrt, kann das wie ein Abbau aussehen, denn die Daten der Sperre zeigt die Karte noch nicht.</p>
+    <p>Seilbahnen und Standseilbahnen sind noch nicht verglichen. Rufbusse, die nur auf Bestellung fahren, zählen nicht mit. Eine Haltestelle, an der sonst nichts fährt, ist ein grauer Punkt. Ist eine Strecke wegen Bauarbeiten gesperrt, kann das wie ein Rückgang aussehen, denn die Daten der Sperre zeigt die Karte noch nicht.</p>
     <p>Nennt nur ein Fahrplan, dass eine Fahrt ohne Umsteigen weitergeht, wissen wir nicht, ob sich wirklich etwas ändert. Solche Verbindungen bleiben grau.</p>
     <p>Warum ein Fahrplan ändert, steht nicht in den Daten. Auch Verspätungen und Ausfälle sind nicht enthalten.</p>
     <p>Diese Karte ist eine Vorschau. Fehler sind möglich. <a href={AUDIT}>Die Prüfung der Daten</a> (auf Englisch, bei GitHub)</p>
