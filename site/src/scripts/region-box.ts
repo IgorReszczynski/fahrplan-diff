@@ -1,3 +1,4 @@
+import { stopsNear, withLines } from "../lib/beside.ts";
 import { number } from "../lib/format.ts";
 import { nearestServed } from "../lib/frequency.ts";
 import { DAY_NAME } from "../lib/labels.ts";
@@ -34,7 +35,8 @@ import {
 } from "../lib/regions.ts";
 import type { DayType } from "../lib/types.ts";
 import { element, file, find, placeFile } from "./files.ts";
-import { leftOutGroup, linesOf, shortName, stopTotal } from "./stop-panel.ts";
+import { besideGroup, leftOutGroup, linesOf, shortName, stopTotal } from "./stop-panel.ts";
+import { waysSection } from "./ways-here.ts";
 
 interface Loaded {
   map: MapFile;
@@ -279,14 +281,20 @@ async function linesAt(all: Loaded, index: number, years: [number, number]): Pro
   const owner = ownerOf(all, index);
   const shownDay = dayType;
   const { old, new: now, moved, state } = stopNumbers(stops, changesNow(stops), shownDay, index);
-  const own = await cantonStop(all, index);
+  const near = stopsNear(stops, index, shownDay, map.near_m);
+  const cantons = new Set([owner.canton, ...near.map(({ stop }) => ownerOf(all, stop).canton)]);
+  const known = (await Promise.all([...cantons].map((code) => file<CantonFile>(`stops/${code}.json`)))).flatMap(({ stops: some }) => some);
+  const own = known.find(({ i }) => i === index);
   const leftOut = own ? leftOutTexts(own, years) : [];
-  if (old + now === 0) return leftOutGroup(leftOut);
+  const open = (target: number) => goTo({ level: "stop", id: target });
+  const beside = besideGroup(withLines(near, known, shownDay), owner.name, open);
+  const ways = state === "not_compared" || state === "on_demand" ? [] : [waysSection({ map, stops, stop: index, dayType: shownDay, years, allCounted: state !== "missing" && leftOut.length === 0 })];
+  if (old + now === 0) return [...leftOutGroup(leftOut), ...beside, ...ways];
   const data = await placeFile(owner.bfs_nr);
-  return linesOf({
+  const lines = linesOf({
     nearest: new Map([...nearestServed(own?.lines ?? [], shownDay)].map(([line, [near, metres]]) => [line, { stop: near, metres, name: nameOf(near) }])),
     onDemand: own ? nowOnDemand(own, shownDay) : new Map(),
-    open: (target) => goTo({ level: "stop", id: target }),
+    open,
     place: new Place(data, stops, map.near_m),
     stop: data.stops.findIndex(([global]) => global === index),
     dayType: shownDay,
@@ -294,9 +302,11 @@ async function linesAt(all: Loaded, index: number, years: [number, number]): Pro
     municipality: owner.name,
     unsure: state !== "sure",
     leftOut,
+    beside,
     expected: { old: old + Math.max(0, moved), new: now },
     choose: (line) => send("linie", line),
   });
+  return [...lines, ...ways];
 }
 
 function group(heading: (Node | string)[], views: View[], cell: (view: View) => (Node | string)[]): HTMLElement {

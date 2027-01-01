@@ -136,7 +136,11 @@ A click on a stop or a search for it opens the stop in the panel, and the map sh
 
 *Frequency.* The time between two departures that follow each other, the median of each hour from 6.00 to 20.00, and the range over these hours: "alle 7–8 Min.". It needs a departure in every one of these hours. A line that runs in exactly two blocks of at least three departures, such as the rush hours, has the frequency inside the blocks and their times. Every other line has the number of trips, the first and the last time. The hours from 6 to 20 are a choice for the display and not a rule of the timetable.
 
-Still to come: the stops beside this one with their lines, and the ways to get there, first direct, then with one change. A way with a change counts only if no other way leaves later and arrives earlier or at the same time. The time to change comes from the timetable file, no value is made up. Both parts of a way run on the same date.
+*Direkt daneben.* Under the lines stand the other stops within the distance that counts as nearby, the nearest first, with their lines. A click changes the panel to that stop. Opfikon, Bahnhof has only bus 761, the S-Bahn stops 44 m away at "Opfikon".
+
+*Wege hierher, nur direkt* is the last section and closed. One chooses a municipality or a stop, then there is one row per line and stop of departure: shortest time, trips of both years, and with a click the times. Without a way it says "Nicht direkt", and where lines are missing "Nicht direkt mit den gezählten Linien".
+
+Still to come: ways with one change. A way with a change counts only if no other way leaves later and arrives earlier or at the same time. The time to change comes from the timetable file, no value is made up. Both parts of a way run on the same date.
 
 == Words
 

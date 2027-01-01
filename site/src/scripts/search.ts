@@ -1,6 +1,5 @@
-import type { MapFile, SearchFile, StopColumns } from "../lib/map-types.ts";
-import { search, searchIndex, type Kind, type Result, type SearchIndex } from "../lib/search.ts";
-import { element, file, find } from "./files.ts";
+import { search, type Kind, type Result, type SearchIndex } from "../lib/search.ts";
+import { element, find, placesIndex } from "./files.ts";
 
 interface Target {
   number: number;
@@ -165,8 +164,7 @@ async function load(): Promise<void> {
   loading = true;
   failed = false;
   try {
-    const [map, stops, names] = await Promise.all([file<MapFile>("map.json"), file<StopColumns>("stops.json"), file<SearchFile>("search.json")]);
-    index = searchIndex(map.municipalities, stops, names);
+    index = await placesIndex();
   } catch (error) {
     failed = true;
     throw error;
