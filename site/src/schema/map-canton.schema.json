@@ -39,7 +39,14 @@
                 "old": {"$ref": "urn:fahrplan-diff:site:map:1#/$defs/per_day"},
                 "new": {"$ref": "urn:fahrplan-diff:site:map:1#/$defs/per_day"},
                 "moved_to": {"$ref": "#/$defs/moves"},
-                "moved_from": {"$ref": "#/$defs/moves"}
+                "moved_from": {"$ref": "#/$defs/moves"},
+                "passes": {"const": true},
+                "also_here": {"const": true},
+                "nearby": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {"type": "array", "minItems": 5, "maxItems": 5, "items": {"type": "integer", "minimum": 0}}
+                }
               }
             }
           }

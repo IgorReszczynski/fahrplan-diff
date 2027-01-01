@@ -8,7 +8,7 @@ import type { DayType } from "../src/lib/types.ts";
 import { HALTS, inventedMap } from "./invented-map.ts";
 
 const files = inventedMap();
-const map: MapFile = { ...(files.get("map.json") as MapFile), incomplete: [{ operator: "Erfunden AG", side: "old", first: "2025-12-14", last: "2026-03-31" }] };
+const map: MapFile = { ...(files.get("map.json") as MapFile), incomplete_operators: [{ operator: "Erfunden AG", side: "old", first: "2025-12-14", last: "2026-03-31" }] };
 const complete: StopColumns = { ...(files.get("stops.json") as StopColumns), incomplete: HALTS.map(() => 0) };
 const index = (name: string) => HALTS.findIndex((one) => one.name === name);
 const place = (id: number): Region => ({ level: "municipality", id });
@@ -61,7 +61,7 @@ test("a stop with a gap in the file is not classified and not in the sums", () =
   assert.equal(gapText(map, 1), "Lücke in der Datei 2026: 1 Haltestelle nicht gezählt");
   assert.equal(gapText(map, 1233), "Lücke in der Datei 2026: 1’233 Haltestellen nicht gezählt");
   assert.equal(gapText(map, 0), "");
-  const both = { ...map, incomplete: [...map.incomplete, { ...map.incomplete[0]!, side: "new" as const }] };
+  const both = { ...map, incomplete_operators: [...map.incomplete_operators, { ...map.incomplete_operators[0]!, side: "new" as const }] };
   assert.equal(gapText(both, 2), "Lücken in den Dateien: 2 Haltestellen nicht gezählt");
 });
 

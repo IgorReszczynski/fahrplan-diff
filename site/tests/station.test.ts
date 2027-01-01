@@ -117,6 +117,12 @@ test("the filters apply: stop, line, mode, day and the time of boarding", () => 
   assert.deepEqual(shown({ from: 8, to: 9 }), ["1 Testwil, Kirche: 484", "S2 Testwil, Post: 480"]);
 });
 
+test("a way starts when the wait at the stop is over", () => {
+  const waiting = pattern("new", [POST, KIRCHE, MITTE], { at: [470], board: [1], minutes: [0, 5, 15], wait: [[1, 6]] });
+  assert.deepEqual(ways([waiting], MITTE).map(({ minutes, departures }) => [minutes, departures.new]), [[4, [481]]]);
+  assert.deepEqual(ways([waiting], MITTE, { from: 7, to: 8 }), []);
+});
+
 test("a station that moved by a few metres keeps its ways of the old year", () => {
   const patterns = [pattern("old", [POST, ENDE]), pattern("new", [POST, NEUES_ENDE])];
   for (const stop of [ENDE, NEUES_ENDE]) assert.deepEqual(ways(patterns, stop).map(row), [["1 ab Testwil, Post", 5, [480], [480], false]], NAMES[stop]);

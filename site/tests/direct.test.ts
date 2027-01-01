@@ -103,6 +103,12 @@ test("the range of hours counts the departure at the boarding stop and may pass 
   assert.equal(to(one, MITTE, { from: 0, to: 24 })?.[1], 4);
 });
 
+test("the range of hours counts from the departure, also where the trip waits before it", () => {
+  const waiting = place([pattern("old", [POST, KIRCHE, MITTE], { at: [470], board: [1], minutes: [0, 5, 15], wait: [[1, 6]] })]);
+  assert.equal(to(waiting, MITTE, { from: 8, to: 9 })?.[1], 1);
+  assert.equal(to(waiting, MITTE, { from: 7, to: 8 }), null);
+});
+
 test("nobody can leave at a stop in no_alight", () => {
   const one = place([pattern("old", [POST, MITTE, ENDE], { no_alight: [1] })]);
   assert.equal(to(one, MITTE), null);

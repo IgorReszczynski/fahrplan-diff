@@ -10,6 +10,7 @@ import networkSchema from "../schema/map-network.schema.json" with { type: "json
 import roadsSchema from "../schema/map-roads.schema.json" with { type: "json" };
 import tracksSchema from "../schema/map-tracks.schema.json" with { type: "json" };
 import mapSchema from "../schema/map.schema.json" with { type: "json" };
+import { leavingMinutes } from "./direct.ts";
 import { DAY_TYPES } from "./labels.ts";
 import { DataError, ajv, demand, read, type Comparison } from "./load.ts";
 import type { Box, CantonFile, Geometry, MapFile, PlaceFile, SearchFile, StopColumns, Topology } from "./map-types.ts";
@@ -83,19 +84,21 @@ function checkStops(path: string, stops: StopColumns, map: MapFile): void {
   });
   const counts = countsByMunicipality(stops);
   const none = { weekday: 0, saturday: 0, sunday: 0 };
-  for (const { bfs_nr, name, stops: listed, fewer, more, uneven } of map.municipalities) {
-    const counted = counts.get(bfs_nr) ?? { stops: 0, fewer: none, more: none, uneven: none };
+  for (const { bfs_nr, name, stops: listed, fewer, more, uneven, incomplete } of map.municipalities) {
+    const counted = counts.get(bfs_nr) ?? { stops: 0, fewer: none, more: none, uneven: none, incomplete: none };
     demand(listed === counted.stops, path, `${name}: ${counted.stops} Haltestellen, map.json nennt ${listed}`);
     for (const dayType of DAY_TYPES) {
-      const all = { "mit weniger Abfahrten": [fewer, counted.fewer], "mit mehr Abfahrten": [more, counted.more], "ohne Einstufung": [uneven, counted.uneven] } as const;
+      const all = { "mit weniger Abfahrten": [fewer, counted.fewer], "mit mehr Abfahrten": [more, counted.more], "ohne Einstufung": [uneven, counted.uneven], "mit einer Lücke": [incomplete, counted.incomplete] } as const;
       for (const [words, [told, found]] of Object.entries(all)) {
         demand(told[dayType] === found[dayType], path, `${name}, ${dayType}: ${found[dayType]} Haltestellen ${words}, map.json nennt ${told[dayType]}`);
       }
     }
   }
   for (const dayType of DAY_TYPES) {
-    const found = stops.uneven[dayType].reduce((sum, one) => sum + one, 0);
-    demand(map.uneven[dayType] === found, path, `${dayType}: ${found} Haltestellen ohne Einstufung, map.json nennt ${map.uneven[dayType]}`);
+    for (const kind of ["fewer", "more", "uneven", "incomplete"] as const) {
+      const found = map.municipalities.reduce((sum, one) => sum + one[kind][dayType], 0);
+      demand(map[kind][dayType] === found, path, `${dayType}: ${kind} ergibt über alle Gemeinden ${found}, map.json nennt ${map[kind][dayType]}`);
+    }
   }
 }
 
@@ -199,13 +202,14 @@ function checkPlace(path: string, bfs: number, stops: StopColumns, place: PlaceF
     flagged.add(`${stop} ${dayType}`);
   }
   place.patterns.forEach((pattern, position) => {
-    const { calls, minutes, line, board, no_alight = [], linked_from = 0 } = pattern;
+    const { calls, minutes, line, board, no_alight = [], linked_from = 0, wait = [] } = pattern;
     const name = `Fahrtmuster ${position}`;
     demand(line < place.lines.length, path, `${name}: die Linie ${line} fehlt`);
     demand(calls.every((call) => call < place.stops.length), path, `${name}: eine Haltestelle fehlt in stops`);
     demand(minutes.length === calls.length, path, `${name}: ${minutes.length} Zeiten für ${calls.length} Halte`);
-    demand(minutes.every((minute, at) => at === 0 || minute >= minutes[at - 1]!), path, `${name}: die Zeiten laufen rückwärts`);
-    demand([...board, ...no_alight, linked_from].every((at) => at < calls.length), path, `${name}: eine Angabe nennt einen Halt, den es nicht gibt`);
+    const leaving = leavingMinutes(pattern);
+    demand(minutes.every((minute, at) => at === 0 || minute >= leaving[at - 1]!), path, `${name}: die Zeiten laufen rückwärts`);
+    demand([...board, ...no_alight, linked_from, ...wait.map(([at]) => at)].every((at) => at < calls.length), path, `${name}: eine Angabe nennt einen Halt, den es nicht gibt`);
     demand(board.every((at) => place.stops[calls[at]!]![2] === bfs), path, `${name}: ein Einstieg liegt ausserhalb der Gemeinde`);
   });
 }

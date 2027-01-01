@@ -10,7 +10,7 @@ function dayAndMonth(iso: string): string {
   return date(iso).replace(/\s\d{4}$/, "");
 }
 
-export function gapText({ timetables }: Pick<MapFile, "timetables">, gaps: MapFile["incomplete"]): string {
+export function gapText({ timetables }: Pick<MapFile, "timetables">, gaps: MapFile["incomplete_operators"]): string {
   return gaps
     .map(({ operator, side, first, last }) => {
       const { timetable_year, published_on } = timetables[side];

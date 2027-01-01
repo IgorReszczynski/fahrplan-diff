@@ -20,6 +20,7 @@ export interface MapMunicipality {
   fewer: PerDay<number>;
   more: PerDay<number>;
   uneven: PerDay<number>;
+  incomplete: PerDay<number>;
 }
 
 export interface MapFile {
@@ -34,10 +35,15 @@ export interface MapFile {
   near_m: number;
   lines_differ: PerDay<number>;
   no_normal_day: PerDay<number>;
-  incomplete: { operator: string; side: Side; first: string; last: string }[];
+  incomplete_operators: { operator: string; side: Side; first: string; last: string }[];
+  days: PerDay<Record<Side, string>>;
+  unusual: PerDay<number>;
   links_left_out: Record<Side, number>;
   extent: Box;
+  fewer: PerDay<number>;
+  more: PerDay<number>;
   uneven: PerDay<number>;
+  incomplete: PerDay<number>;
   cantons: { code: Canton; name: string; bbox: Box }[];
   municipalities: MapMunicipality[];
 }
@@ -69,6 +75,9 @@ export interface StopLine {
   new: PerDay<number>;
   moved_to?: Move[];
   moved_from?: Move[];
+  passes?: true;
+  also_here?: true;
+  nearby?: [number, number, number, number, number][];
 }
 
 export interface CantonStop {
@@ -122,6 +131,7 @@ export interface Pattern {
   board: number[];
   no_alight?: number[];
   linked_from?: number;
+  wait?: [number, number][];
   departures: PerDay<number[]>;
 }
 
@@ -132,4 +142,6 @@ export interface PlaceFile {
   lines: PlaceLine[];
   patterns: Pattern[];
   other_dates: [number, DayType, number, number][];
+  unusual?: Partial<PerDay<true>>;
+  moved?: [number, number, number, number, number, number, number][];
 }

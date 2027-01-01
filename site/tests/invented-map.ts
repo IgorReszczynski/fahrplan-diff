@@ -137,6 +137,8 @@ const LINES: PlaceFile["lines"] = [
 const ABROAD = "Fernstadt";
 const every = (count: number, from: number, step: number) => Array.from({ length: count }, (_, position) => from + position * step);
 
+const DAYS: PlaceFile["days"] = perDay((position) => ({ old: ["2026-03-10", "2026-03-14", "2026-03-15"][position]!, new: ["2027-03-09", "2027-03-13", "2027-03-14"][position]! }));
+
 const OTHER_DATES: Record<number, [string, DayType, number, number][]> = { 9050: [["Rätselwil, Dorf", "weekday", 140, 120]] };
 
 const TRIPS: Record<number, Trip[]> = {
@@ -186,7 +188,7 @@ function placeFile(bfs: number): PlaceFile {
   );
   return {
     bfs_nr: bfs,
-    days: perDay((position) => ({ old: ["2026-03-10", "2026-03-14", "2026-03-15"][position]!, new: ["2027-03-09", "2027-03-13", "2027-03-14"][position]! })),
+    days: DAYS,
     stops,
     lines: LINES,
     patterns,
@@ -285,6 +287,7 @@ export function inventedMap(): Map<string, unknown> {
   const uneven = (halt: Halt, day: number) => Number(halt.year?.[DAY_TYPES[day]!] !== undefined);
   const change = (halt: Halt, day: number) => uneven(halt, day) ? 0 : halt.new[day]! - halt.old[day]! - (halt.moved?.[day] ?? 0);
   const count = (bfs: number, sign: 1 | -1) => perDay((day) => HALTS.filter((halt) => halt.bfs === bfs && change(halt, day) * sign >= 1).length);
+  const total = (sign: 1 | -1) => perDay((day) => HALTS.filter((halt) => change(halt, day) * sign >= 1).length);
   const box = (some: number[]): [number, number, number, number] => {
     const corners = some.map(corner);
     return [Math.min(...corners.map(([x]) => x)), Math.min(...corners.map(([, y]) => y)), Math.max(...corners.map(([x]) => x)) + CELL, Math.max(...corners.map(([, y]) => y)) + CELL];
@@ -303,7 +306,12 @@ export function inventedMap(): Map<string, unknown> {
     near_m: NEAR,
     lines_differ: perDay(() => 0),
     no_normal_day: perDay(() => 0),
-    incomplete: [],
+    days: DAYS,
+    unusual: perDay(() => 0),
+    fewer: total(-1),
+    more: total(1),
+    incomplete: perDay(() => 0),
+    incomplete_operators: [],
     links_left_out: { old: 0, new: 0 },
     extent: [ORIGIN, ORIGIN, ORIGIN + COLUMNS * CELL, ORIGIN + ROWS * CELL],
     uneven: perDay((day) => HALTS.filter((halt) => uneven(halt, day)).length),
@@ -320,6 +328,7 @@ export function inventedMap(): Map<string, unknown> {
         fewer: count(bfs_nr, -1),
         more: count(bfs_nr, 1),
         uneven: perDay((day) => HALTS.filter((halt) => halt.bfs === bfs_nr && uneven(halt, day)).length),
+        incomplete: perDay(() => 0),
       };
     }),
   };

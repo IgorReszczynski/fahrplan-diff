@@ -390,7 +390,7 @@ function applyFilters(): void {
   if (!place || !loaded) return;
   direct = place.direct(filters);
   void drawWays(place, direct.segments);
-  const gaps = loaded.map.incomplete.filter(({ operator }) => place?.file.lines.some((line) => line.operator === operator && line.incomplete !== undefined));
+  const gaps = loaded.map.incomplete_operators.filter(({ operator }) => place?.file.lines.some((line) => line.operator === operator && line.incomplete !== undefined));
   status.textContent = gapText(loaded.map, gaps);
   openLegend.hidden = !direct.segments.some(({ kind }) => kind === "open");
   const names = loaded.places;
@@ -586,7 +586,7 @@ async function showRegion(): Promise<void> {
   }
   if (level !== started) return;
   const gaps = new Set(known.flatMap(({ lines }) => lines.filter(({ incomplete }) => incomplete !== undefined).map(({ operator }) => operator)));
-  if (known.length > 0) status.textContent = gapText(loaded.map, loaded.map.incomplete.filter(({ operator }) => gaps.has(operator)));
+  if (known.length > 0) status.textContent = gapText(loaded.map, loaded.map.incomplete_operators.filter(({ operator }) => gaps.has(operator)));
   if (!own) return;
   const prefix = `${own.name}, `;
   loaded.painter.useStopNames(known.map(({ i, name }) => [i, name.startsWith(prefix) ? name.slice(prefix.length) : name]));

@@ -1,5 +1,5 @@
 import type { Filters } from "./address.ts";
-import { LEAST_DIFFERENCE, inHours, type Place } from "./direct.ts";
+import { LEAST_DIFFERENCE, inHours, leavingMinutes, type Place } from "./direct.ts";
 import { natural } from "./format.ts";
 import { provenWithoutLinks } from "./links.ts";
 import type { CantonStop, Mode, Pattern, StopLine } from "./map-types.ts";
@@ -62,15 +62,17 @@ function isOpen(old: number, now: number, sureOld: number, sureNow: number): boo
   return Math.abs(now - old) >= LEAST_DIFFERENCE && !provenWithoutLinks(now - old, sureNow - sureOld, LEAST_DIFFERENCE);
 }
 
-function ridesTo({ calls, minutes, no_alight, linked_from }: Pattern, target: number, entries: number[]): Ride[] {
+function ridesTo(pattern: Pattern, target: number, entries: number[]): Ride[] {
+  const { calls, minutes, no_alight, linked_from } = pattern;
   const closed = new Set(no_alight);
+  const leaving = leavingMinutes(pattern);
   const exits = calls.flatMap((stop, at) => (stop === target && !closed.has(at) ? [at] : []));
   const best = new Map<number, Ride>();
   for (const entry of entries) {
     const from = calls[entry]!;
     const exit = exits.find((at) => at > entry);
     if (from === target || exit === undefined) continue;
-    const ride = { from, entry, exit, minutes: minutes[exit]! - minutes[entry]!, sure: linked_from === undefined || exit <= linked_from || entry >= linked_from };
+    const ride = { from, entry, exit, minutes: minutes[exit]! - leaving[entry]!, sure: linked_from === undefined || exit <= linked_from || entry >= linked_from };
     const known = best.get(from);
     if (!known || ride.minutes < known.minutes) best.set(from, ride);
   }
@@ -84,20 +86,21 @@ export function waysTo(place: Place, stop: number, filters: Filters): Way[] {
   const found = new Map<string, Found>();
 
   for (const pattern of patterns) {
-    const { side, calls, minutes, board } = pattern;
+    const { side, calls, board } = pattern;
+    const leaving = leavingMinutes(pattern);
     const { name: line, incomplete } = place.file.lines[pattern.line]!;
     const mode = place.modeOf(pattern.line);
     if ((filters.line !== null && filters.line !== line) || (filters.mode !== null && filters.mode !== mode)) continue;
     const entries = board.toSorted((a, b) => a - b).filter((at) => filters.stop === null || place.name(calls[at]!) === filters.stop);
     for (const departure of pattern.departures[filters.dayType]) {
-      const inTime = allDay ? entries : entries.filter((at) => inHours(departure + minutes[at]!, filters.from, filters.to));
+      const inTime = allDay ? entries : entries.filter((at) => inHours(departure + leaving[at]!, filters.from, filters.to));
       for (const { from, entry, exit, minutes: duration, sure } of ridesTo(pattern, target, inTime)) {
         const key = `${mode} ${line} ${from}`;
         const way: Found = found.get(key) ?? { mode, line, from, minutes: duration, departures: { old: [], new: [] }, sure: { old: 0, new: 0 }, sections: new Map() };
         found.set(key, way);
         const certain = sure && !incomplete;
         way.minutes = Math.min(way.minutes, duration);
-        way.departures[side].push(departure + minutes[entry]!);
+        way.departures[side].push(departure + leaving[entry]!);
         if (certain) way.sure[side] += 1;
         for (let at = entry + 1; at <= exit; at++) {
           const [one, other] = [calls[at - 1]!, calls[at]!];

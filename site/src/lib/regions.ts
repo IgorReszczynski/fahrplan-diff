@@ -161,7 +161,7 @@ export function share(part: number, whole: number): string {
 }
 
 export function gapName(map: MapFile): string {
-  const years = [...new Set(map.incomplete.map(({ side }): Side => side))].map((side) => map.timetables[side].timetable_year);
+  const years = [...new Set(map.incomplete_operators.map(({ side }): Side => side))].map((side) => map.timetables[side].timetable_year);
   return years.length === 1 ? `Lücke in der Datei ${years[0]}` : "Lücken in den Dateien";
 }
 

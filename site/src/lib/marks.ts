@@ -44,18 +44,20 @@ export interface Counts {
   fewer: PerDay<number>;
   more: PerDay<number>;
   uneven: PerDay<number>;
+  incomplete: PerDay<number>;
 }
 
 export function countsByMunicipality(stops: StopColumns): Map<number, Counts> {
   const none = () => ({ weekday: 0, saturday: 0, sunday: 0 });
   const counts = new Map<number, Counts>();
   stops.bfs.forEach((bfs, index) => {
-    const count = counts.get(bfs) ?? { stops: 0, fewer: none(), more: none(), uneven: none() };
+    const count = counts.get(bfs) ?? { stops: 0, fewer: none(), more: none(), uneven: none(), incomplete: none() };
     count.stops += 1;
     for (const dayType of DAY_TYPES) {
       const change = changeAt(stops, dayType, index);
-      count.uneven[dayType] += stops.uneven[dayType][index]!;
-      if (isMark(change)) count[change < 0 ? "fewer" : "more"][dayType] += 1;
+      const uneven = stops.uneven[dayType][index] === 1;
+      if (!uneven && !isMark(change)) continue;
+      count[stops.incomplete[index] === 1 ? "incomplete" : uneven ? "uneven" : change < 0 ? "fewer" : "more"][dayType] += 1;
     }
     counts.set(bfs, count);
   });

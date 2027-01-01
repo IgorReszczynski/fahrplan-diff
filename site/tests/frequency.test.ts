@@ -108,6 +108,11 @@ test("where nobody gets on, there is no departure, and a linked trip ends where 
   assert.equal(NAMES[row!.goal.new!.terminus], "Gleichwil, Mitte");
 });
 
+test("the departure is the arrival and the wait at the stop", () => {
+  const [row] = rows([runs("new", [WEIT, POST, MITTE], [at(6)], { minutes: [0, 10, 20], wait: [[1, 5]] })]);
+  assert.deepEqual(row!.times.new, [at(6, 15)]);
+});
+
 test("a new terminus names the former one, a mere shift between two known ones does not", () => {
   const moved = rows([runs("old", [POST, KIRCHE, MITTE], [at(6), at(7)]), runs("new", [POST, KIRCHE, MITTE, ENDE], [at(6), at(7)])]);
   assert.deepEqual(moved.map(({ formerTerminus }) => formerTerminus), [MITTE]);

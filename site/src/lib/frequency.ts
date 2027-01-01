@@ -1,4 +1,4 @@
-import { MODES, type Place } from "./direct.ts";
+import { MODES, leavingMinutes, type Place } from "./direct.ts";
 import { natural } from "./format.ts";
 import type { Mode, Pattern } from "./map-types.ts";
 import type { DayType, Side } from "./types.ts";
@@ -91,14 +91,16 @@ export function everyOf(departures: number[]): Every {
   return { kind: "trips", count: departures.length, first: times[0]!, last: times.at(-1)! };
 }
 
-function runsOf({ calls, board, linked_from, departures, minutes }: Pattern, stop: number, dayType: DayType): Run[] {
+function runsOf(pattern: Pattern, stop: number, dayType: DayType): Run[] {
+  const { calls, board, linked_from, departures } = pattern;
+  const leaving = leavingMinutes(pattern);
   return board
     .filter((at) => calls[at] === stop)
     .map((at) => {
       const end = linked_from !== undefined && at < linked_from ? linked_from : calls.length - 1;
       const after = calls.slice(at + 1, end + 1);
       const back = after.indexOf(stop);
-      return { following: [...new Set(back > 0 ? after.slice(0, back) : after)], next: after[0]!, terminus: calls[end]!, times: departures[dayType].map((departure) => departure + minutes[at]!) };
+      return { following: [...new Set(back > 0 ? after.slice(0, back) : after)], next: after[0]!, terminus: calls[end]!, times: departures[dayType].map((departure) => departure + leaving[at]!) };
     });
 }
 

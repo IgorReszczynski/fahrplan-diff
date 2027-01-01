@@ -3,7 +3,7 @@
   "$id": "urn:fahrplan-diff:site:map:1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "notice", "data_version", "comparison_id", "timetables", "boundaries", "sources", "checked_by_hand", "near_m", "extent", "uneven", "lines_differ", "no_normal_day", "incomplete", "links_left_out", "cantons", "municipalities"],
+  "required": ["schema_version", "notice", "data_version", "comparison_id", "timetables", "boundaries", "sources", "checked_by_hand", "near_m", "days", "unusual", "extent", "fewer", "more", "uneven", "incomplete", "lines_differ", "no_normal_day", "incomplete_operators", "links_left_out", "cantons", "municipalities"],
   "properties": {
     "schema_version": {"const": "1"},
     "notice": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/notice"},
@@ -23,7 +23,17 @@
     },
     "near_m": {"type": "integer", "minimum": 1},
     "extent": {"$ref": "#/$defs/box"},
+    "days": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weekday", "saturday", "sunday"],
+      "properties": {"weekday": {"$ref": "#/$defs/dates"}, "saturday": {"$ref": "#/$defs/dates"}, "sunday": {"$ref": "#/$defs/dates"}}
+    },
+    "unusual": {"$ref": "#/$defs/per_day"},
+    "fewer": {"$ref": "#/$defs/per_day"},
+    "more": {"$ref": "#/$defs/per_day"},
     "uneven": {"$ref": "#/$defs/per_day"},
+    "incomplete": {"$ref": "#/$defs/per_day"},
     "lines_differ": {"$ref": "#/$defs/per_day"},
     "no_normal_day": {"$ref": "#/$defs/per_day"},
     "checked_by_hand": {"type": "integer", "minimum": 0},
@@ -33,7 +43,7 @@
       "required": ["old", "new"],
       "properties": {"old": {"type": "integer", "minimum": 0}, "new": {"type": "integer", "minimum": 0}}
     },
-    "incomplete": {
+    "incomplete_operators": {
       "type": "array",
       "items": {
         "type": "object",
@@ -82,7 +92,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["bfs_nr", "name", "canton", "bbox", "at", "stops", "fewer", "more", "uneven"],
+        "required": ["bfs_nr", "name", "canton", "bbox", "at", "stops", "fewer", "more", "uneven", "incomplete"],
         "properties": {
           "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
           "name": {"type": "string", "minLength": 1},
@@ -92,12 +102,19 @@
           "stops": {"type": "integer", "minimum": 0},
           "fewer": {"$ref": "#/$defs/per_day"},
           "more": {"$ref": "#/$defs/per_day"},
-          "uneven": {"$ref": "#/$defs/per_day"}
+          "uneven": {"$ref": "#/$defs/per_day"},
+          "incomplete": {"$ref": "#/$defs/per_day"}
         }
       }
     }
   },
   "$defs": {
+    "dates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "new"],
+      "properties": {"old": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}, "new": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}}
+    },
     "feed": {
       "type": "object",
       "additionalProperties": false,

@@ -65,6 +65,12 @@ export const LEAST_DIFFERENCE = 1;
 const UNSURE = 1;
 const DIRECT = 2;
 
+export function leavingMinutes({ minutes, wait = [] }: Pick<Pattern, "minutes" | "wait">): number[] {
+  const leaving = [...minutes];
+  for (const [at, stay] of wait) leaving[at]! += stay;
+  return leaving;
+}
+
 export function inHours(minute: number, from: number, to: number): boolean {
   const hour = Math.floor(minute / MINUTES) % HOURS;
   return from < to ? hour >= from && hour < to : hour >= from || hour < to;
@@ -176,8 +182,8 @@ export class Place {
   }
 
 
-  #inTime(entries: number[], minutes: number[], departures: number[], { from, to }: Filters): { open: number[]; count: number }[] {
-    const offsets = entries.map((at) => minutes[at]!);
+  #inTime(entries: number[], leaving: number[], departures: number[], { from, to }: Filters): { open: number[]; count: number }[] {
+    const offsets = entries.map((at) => leaving[at]!);
     const groups = new Map<string, { open: number[]; count: number }>();
     const all = { open: entries, count: 0 };
     for (const departure of departures) {
@@ -203,7 +209,8 @@ export class Place {
     const reached = new Uint8Array(size);
     const allDay = filters.from % HOURS === filters.to % HOURS;
 
-    for (const { side, line, calls, minutes, board, no_alight, linked_from, departures } of patterns) {
+    for (const pattern of patterns) {
+      const { side, line, calls, board, no_alight, linked_from, departures } = pattern;
       const { name, incomplete } = this.file.lines[line]!;
       const mode = this.modeOf(line);
       if ((filters.line !== null && filters.line !== name) || (filters.mode !== null && filters.mode !== mode)) continue;
@@ -211,7 +218,7 @@ export class Place {
       if (entries.length === 0) continue;
       const closed = new Set(no_alight);
       const lastSure = calls.findLastIndex((stop) => !otherDates[side].has(stop));
-      const groups = allDay ? [{ open: entries, count: departures[filters.dayType].length }] : this.#inTime(entries, minutes, departures[filters.dayType], filters);
+      const groups = allDay ? [{ open: entries, count: departures[filters.dayType].length }] : this.#inTime(entries, leavingMinutes(pattern), departures[filters.dayType], filters);
       for (const { open, count } of groups) {
         const first = open[0]!;
         const firstAfterLink = linked_from === undefined ? Number.POSITIVE_INFINITY : (open.find((at) => at >= linked_from) ?? Number.POSITIVE_INFINITY);

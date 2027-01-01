@@ -50,7 +50,7 @@ before(async () => {
   writeFileSync(join(root, "src", "pages", "index.astro"), PAGE(relative(join(root, "src", "pages"), join(SITE, "src")).replaceAll("\\", "/")));
   await bundle({ root, outDir: out, publicDir: join(SITE, "public"), configFile: false, logLevel: "error", devToolbar: { enabled: false }, build: { inlineStylesheets: "never" }, vite: { build: { assetsInlineLimit: 0 } } });
   const files = inventedMap();
-  const map: MapFile = { ...(files.get("map.json") as MapFile), incomplete: [{ operator: "Erfunden AG", side: "old", first: "2025-12-14", last: "2026-03-31" }] };
+  const map: MapFile = { ...(files.get("map.json") as MapFile), incomplete_operators: [{ operator: "Erfunden AG", side: "old", first: "2025-12-14", last: "2026-03-31" }] };
   const stops: StopColumns = { ...(files.get("stops.json") as StopColumns), incomplete: HALTS.map(({ name }) => Number(name === GAP)) };
   cpSync(write(join(root, "data"), new Map([...files, ["map.json", map], ["stops.json", stops]])), join(out, "karte"), { recursive: true });
   served = await serve(out);
