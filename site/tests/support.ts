@@ -66,16 +66,10 @@ export function openBrowser(javaScriptEnabled = true, profile = "chrome-profile"
   });
 }
 
-export interface Folders {
-  data?: string;
-  map?: string;
-}
-
-export function build({ data, map }: Folders, out: string, example: string, more: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; output: string }> {
-  const env: NodeJS.ProcessEnv = { ...process.env, FAHRPLAN_OUT: out, FAHRPLAN_EXAMPLE: example, ASTRO_TELEMETRY_DISABLED: "1" };
-  for (const name of ["FAHRPLAN_DATA", "FAHRPLAN_MAP", "FAHRPLAN_PUBLIC", "FAHRPLAN_ADDRESS"]) delete env[name];
+export function build(map: string | null, out: string, more: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; output: string }> {
+  const env: NodeJS.ProcessEnv = { ...process.env, FAHRPLAN_OUT: out, ASTRO_TELEMETRY_DISABLED: "1" };
+  for (const name of ["FAHRPLAN_MAP", "FAHRPLAN_PUBLIC", "FAHRPLAN_ADDRESS"]) delete env[name];
   Object.assign(env, more);
-  if (data) env["FAHRPLAN_DATA"] = data;
   if (map) env["FAHRPLAN_MAP"] = map;
   return new Promise((done, fail) => {
     const run = spawn(process.execPath, [join(SITE, "node_modules/astro/bin/astro.mjs"), "build"], { cwd: SITE, env });

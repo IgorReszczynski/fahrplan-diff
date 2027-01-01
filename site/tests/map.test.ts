@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { date } from "../src/lib/format.ts";
 import type { MapFile } from "../src/lib/map-types.ts";
 import { unpack } from "../src/lib/pack.ts";
-import { inventedFiles, write } from "./invented.ts";
+import { write } from "./invented.ts";
 import { HALTS, inventedMap } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
 
@@ -27,7 +27,7 @@ let browser: BrowserContext;
 let page: Page;
 
 before(async () => {
-  const result = await build({ data: write(join(root, "data"), inventedFiles()), map: write(join(root, "map"), inventedMap()) }, out, "9001");
+  const result = await build(write(join(root, "map"), inventedMap()), out);
   assert.equal(result.code, 0, result.output);
   served = await serve(out);
   browser = await openBrowser(true, "map");

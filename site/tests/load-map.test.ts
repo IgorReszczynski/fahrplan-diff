@@ -2,21 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { DataError, loadSite } from "../src/lib/load.ts";
 import { loadMap } from "../src/lib/load-map.ts";
 import type { LinkRow } from "../src/lib/network.ts";
-import { FEEDS, inventedFiles, write } from "./invented.ts";
+import { DataError } from "../src/lib/read.ts";
+import { write } from "./invented.ts";
 import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
 import { WORK } from "./support.ts";
 
 const root = join(WORK, "load-map");
 after(() => rmSync(root, { recursive: true, force: true }));
-const { comparisons } = loadSite(write(join(root, "data"), inventedFiles()));
 
 function load(change: (files: Map<string, any>) => void, from = inventedMap) {
   const files = new Map<string, any>([...from()].map(([name, content]) => [name, JSON.parse(JSON.stringify(content))]));
   change(files);
-  return loadMap(write(join(root, "map"), files), comparisons);
+  return loadMap(write(join(root, "map"), files));
 }
 
 test("the invented country is valid and every file is listed for the site", () => {
@@ -40,8 +39,8 @@ test("the sections at stops from a gap in the file are known to the site, no oth
 });
 
 test("without the folder of the map there is a clear error", () => {
-  assert.throws(() => loadMap(undefined, comparisons), /FAHRPLAN_MAP fehlt/);
-  assert.throws(() => loadMap("", comparisons), /FAHRPLAN_MAP fehlt/);
+  assert.throws(() => loadMap(undefined), /FAHRPLAN_MAP fehlt/);
+  assert.throws(() => loadMap(""), /FAHRPLAN_MAP fehlt/);
 });
 
 const first = (files: Map<string, any>) => files.get("places/9001.json").patterns[0];
@@ -115,9 +114,6 @@ const BROKEN: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
   "a way from a stop that does not exist": [/links.TG\.json: die Haltestelle 99 oder \d+ fehlt in stops\.json/, (files) => (files.get("network/links/TG.json").links[0][0] = 99)],
   "a way over a section that does not exist": [/links.TG\.json: .*ein Abschnitt fehlt/, (files) => files.get("network/links/TG.json").links[0][3].push(-9999)],
   "a stop abroad without a name": [/links.rail\.json: .*ein Halt ohne Nummer hat keinen Namen/, (files) => files.get("network/links/rail.json").links.find((link: unknown[]) => link[0] === null || link[1] === null).pop()],
-  "a draft": [/ist ein Entwurf, die Karte vergleicht nur definitive/, (files) => (files.get("map.json").timetables.new.file_hash = FEEDS.draft.file_hash)],
-  "a timetable no page knows": [/kommt in keiner Gemeindedatei vor/, (files) => (files.get("map.json").timetables.old.file_hash = "e".repeat(64))],
-  "a timetable with another date": [/ein anderes Jahr oder Datum/, (files) => (files.get("map.json").timetables.old.published_on = "2025-12-11")],
 };
 
 for (const [name, [message, change]] of Object.entries(BROKEN)) {

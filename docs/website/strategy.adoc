@@ -1,25 +1,25 @@
 = Website strategy: what the site says and shows
 
-Written on 31 December 2026, before any design. Two later steps build on it: the design system, then the site. German strings in quotation marks are final text. `{A}` is the old timetable year, `{N}` the new one, `{G}` the municipality, `{K}` the canton, `{a}` and `{b}` the old and new departures per day. Other field names come from `contracts/publish/municipality.schema.json`.
+Written on 31 December 2026 and changed on 1 January 2027, when the site became a map. link:design-system.adoc[The design system] builds on it. German strings in quotation marks are final text. `{A}` is the old timetable year, `{N}` the new one. Field names come from `site/src/schema/`.
 
-*The idea in one sentence:* a seam runs down the page, the old timetable is always left of it and the new one always right, so an unchanged day looks symmetrical and a change breaks the symmetry.
+*The idea in one sentence:* one looks for a stop on the map and sees what changes there. In every pair of numbers the old timetable is left and the new one right.
 
 == Who comes, and what they must know
 
 [%header,cols="2,3,3,3,3"]
 |===
-|Visitor and question |After 5 seconds |After 30 seconds |After 3 minutes |So the page needs
-|Resident: "Is my last bus still there?" |Fewer, more or the same, and whether that is certain |First and last departure, old and new, for their day |Which departure of which line changed, and at which stop |Main statement and graphic without a click
-|Office with a few employees: "Do we have to react?" |The same, plus draft or final timetable |Which lines are compared, which are not, and why |Source of each number, and a page they can print for a meeting |Coverage beside the statement, print view
-|Regional conference, local press: "Can I quote this?" |Independent project, no official source |Limits, date of the data |Method, raw file, source rows |Sources and evidence on every page
+|Visitor and question |After 5 seconds |After 30 seconds |After 3 minutes |So the site needs
+|Resident: "Is my last bus still there?" |Where their stop is, and whether it has fewer, more or the same |Which of its lines change, and by how much |All departure times of a line, old and new, for their day |Search for a stop, panel of the stop
+|Office with a few employees: "Do we have to react?" |Where in the municipality the changes are |How many stops have fewer and more, and the largest changes |What is not compared, and why |Box with the numbers, list, print
+|Regional conference, local press: "Can I quote this?" |Independent project, no official source |Limits, date of the data |Method, files with date and hash |Help page
 |===
 
-No office has been interviewed yet. That they print the page is a guess.
+No office has been interviewed yet. That they print the map is a guess.
 
 [#only-map]
 == Pages
 
-Decided by the owner on 1 January 2027: *the site is the map.* No page with a headline and text around it, no page per municipality. One help page says how it was made. The state with one page per municipality is kept under the git tag `municipality-pages`.
+Decided by the owner on 1 January 2027: *the site is the map.* No page with a headline and text around it, no page per municipality. One help page says how it was made. The pages per municipality were removed on 1 January 2027, with their words, their drawing and the source rows of each number. Their last state is kept under the git tag `municipality-pages`, this document included.
 
 [%header,cols="2,8"]
 |===
@@ -135,225 +135,19 @@ A click on a stop or a search for it opens the stop in the panel, and the map sh
 
 Still to come: the stops beside this one with their lines, and the ways to get there, first direct, then with one change. A way with a change counts only if no other way leaves later and arrives earlier or at the same time. The time to change comes from the timetable file, no value is made up. Both parts of a way run on the same date.
 
-== Municipality page
-
-*Not built since 1 January 2027, see <<only-map>>.* The section stays because the rules for lists, for links and for stops and lines are used on the map too.
-
-The order follows link:../parts/publish-and-website.adoc[the publishing design]. Two blocks are added: the graphic (3) and the look back (5).
-
-[%header,cols="1,4,4,2"]
-|===
-|No. |Block |Fields |Preview
-|1 |Name, canton, both timetables with date. In a live consultation also "Entwurf, kann noch ändern" |`municipality`, `timetables.old`, `.new` |yes
-|2 |Main statement and one sentence |`headline`, `metrics` with `stop_departures`, see "Words" |yes
-|3 |The graphic, then its caption |`stop_departures`, `first_departure`, `last_departure`, `changes` |yes
-|4 |Coverage: in a draft "{n} von {m} Linien verglichen", in a final comparison "{n} von {m} Linien sicher zugeordnet", then each open line with its reason |`lines[].name`, `.operator`, `.coverage.status`, `.confirmation` |yes
-|5 |Look back: "Was der Entwurf zeigte" with the small draft graphic |The second file of the same municipality |yes
-|6 |Does the canton take comments, until when, link to the form |`comment_procedures` |*later*
-|7 |Departures per stop, then per line number, then the events per line |Extra file of the preview, `changes`, `lines`, `unexplained` |yes
-|8 |All numbers by day type: departures, first, last, wait, first and last direct connection, lifts |`metrics` |as delivered
-|9 |Direct destinations: gone, new, not comparable, kept |`direct_destinations` |as delivered
-|10 |Comment draft |`changes`, `comment_procedures` |*later*
-|11 |Sources, data version, corrections, `notice` |`sources`, `data_version`, `published_on` |yes
-|===
-
-* *The order depends on the comparison.* In a draft it is the order of the numbers: whether the lines are in the file at all decides how much of the page can be believed. In a final comparison block 7 comes directly after the graphic, then 5, 4, 8, 9 and 11. A resident first wants to know whether their number still stops here.
-* *Coverage in a final comparison.* An uncertain match of two lines does not touch any number on the page, because all of them are counted at stops or by line number. So if every open line has the status `line_match_uncertain` or `null`, the block is one closed group: "Alle Linien sind gezählt. {n} davon können wir keiner alten Linie sicher zuordnen." Inside stand these lines, one row for the same operator and reason. If any other status is open, a value may be missing, and the block is open. A line without a departure that is counted here says "hier nur zum Aussteigen".
-* *Direct connections are counted in trips.* "Reachable in both years" hid that Gossau SG falls from 18.3 direct trips a day to 0.4 in Thal, and Köniz from 297 to 74 in Ostermundigen. Block 9 therefore shows direct trips per day, old and new on the seam, by <<rows,the rule for lists>>. The others are in a closed group "Weitere {n} Gemeinden, Unterschied kleiner als eine Fahrt pro Tag", also with both numbers.
-* *A change that comes only from links is not claimed.* A direct trip can go on over a link, where the vehicle gets a new trip number. How completely a file names its links differs from year to year, on some PostAuto lines 4.5 and 20.8 % of the trips. For Zofingen the direct trips from Roggwil rise from 11 to 27 a day, but 14 of the 16 are the same two buses at the same minutes as before, now with a link (audited on Tuesday 10 March 2026 and 9 March 2027). So a change in direct trips counts only if the trips without a link also change by at least one a day in the same direction, and by more than the trips with a link. Up to half of a claimed difference can then still come from links. Otherwise the day says "nicht vergleichbar", and a place without any other change stands under "Nicht vergleichbar": "Ein Fahrplan nennt öfter als der andere, dass eine Fahrt ohne Umsteigen weitergeht. Ob es wirklich mehr oder weniger direkte Fahrten gibt, wissen wir nicht." Both numbers stay visible.
-* *Which comparison leads?* The final timetable, once it exists. The draft then moves to block 5. During a consultation there is no final timetable and the draft leads.
-* *Block 5 joins two files.* It appears only if both have the same `bfs_nr`, `status_date` and `old.file_hash`. Otherwise two different old years would be compared.
-* *Block 7 starts with the stops.* "Abfahrten pro Haltestelle" has one row per stop, old and new on the seam, for each day type. The rows follow <<rows,the rule for lists>>. Closed group at the end: "Weitere {n} Haltestellen, Unterschied kleiner als eine Abfahrt pro Tag". Notes in a row: "Keine Abfahrten mehr" and "Neu mit Abfahrten". Below: "Eine Haltestelle zählt ganz zu der Gemeinde, in der ihr Mittelpunkt liegt." The sum over the stops equals the total.
-* *Then the line numbers.* A row has the operator and the number that stands on the vehicle, with the departures per day in {G}, old and new on the seam. It is counted at the stops, so it does not depend on which old line became which new one. This answers what a resident asks: does my number still stop here? The rows follow <<rows,the rule for lists>>. Closed group at the end: "Weitere {n} Linien, Unterschied kleiner als eine Abfahrt pro Tag". Below the list: "Eine Linie kann auch nur eine neue Nummer haben." In an unconfirmed draft both values stand without a difference, and the order is by number. In the preview these rows come from the extra file with the departures. If one operator has a number only in the old timetable and exactly one other operator has the same number and mode only in the new one, both share one row: "{Betrieb alt}, neu {Betrieb neu}". If more than two operators are involved, the rows stay apart. A name without a departure on any day type of both years gets no row.
-* [[rows]]*Rule for lists of stops, lines and direct connections.* A row belongs to the first day type on which its shown values differ by at least one a day. If that is a loss, it stands under "Weniger Abfahrten", else under "Mehr Abfahrten" (block 9: "Weniger direkte Fahrten", "Mehr direkte Fahrten"), the largest difference on top. Each list shows five rows. The rest is in a closed group "Weitere {n} mit weniger Abfahrten" or "Weitere {n} mit mehr Abfahrten". Two lists, because one list with five rows would hide either every gain or every loss. A list without a row is left out. An unconfirmed draft has one list without a direction, ordered by name or number, because the direction would be a claim.
-* *On a phone* a row of such a list shows the day type to which it belongs, old and new on the seam, and the difference. The other day types are in a closed group in the row, "Samstag und Sonntag". If a day type changes in the other direction by at least one, all three are open. The review measured rows of about 200 px, so ten rows filled three screens. A desktop shows all three day types. "{A}" and "{N}" stand above every list.
-* *The events of block 7* are grouped by line, one closed group per line: "Linie 999, Testbus: 3 Einträge". An entry is one event, not one trip, so the word "Fahrten" is not used for this count.
-* *A metric that is not in the file* gets no row, one with the state `unknown` gets a row that says so. *Every number* is a button that opens its source rows (`evidence_file`). A missing evidence file stops the build. If the preview data has none, the owner must allow that explicitly, and such a build may not be published.
-* *No percentages.* Small villages have few departures, and no rule for a large enough base has been measured.
-* *The wireframes* use invented numbers.
-
-----
-PHONE, 360 px                        DESKTOP, 1100 px
-Fahrplan-Diff              Suche     Fahrplan-Diff     Suche   So funktioniert es   Quellen
-Testwil                              Testwil                 2026, Stand 10. Dezember 2025
-Kanton Thurgau                       Kanton Thurgau          2027, Stand 10. Dezember 2026
-Von Montag bis Freitag               Von Montag bis Freitag 8 Abfahrten
-8 Abfahrten weniger pro Tag          weniger pro Tag
-Im Schnitt sind es 34 statt 42.      Im Schnitt sind es 34 statt 42. Am
-Am Samstag und Sonntag sind es       Samstag und Sonntag sind es gleich viele.
-gleich viele.
-(o) Mo-Fr   ( ) Sa   ( ) So          Montag bis Freitag     Samstag           Sonntag
-          2026 : 2027                    2026 : 2027      2026 : 2027      2026 : 2027
-            42 : 34                        42 : 34          20 : 20          12 : 12
-         05.12 : 05.12                #######:=====+-+    ####:====          ###:===
-06  ###########:========+--+          #######:=====| |    ####:====          ###:===
-12  ##########-:========|  |          #######:=====| |    ####:====          ###:===
-15  ##########\:========|  |          #######:-----+-+    ####:====          ###:===
-18  ###########\========|  |          Links 2026, rechts 2027. ...
-21  ###########:========|  |         ----------------------------------------------------------
-    ###########: 21.40  |  |         Was sich ändert
-    ###########:--------+--+         999 Testbus            42 : 34       8 weniger
-         22.40 :                     Linie 999, Testbus: 3 Einträge                          v
-Links 2026, rechts 2027. ...         ----------------------------+-----------------------------
-Was sich ändert                      Was der Entwurf zeigte      | 7 von 7 Linien
-  999 Testbus                        (small draft graphic)       | sicher zugeordnet
-            42 : 34  8 weniger       Dieser Rückgang kam nicht   | 999 Testbus
-Was der Entwurf zeigte        v      ----------------------------+-----------------------------
-7 von 7 Linien sicher zugeordnet
-Alle Zahlen                                              2026 : 2027       Unterschied
-  Letzte Abfahrt                     Letzte Abfahrt     22.40 : 21.40      60 Minuten früher
-         22.40 : 21.40               ----------------------------------------------------------
-         60 Minuten früher           Direktverbindungen: weg / neu / nicht vergleichbar / gleich
-Quellen, Datenstand, Hinweis         Quellen, Datenstand, Hinweis
-# old   = new   : seam   +--+ outline of the old year   - departure gone   \ departure moved
-----
-
 == Words
 
-Rules: Swiss spelling with "ss", "Sie" where a form of address is needed, short main clauses. Clock times as "22.30 Uhr", after midnight as "00.15 Uhr (nach Mitternacht)". Departures per day are `value / dates_total` with one decimal, and without the decimal if it is zero. If both sides are 100 or more, both are rounded to whole numbers. A difference is always calculated from the two shown values. Thousands as 4’012. The day types are "Montag bis Freitag", "Samstag" and "Sonntag", with the note "Feiertage sind nicht enthalten, ausser sie fallen auf einen Sonntag." If the first departure of a day belongs to a trip that began before the start of the operating day, it says "(Fahrt aus der Nacht davor)": the night bus N79 in Opfikon runs across the cut at 04:29. The number of departures always has this explanation in the caption: "Gezählt wird jede Abfahrt an jeder Haltestelle in {G}. Ein Bus, der hier an drei Haltestellen hält, zählt dreimal." Without it, 226 departures on one bus line with eight stops read like 226 buses.
-
-=== Main statement
-
-The first row that fits wins. The direction comes from the shown departures per day of the three day types. In a final comparison each day type has its own direction. A day type counts as fewer or more if the two values differ by at least one departure a day. If none does, the direction is "almost equal". One departure a day is a trial limit for the preview, see <<open,open decisions>>. `service_ended` counts as fewer, `service_started` as more. An unconfirmed draft has no `change`. There the site compares `value / dates_total` of both sides, uses the result only to choose the row, and shows no difference.
-
-[%header,cols="3,3,5"]
-|===
-|Condition |Headline |Sentence below
-|`no_stop` |"Keine Haltestelle in {G}" |"In dieser Gemeinde liegt keine Haltestelle. Haltestellen in Nachbargemeinden zählen wir hier nicht."
-|`unchanged` |"Keine Änderung gefunden" |"Alle {n} Linien sind verglichen. Alle Werte auf dieser Seite sind gleich wie {A}." For one line the first sentence is "Die einzige Linie ist verglichen."
-|`unchanged_where_comparable` |"Keine Änderung auf den vergleichbaren Linien" |"Nicht vergleichen können wir: {Linien}."
-|Draft, `not_confirmed`, both values there, fewer |"Der Entwurf zeigt weniger Abfahrten, nicht bestätigt" |"Im Entwurf können Linien oder Fahrten fehlen. Ob das Angebot wirklich kleiner wird, ist offen."
-|The same, more |"Der Entwurf zeigt mehr Abfahrten, nicht bestätigt" |"Ob diese Abfahrten wirklich kommen, ist offen. Der Entwurf kann noch ändern."
-|The same, mixed or almost equal |"Der Entwurf zeigt je nach Tag mehr oder weniger Abfahrten, nicht bestätigt", or "Der Entwurf zeigt fast gleich viele Abfahrten, nicht bestätigt" |"Im Entwurf können Linien oder Fahrten fehlen."
-|Draft, `confirmed`, comparable |"Weniger Abfahrten im Entwurf, bestätigt" (or "Mehr") |"Für alle bisherigen Linien liegt eine Bestätigung vor, die letzte vom {on}. Der Entwurf kann noch ändern."
-|`not_comparable` |Draft: "Mit diesem Entwurf nicht vergleichbar". Final: "Diese zwei Fahrpläne sind nicht vergleichbar" |{reason}, then "Die Werte für {A} stehen unten."
-|`changed`, total not comparable |"Änderungen gefunden, Gesamtzahl nicht vergleichbar" |{reason}
-|`changed`, no service left on any day type |"Keine Abfahrten mehr im Fahrplan {N}" |"{A} waren es von Montag bis Freitag im Schnitt {a} pro Tag." (first day type that had service)
-|`changed`, and at least one stop has at least one departure a day fewer or more |The stop with the largest loss: "{Haltestelle}: {d} Abfahrten weniger pro Tag", on a Saturday "{Haltestelle}: am Samstag {d} Abfahrten weniger" |See <<stops,below>>
-|`changed`, and a place loses (or gains) more direct trips a day than that stop, or no stop changes that much |The place: "Nach {Ort}: {d} direkte Fahrten weniger pro Tag", on a Saturday "Nach {Ort}: am Samstag {d} direkte Fahrten weniger" |See <<stops,below>>
-|`changed`, no stop and no place changes that much, the total does |The first such day type with its difference: "Von Montag bis Freitag {d} Abfahrten mehr pro Tag", "Am Samstag {d} Abfahrten weniger", "Am Sonntag 1 Abfahrt weniger" |"Im Schnitt sind es {b} statt {a}." Then the other day types in one sentence: "Am Samstag sind es 21 mehr, am Sonntag gleich viele." If the shown values differ by less than one: "fast gleich viele".
-|`changed`, almost equal |"Fast gleich viele Abfahrten wie {A}" |"Der Unterschied ist an jedem Tag kleiner als eine Abfahrt." If `changes` has a named event or `unexplained` is there, then also "Was sich ändert, steht weiter unten." If neither, then "Er kann daher kommen, dass die zwei Jahre nicht gleich viele Montage oder Freitage haben."
-|===
-
-*Why the headline names a number.* Ostermundigen goes from 4,451 to 4,454 departures on a weekday. "Mehr Abfahrten als 2026" is true and still misleads. A number lets readers judge the size themselves, and no limit for "a lot" has to be invented. An unconfirmed draft keeps its headline without a number, because the number would be a claim.
-
-[#stops]
-*Why the headline names a stop.* A total adds things that nobody can swap for each other. In Thal it rises by one departure a day: Staad SG loses 34 trains and an existing bus gets a new stop with 37 departures. In Opfikon it rises by 28, while Glattbrugg, Oberhusen falls from 122 to 1 and Glattbrugg, Halden, about 80 m away, rises from 24 to 145. People use one stop, not a municipality.
-
-* Of the day types Monday to Friday, Saturday and Sunday, the first one counts on which a stop loses at least one departure a day. The stop with the largest loss leads. If no stop loses, the first day type with a gain counts and the largest gain leads: "{Haltestelle}: {d} Abfahrten mehr pro Tag".
-* The sentence below: "Von Montag bis Freitag sind es {b} statt {a}." Without any departure left: "Von Montag bis Freitag fährt dort nichts mehr ab, {A} waren es {a}." For a stop that had none: "Von Montag bis Freitag fuhr dort {A} nichts ab."
-* If a stop lost, the largest gain on the same day type follows: "Am meisten dazu kommen in {Haltestelle}: {d}."
-* Then the total: "In ganz {G} sind es {b} statt {a}." The other day types stand in the graphic.
-* *A place can lead instead.* In Ostermundigen the largest loss at a stop is one departure a day of 705, while 223 direct trips a day to Köniz are gone. So if, on the same day type and in the same direction, a place changes by more direct trips than the leading stop by departures, the place leads. Without such a stop, the places are searched in the same order: first a loss from Monday to Friday, on Saturday, on Sunday, then a gain. The sentence: "Von Montag bis Freitag sind es {b} statt {a}.", without any left "Von Montag bis Freitag fährt dorthin nichts mehr direkt, {A} waren es {a}.", for a new one "Von Montag bis Freitag fuhr {A} nichts direkt dorthin." Then "In ganz {G} sind es {b} statt {a} Abfahrten."
-* *Places with the same two numbers* share the sentence, because a train serves them all: "Männedorf und Stäfa", from three on "Baden und 6 weiteren Gemeinden", the first in the alphabet.
-* The name of a stop is the one in the new timetable, else the old one. Both years are joined by the stop number.
-
-A named event is every type except `not_in_draft` and `nearest_trip_differs`. Between two final timetables `changed` does not need one: a number can also differ because a line match is uncertain. Block 7 then has the departures per line number and the sentence for `unexplained`, and no groups of events.
-
-*A second sentence names numbers that are gone or new.* If a line number had at least one departure a day in {G} on some day type and has none on any day type in the other timetable, a second paragraph below the headline says so: "Nicht mehr in {G}: Linie S5 (35 pro Tag, Montag bis Freitag)." and "Neu in {G}: Linie S13 (1 pro Tag, Montag bis Freitag)." In an unconfirmed draft: "Im Entwurf nicht in {G}: Linie 10 (2’893 pro Tag, Montag bis Freitag)." The amount belongs to the first day type with at least one departure a day, for a Saturday "(12 am Samstag)". Without it, one new train a day reads as if it made up for 35 that are gone, and nobody sees that line 11 has as many departures as line 50 had. The limit is the same trial value of one departure a day. It keeps out a replacement bus on three days of the year. The number is compared across all operators, because a resident reads the number and not the operator. Tram 12 in Opfikon has 888 departures a day in both years, first with Verkehrsbetriebe Zürich, then with Verkehrsbetriebe Glattal. It is neither gone nor new. Two real cases show why it is needed. In Thal the total rises although the S5 no longer stops there, because a bus got one more stop. In Ostermundigen the total hardly moves while line 10 becomes line 15.
-
-In a final comparison the paragraph ends with the direct connections that are gone or new on all three day types and had, or have, at least one direct trip a day on one of them: "7 Gemeinden sind nicht mehr ohne Umsteigen erreichbar." and "2 Gemeinden sind neu ohne Umsteigen erreichbar." Of the places that can still be reached, those that fall below one direct trip a day come next: "Fast keine direkten Fahrten mehr nach Gossau (SG): 0.4 statt 18.3 pro Tag.", with "Ebenso nach {n} weiteren Gemeinden." if there are more. Then the one with the largest loss of at least one a day: "Weniger direkte Fahrten nach Rorschach: 123 statt 142 pro Tag." Without this order Rorschach would hide Gossau. A place that already stands in the headline is left out.
-
-"Am Samstag ist es 1 mehr" is the singular. A line with less than 0.05 departures a day says "unter 0.1", because "kein Angebot" would be wrong. A day type without service in both years is left out of the sentence. If service ends or starts on the first day type with a change, the headline names the difference. If that difference is shown as 0, the sentence about the service becomes the headline.
-
-A sentence for a day type without service says "Am Samstag fährt {N} nichts mehr.", for a new one "Am Samstag gibt es neu Abfahrten."
-
-=== Look back at the draft (block 5, purpose `backtest`)
-[%header,cols="3,3,5"]
-|===
-|Draft, then final |Headline |Sentence below
-|A line number has at least one departure a day in the final timetable and none in the draft |"Im Entwurf fehlten {n} Linien, die {N} fahren", or "Im Entwurf fehlte eine Linie, die {N} fährt" |"Nicht enthalten im Entwurf vom {published_on}: {Linien}. Ob sie noch nicht geplant waren oder nur in der Datei fehlten, sagen die Daten nicht."
-|Fewer, then almost equal |"Dieser Rückgang kam nicht" |"Der Entwurf vom {published_on} zeigte weniger Abfahrten als {A}. Der definitive Fahrplan hat fast gleich viele. Warum, sagen die Daten nicht."
-|Fewer, then more |"Dieser Rückgang kam nicht" |"Der Entwurf vom {published_on} zeigte weniger Abfahrten als {A}. Der definitive Fahrplan hat nicht weniger. Warum, sagen die Daten nicht."
-|The same direction in both |"Auch der definitive Fahrplan hat weniger Abfahrten", or "mehr Abfahrten" |"Die Zahlen können sich trotzdem unterscheiden."
-|More, then almost equal |"Die zusätzlichen Abfahrten kamen nicht" |"Der definitive Fahrplan hat fast gleich viele Abfahrten wie {A}. Warum, sagen die Daten nicht."
-|More, then fewer |"Die zusätzlichen Abfahrten kamen nicht" |"Der definitive Fahrplan hat nicht mehr Abfahrten als {A}. Warum, sagen die Daten nicht."
-|===
-
-In every other case the headline is "Was der Entwurf zeigte", with both values and no conclusion. "Warum, sagen die Daten nicht" stays. A planned cut may have been withdrawn, and the file may have been incomplete. The audit cannot tell the two apart. That one line replaces another is not in the schema, so the page does not say it. The first row comes first because "Dieser Rückgang kam nicht" is unfair where the file was incomplete: for Opfikon the draft had 247 of 7,801 departures, and nobody had announced such a cut. It names only numbers that really run in the final timetable.
-
-=== Unknown is not "no service"
-[%header,cols="2,3,3,3"]
-|===
-|State |Word |Sentence |Look
-|`no_service` |"kein Angebot" |"An diesem Tag fährt nichts." |Empty paper beside the seam
-|`unknown` |"unbekannt" |"Die Daten sagen dazu nichts." |The whole side is hatched, because any value is possible
-|Not confirmed |"nicht bestätigt" |Reason and open lines |Broken marks. For the plain field a dashed outline without a fill
-|===
-
-Never "0", "–", "k. A." or an empty cell for any of the three.
-
-=== Canton, search and errors
-[%header,cols="3,4,5"]
-|===
-|Situation |Headline |Sentence below
-|Canton takes no comments (later) |"Der Kanton {K} nimmt für diese Linien keine Stellungnahmen entgegen" |"Nächste Möglichkeit: {next_window}. Quelle, geprüft am {checked_on}."
-|Canton unchecked (later) |"Verfahren noch nicht geprüft" |"Wir wissen nicht, ob der Kanton {K} Stellungnahmen entgegennimmt. Auskunft gibt oev-info.ch."
-|Canton takes comments (later) |"Stellungnahme möglich ab {opens_on}", "bis {closes_on}", or "Frist am {closes_on} abgelaufen" |"Sie geben sie auf dem offiziellen Formular ein, nicht hier."
-|Search field empty |"Geben Sie eine Gemeinde ein" |"Oder wählen Sie eine aus der Liste."
-|No match in the preview |"«{Eingabe}» ist nicht in der Liste" |"Diese Vorschau enthält erst {n} Gemeinden. Suchen Sie den Namen der Gemeinde, nicht der Haltestelle."
-|Former name |"{former.name} gehört heute zu {G}" |For a split: "{former.name} wurde aufgeteilt." and all successors
-|Source rows are loading |"Quellenzeilen werden geladen" |A bar for the part that has arrived
-|Source rows do not load |"Die Quellenzeilen konnten nicht geladen werden" |"Die Zahl ist davon nicht betroffen." Button: "Nochmals laden"
-|===
-
-=== Labels for codes
-
-* *Reasons:* `source_missing` "Für ein Jahr fehlen die Daten.", `outside_draft_coverage` Draft: "Mindestens eine Linie ist nicht im Entwurf." Final: "Mindestens eine Linie fehlt in den neuen Daten.", `trips_may_be_missing` "Im Entwurf können Fahrten fehlen.", `replacement_not_in_draft` "Eine Linie, die eine alte ersetzt, fehlt im Entwurf.", `unconfirmed` "Mindestens eine Linie ist nicht bestätigt.", `low_match_confidence` "Eine Linie können wir nicht sicher zuordnen.", `interval_only_in_one_feed` "Ein Fahrplan nennt Abfahrten, der andere nur einen Takt.", `link_only_in_one_feed` "Nur ein Fahrplan nennt, dass die Fahrt ohne Umsteigen weitergeht.", `differs_between_dates` "Der Wert ist von Tag zu Tag zu verschieden.".
-* *Coverage of a line:* `complete` Final: "sicher zugeordnet". Draft: "bestätigt am {on}"; `unconfirmed` "im Entwurf, nicht bestätigt"; `trips_may_be_missing` "im Entwurf, Fahrten können fehlen"; `replacement_not_in_draft` "Ersatzlinie fehlt im Entwurf"; `absent_voluntary` "nicht im Entwurf, wie in früheren Jahren"; `absent_unexplained` Draft: "nicht im Entwurf". Final: "nicht in den Daten"; `line_match_uncertain` "Zuordnung unsicher"; `null` "neu in den Daten", in a draft with "nicht bestätigt".
-* *Events:* `trip_removed` "Fahrt fällt weg", `trip_replaced` "Fahrt ersetzt, andere Zeit", `trip_added` "Neue Fahrt", `trip_shifted` "Fahrt zu anderer Zeit", `trip_faster` "Fahrt dauert weniger lang", `trip_slower` "Fahrt dauert länger", `trip_dates_moved` "Fahrt an anderen Tagen", `trip_extended` "Fahrt auf längerer Strecke", `trip_shortened` "Fahrt auf kürzerer Strecke", `call_removed` "Halt fällt weg", `call_added` "Neuer Halt", `call_use_changed` "Ein- und Aussteigen geändert", `through_running_added` "Neu ohne Umsteigen", `through_running_removed` "Neu mit Umsteigen", `line_removed` "Linie fällt weg", `line_added` "Neue Linie", `line_renumbered` "Linie mit neuer Nummer", `stop_closed` "Haltestelle aufgehoben", `stop_opened` "Neue Haltestelle", `stop_moved` "Haltestelle verschoben", `stop_renamed` "Haltestelle mit neuem Namen", `not_in_draft` "Nicht im Entwurf enthalten", `nearest_trip_differs` "Nächste Fahrt im Entwurf zu anderer Zeit". In a draft, a new trip or line also carries "nicht bestätigt". Every event says on how many dates: "an {dates_affected} von {dates_compared} Tagen", with the day type. Without it, "Linie EXT fällt weg" hides that this was one train on one night. A whole line that runs only on some dates is not called new or gone: "Fährt nur an {dates_affected} von {dates_compared} Tagen", for the old year "Fuhr {A} nur an {dates_affected} von {dates_compared} Tagen". `unexplained`: "Welche einzelnen Fahrten wegfallen oder neu sind, zeigen wir noch nicht." The count stays in the file. On the page nobody could check it.
-
-== The main graphic: the day on both sides of the seam
-
-*Why this form.* The eye finds broken symmetry without counting. Time runs downwards, so a phone has room for the whole day.
-
-* *Vertical axis:* clock time, earlier at the top. It covers the full hours around the first and last departures of all day types and comparisons on the page, so switching the day does not move the scale. A label every three hours.
-* *Horizontal axis:* departures per day, from zero at the seam outwards, mirrored. One scale per page, up to the largest value. Two pages cannot be compared by width, and the caption does not invite it.
-* *Field:* one plain area per side. Its top edge is the first departure, its bottom edge the last, its width the departures per day. It has no pattern of lines, because a line would look like a departure that we do not have.
-* *Outline of the old year:* mirrored onto the new side. The gap between outline and field is the difference. It is drawn only if `comparable` is true for departures, first and last departure, for a loss and a gain alike. An unconfirmed draft gets no outline, because the outline is a claim.
-* *Event marks:* in a narrow lane on each side of the seam, at the true minute. If an event affects only some dates, the mark has half the length. Events without a time are only in the list, and the caption gives their number.
-* *Labels:* year and departures per day above each side, first and last time at the edges of each field.
-
-[%header,cols="2,4,4"]
-|===
-|State |Condition |Drawing
-|Kept |`comparable`, field and outline overlap |Filled on both sides, same shape
-|Gone |`comparable`, outline larger than the new field. Event `trip_removed` or `call_removed` with `old_time_s` |White gap inside the outline. Short line in the left lane
-|New |New field larger than the outline. Event `trip_added` or `call_added` with `new_time_s` |Field beyond the outline. Short line in the right lane
-|Moved |`trip_shifted` with both times |Line across the seam from the old minute to the new one. The steeper, the larger the shift
-|Not confirmed |`confirmation` is `not_confirmed` and the value is there |New side: dashed outline, no fill, "nicht bestätigt" inside. `not_in_draft`: dotted line in the left lane
-|Final, but not comparable |`comparable` is false, both values there |Both fields filled, no outline of the old year, {reason} below
-|Unknown |`state` is `unknown` |Hatching over the whole side, "unbekannt"
-|No service |`state` is `no_service` |Nothing but the seam, "kein Angebot"
-|===
-
-* *At 360 px.* 328 px are usable: 36 for the hours, 124 for each field, 20 for each lane. Height about 420 px, text at least 14 px. One day type is visible, chosen with three radio buttons. Without a script, and in print, all three stand below each other. On a desktop the same drawing stands three times in a row, so only one size has to be built. At about 20 px per hour a shift of five minutes is under 2 px. The list and the table carry it.
-* *Caption:* "Links {A}, rechts {N}. Je breiter die Fläche, desto mehr Abfahrten pro Tag. Oben ist die erste Abfahrt, unten die letzte. Wie sich die Abfahrten über den Tag verteilen, zeigt die Fläche nicht." A symmetrical drawing is never called "unchanged", because a departure at noon can move without changing the shape. Only `headline` says that.
-* *Without colour.* Side, fill, dashes, hatching and words carry every state. The colours only repeat them. A black and white print must stay readable.
-* *With a screen reader.* The drawing is one image with one generated sentence: "Montag bis Freitag in {G}. Fahrplan {A}: {a} Abfahrten pro Tag, erste um {t1}, letzte um {t2}. Fahrplan {N}: {b} Abfahrten pro Tag, erste um {t3}, letzte um {t4}." Each state replaces its part with the words above. The same values stand in a real table (block 8) and the marks in the list (block 7).
-
-=== Does the schema deliver this?
-
-Yes for fields, outline and states. Only partly for the marks. *No for a drawing of every departure*, which would be the better graphic: the municipality file has totals, first and last times, but no list of departures. The evidence file has times, but the contract asks for only one row per side, so it may not hold all departures and must not be drawn.
-
-* *Decision for the preview, 31 December 2026:* the preview gets one more file per municipality and comparison, outside the contract. It lists for each day type and side every minute with a departure, and on how many dates it holds. The drawing then sets one mark per departure at its minute and stacks marks of the same moment outwards from the seam. The two sides are drawn independently, so no mark says "gone" or "new": that would need the matching of trips. Many marks merge into an area by themselves. Without the file the plain field is drawn. If the drawing proves itself, the list goes into the contract. The caption is then "Links {A}, rechts {N}. Jeder Strich ist eine Abfahrt. Kürzere Striche fahren nicht an allen Tagen. Je breiter, desto mehr Abfahrten um diese Zeit." Where the marks touch each other, a sentence follows the one about the marks: "Hier sind es so viele, dass die Striche ineinander übergehen." The words that link:design-system.adoc[the design system] lists as proposals are accepted.
-* *If first or last departure is missing or unknown on one side:* mirrored bars without a time axis, one row per day type, and "Erste und letzte Abfahrt sind unbekannt." No invented length of the day.
-* *Later:* the plain field becomes one line per departure at its minute. This needs a new list per day type and side: `time_s`, number of dates, kept, gone, new or moved, and evidence. It must not be counts per hour: a bus that moves from 08:59 to 09:01 would look like a loss in one hour. This is why link:../parts/municipal.adoc[the municipal design] forbids counts per time band. A town like Ostermundigen has thousands of departures a day, where the lines merge into an area. The file size has to be measured first.
+Rules: Swiss spelling with "ss", "Sie" where a form of address is needed, short main clauses. Departures a day are whole numbers, a mean has at most one decimal. A difference is always calculated from the two shown values. Thousands as 4’012. The day types are "Montag bis Freitag", "Samstag" and "Sonntag", on the controls "Mo–Fr", "Sa" and "So".
 
 == Visual direction
 
-*Recommendation: the sheet at the stop is replaced.* A timetable hangs behind glass for a year and fades, and one Sunday in December a fresh one takes its place. Old values are a faded blue, new ones a dark, fresh ink. Neither colour means good or bad. No paper texture, no yellowed look, no imitation of a poster.
-
 * *Mood:* calm and exact, like a well-kept notice from a neighbour, not like an authority or a start-up.
-* *Colour roles* (starting values, contrast on white computed): text `#1B1B1F` (17.2), secondary text `#5B5F66` (6.4), old field `#6F93AB` (3.3, for areas only, never for text), new field `#4A1942`, a dark plum (13.9). Plain white ground, no third colour, no red, green or yellow for values. Whether a Swiss operator uses a similar plum was not checked.
-* *Type:* figures are the content. Needed: tabular figures, clearly different 1 and 7, 6, 8 and 9, a free licence, files on our own server. First candidate: Atkinson Hyperlegible Next, made for low vision. The design step must check in the font file that it has tabular figures, otherwise take Fira Sans. Not Helvetica, not Frutiger, nothing close to the SBB typeface.
-* *Scale and density:* the main statement and the two departure figures are by far the largest text. Airy down to the coverage block, then as dense as a table needs. No cards, no tiles with key figures, no icons beside headings.
-* *The seam:* every pair of old and new values sits on it, also in the table and in the change list.
-* *Map:* the start page is a map, decided by the owner on 1 January 2027, see <<map>>. *Motion, photographs:* none. We have no pictures of these places, and vehicles carry logos. *Dark mode:* later, because "faded" and "fresh" need their own values there.
+* *Colours:* decided for the map, see <<only-map>>. Plain white ground, no third colour, no red and no green. Neither orange nor blue means good or bad.
+* *Type:* figures are the content. Needed: tabular figures, clearly different 1 and 7, 6, 8 and 9, a free licence, files on our own server. Atkinson Hyperlegible Next, made for low vision, has all of it. Not Helvetica, not Frutiger, nothing close to the SBB typeface.
+* *The seam:* in the list every pair of old and new values sits on both sides of one thin line.
+* *Photographs:* none. We have no pictures of these places, and vehicles carry logos. *Dark mode:* later, because the map needs its own values there.
 
-*Rejected: two horizontal strips with a tick per departure, red for gone and green for new.* This is what most people would draw first. It needs the missing list, 20 hours on 328 px leave almost 4 minutes per pixel, and red gives an unconfirmed loss an alarm tone.
-
-*Rejected: a map of the canton, coloured by gain and loss.* It compares municipalities nobody asked to compare. One incomplete draft would colour a whole area as a loss, which is exactly the false story the project exists to prevent. The map of the start page therefore shows single stops, and only two final timetables.
+*Rejected: a map of the canton, coloured by gain and loss.* It compares municipalities nobody asked to compare. One incomplete draft would colour a whole area as a loss, which is exactly the false story the project exists to prevent. The map therefore shows single lines and stops, and only two final timetables.
 
 Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-und-verkehr/oeffentlicher-verkehr/fahrplanwechsel/fpl-wechsel-2026-aenderungen-aargau-20251126.pdf[lists changes per municipality in a PDF]. One web search found no Swiss tool that draws old against new per municipality. That is no proof that none exists.
 
@@ -363,7 +157,7 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 * Coats of arms, operator logos, a Swiss cross, a canton's colours as decoration.
 * Invented numbers, quotes, users or partners. Example data appears only in this document.
 * Alarm: no warning triangles, no red numbers, no "Kahlschlag", "gestrichen", "verliert" or "Abbau". No claim about why an operator changed something.
-* A difference, arrow or old outline beside an unconfirmed draft value. Words such as "Gemeinde", "Kanton" or "öv-info" in the site name.
+* Words such as "Gemeinde", "Kanton" or "öv-info" in the site name.
 
 [#map]
 == The map
@@ -377,12 +171,12 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 * *A normal day.* The number of departures is the median over all dates of the day type, a whole number that really occurs. On four Saturdays in spring 2027 no train runs from Roggwil to Baden. The mean made 17.5 out of 19 and told of a loss that no normal Saturday has.
 * *The year must confirm the normal day.* A stop that is served for half of the year has a median that jumps. Giswil, Emmenrank has 14 departures a weekday from May to October in both years, but the medians are 14 and 0, because the season fills a few weekdays less. So a change of the median counts only if the mean over all dates moves the same way by at least half as much. Otherwise, and if the mean moves by one or more while the median stays, the stop is *uneven*: it stays a grey point and says "Fährt nicht an allen Tagen gleich, darum nicht eingestuft", with both means. The map says how many stops that are. Half is a trial limit. Measured on weekdays: 214 of 2,270 losses fall away, 1,285 of 24,866 stops are uneven. With a third it is 159 losses, with two thirds 334.
 * *A line that moved to a neighbouring stop is no loss.* Bus 781 runs 121 times a day in Opfikon in both years. In 2027 it stops at Halden instead of Oberhusen, 80 m away. If a line loses departures at one stop and gains them at another nearby, the smaller of the two numbers is "moved" and not counted as gone or new. The distance that counts as nearby is measured, not chosen here.
-* *At least one departure a day* must be gone or new, the same trial limit as on the municipality page.
+* *At least one departure a day* must be gone or new, a trial limit, see <<open,open decisions>>.
 * Only two final timetables are compared. A draft never gets a map, because missing lines would look like cuts.
 
 *How it is used.*
 
-* Three day types as on the municipality page. Switching changes the marks and nothing else.
+* Three day types. Switching changes the marks and nothing else.
 * Choosing a municipality or a stop, on the map or in the search field, leads to <<place,the connections from there>>.
 * On a phone the whole country is about 360 px wide. The first tap goes to a canton, the second to a municipality.
 * The address holds the chosen municipality, so it can be shared and the back button works.
@@ -414,13 +208,13 @@ Decided by the owner on 1 January 2027: the rest of the map turns grey, and only
 
 If the filters leave nothing, the page says so and offers "Filter zurücksetzen".
 
-*The list behind the button "Liste"* says the same in words and carries the numbers: first the stops that are gone, then those with fewer trips, then new ones, then more. Each row has the stop, its municipality, trips a day old and new on the seam, and the lines. Five rows per group, the rest closed, as on the municipality page. Stops of one line in one municipality share a row: "Köniz: Zentrum, Schloss, Brühlplatz und Liebefeld".
+*The list behind the button "Liste"* says the same in words and carries the numbers: first the stops that are gone, then those with fewer trips, then new ones, then more. Each row has the stop, its municipality, trips a day old and new on the seam, and the lines. Five rows per group, the rest closed. Stops of one line in one municipality share a row: "Köniz: Zentrum, Schloss, Brühlplatz und Liebefeld".
 
 *Rules against a false loss.*
 
 * The destination is a stop, not a municipality. Ostermundigen keeps 74 trips a day to Köniz, but none to Köniz Zentrum.
 * A stop that is gone while a neighbouring stop within the measured distance is new on the same line has moved. It says "hält neu 80 m weiter" and is not in the list of losses.
-* A destination reached only over a link, where the vehicle goes on under a new number, is not called gone or new. It says "nicht vergleichbar", see the rule for links.
+* A destination reached only over a link, where the vehicle goes on under a new number, is not called gone or new. It says "nicht vergleichbar". How completely a file names its links differs from year to year, on some PostAuto lines 4.5 and 20.8 % of the trips. For Zofingen the direct trips from Roggwil rise from 11 to 27 a day, but 14 of the 16 are the same two buses at the same minutes as before, now with a link (audited on Tuesday 10 March 2026 and 9 March 2027). So a change in direct trips counts only if the trips without a link also change by at least one a day in the same direction, and by more than the trips with a link.
 * *A normal day is a real day.* For each day type and year one date is chosen whose departures at the place come closest to the median over all dates. The page names it: "Gezeigt ist Dienstag, 9. März 2027." Anyone can look up that day in the official timetable.
 * *Both dates lie in the same season.* They are chosen as a pair, at most 21 days apart in the year, the limit of ADR 0004. Chosen one by one, they lay more than 60 days apart on weekdays in 127 of 2,069 municipalities, so a summer boat looked new and a ski bus looked gone.
 * A destination that is missing on the chosen date, but is reached directly from the place on at least half as many dates of that year as in the other year, is not called gone. It belongs to "nicht vergleichbar" with the words "an anderen Tagen direkt erreichbar". The same holds for new ones.
@@ -441,44 +235,27 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 [%header,cols="4,4,2"]
 |===
 |What is missing |Effect until then |Who
-|List of departures with minute and state |Plain field instead of one line per departure |L5, schema
-|Draft values must arrive as `value`, not `unknown`, also when a line is absent. The schema allows both |With `unknown`, the Ostermundigen story has no picture |Data for the preview
-|Which stop `old_time_s` belongs to, if a trip crosses several municipalities |Marks need the time at a stop inside this municipality. Without that promise, draw no marks |Exporter
-|Start of validity of a timetable |The page shows the date of the file, not "gültig ab" |Schema
-|The line that replaces another |Only fixed text on "So funktioniert es" tells the story of lines 10 and 15 |Schema
-|Departures per stop and per line number are in the extra file of the preview |They go into the contract if they prove themselves. Checks from the calls are then needed, as for the totals |L5, schema
-|`comment_procedures` exists only for the purpose `consultation` |Both preview comparisons have none, so block 6 is absent |By design
-|Limit below which a small difference counts as almost equal |One departure a day, a trial value, also for stops and direct trips. Dozwil has 29.5 and 29.7, only because the years have different dates. For a large town the limit matters less since the headline names the number. To settle: distribution of differences, final 2026 to final 2027 |Owner
+|Limit below which a small difference counts as equal |One departure a day, a trial value for stops and for direct trips. To settle: distribution of differences, final 2026 to final 2027 |Owner
 |Distance up to which a stop counts as the neighbour of another |Measured for the map: distances between the two stops of a line that loses at one what it gains at the other |Data, then owner
-|How much of a change in direct trips may come from links |Less than half, a trial value. On the six pages it makes no difference whether the limit is a tenth or a half. To settle: the same count for all municipalities |Owner
+|How much of a change in direct trips may come from links |Less than half, a trial value. In six municipalities it made no difference whether the limit is a tenth or a half. To settle: the same count for all municipalities |Owner
 |The year must confirm at least half of a change (ADR 0010) |Trial limit, measured with a third and two thirds |L5
-|List of regional centres |Destinations in alphabetical order |Owner
 |===
 
 == Checklist for the review
 
-Each question is answered with yes or no. Yes is right. The questions about the municipality page, the main statement and the look back do not apply while these pages are not built.
+Each question is answered with yes or no. Yes is right.
 
 . Does the map fill the window at 1440 x 900 and 360 x 740 px, and does the page itself never scroll?
 . Is nothing on the start page except map, search field, filters, key, small buttons and the bottom line, and is there no sentence?
 . Does the mouse wheel zoom at the pointer?
 . Is the chosen place with its connections never hidden under the controls?
 . Are source, independence and preview note visible without a click?
-
-. Does the municipality page show the main statement and both departure figures at 360 x 740 px without scrolling?
-. Is the old value left of the new one everywhere, also in tables and lists?
-. Do main statement and look back match, letter by letter, the first fitting row in this document?
-. Is every draft value marked as a draft, and does an unconfirmed one show no difference, no arrow and no old outline?
-. Can "unbekannt", "kein Angebot" and "nicht bestätigt" be told apart in a greyscale screenshot by their drawing alone?
-. Does every open line appear by name with its reason?
-. Does Ostermundigen show the final timetable first, and the draft below it with both values?
-. Can every number be found in a municipality file or, on "So funktioniert es", in the audit?
-. Does every number open its source rows with the keyboard, or is the build marked as not publishable?
-. Do the sentence for screen readers and the table give the same values as the drawing?
-. Do the page without a script and the page printed in black and white show statement, coverage, sources and the graphic for all three day types?
-. Does every page carry the independence notice, the source and the data version?
+. Is the old value left of the new one everywhere?
+. Can every number be found in the files of the map?
+. Does the page without a script, and the page printed in black and white, show a map, a list and the sources?
+. Does the help page carry the independence notice, the sources and the data version?
 . Is the site free of logos, coats of arms, crosses, clocks, photographs and warning signs?
 . Does the map compare two final timetables only, and does a stop whose line moved to a neighbouring stop show no loss?
-. Is there no "ß", no percentage on a municipality page, and none of the words listed as alarm?
+. Is there no "ß", and none of the words listed as alarm?
 . Does the browser load nothing from another server and store nothing?
 . Does the build stop with an error for a file that breaks the schema?

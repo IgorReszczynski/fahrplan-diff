@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { inventedFiles, write } from "./invented.ts";
+import { write } from "./invented.ts";
 import { inventedMap } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve } from "./support.ts";
 
 test("without a script the map is a picture with the list by canton and its sources, and no control stands there dead", async () => {
   const root = join(BUILDS, "noscript");
   const out = join(root, "out");
-  const result = await build({ data: write(join(root, "data"), inventedFiles()), map: write(join(root, "map"), inventedMap()) }, out, "9001");
+  const result = await build(write(join(root, "map"), inventedMap()), out);
   assert.equal(result.code, 0, result.output);
   const served = await serve(out);
   const browser = await openBrowser(false, "noscript");

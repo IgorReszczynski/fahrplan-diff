@@ -12,12 +12,11 @@ import tracksSchema from "../schema/map-tracks.schema.json" with { type: "json" 
 import mapSchema from "../schema/map.schema.json" with { type: "json" };
 import { leavingMinutes } from "./direct.ts";
 import { DAY_TYPES } from "./labels.ts";
-import { DataError, ajv, demand, read, type Comparison } from "./load.ts";
 import type { Box, CantonFile, Geometry, MapFile, PlaceFile, SearchFile, StopColumns, Topology } from "./map-types.ts";
 import { LEFT_OUT, countsByMunicipality, isMark, changeAt } from "./marks.ts";
 import { sectionOf, sectionsWithGaps, type LinkFile, type NetworkIndex, type RoadFile, type SectionFile, type TrackFile } from "./network.ts";
+import { DataError, ajv, demand, read } from "./read.ts";
 import { arcsOf } from "./topology.ts";
-import type { Side } from "./types.ts";
 
 export interface MapData {
   root: string;
@@ -30,7 +29,6 @@ export interface MapData {
   network: NetworkIndex;
 }
 
-const SIDES: Side[] = ["old", "new"];
 const SAME_SEASON_DAYS = 21;
 const DAY_MS = 86_400_000;
 const DAYS_IN_YEAR = 365;
@@ -238,17 +236,6 @@ function checkPlace(path: string, bfs: number, stops: StopColumns, place: PlaceF
   });
 }
 
-function checkFeeds(path: string, map: MapFile, comparisons: Comparison[]): void {
-  const feeds = comparisons.flatMap(({ file }) => SIDES.map((side) => file.timetables[side]));
-  for (const side of SIDES) {
-    const feed = map.timetables[side];
-    const known = feeds.find(({ file_hash }) => file_hash === feed.file_hash);
-    demand(known !== undefined, path, `der Fahrplan ${feed.timetable_year} (${feed.file_hash}) kommt in keiner Gemeindedatei vor`);
-    demand(known.kind === "final", path, `der Fahrplan ${feed.timetable_year} ist ein Entwurf, die Karte vergleicht nur definitive Fahrpläne`);
-    demand(known.timetable_year === feed.timetable_year && known.published_on === feed.published_on, path, `der Fahrplan ${feed.timetable_year} hat in den Gemeindedateien ein anderes Jahr oder Datum`);
-  }
-}
-
 function checkListing(root: string, expected: Set<string>): void {
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;
@@ -258,7 +245,7 @@ function checkListing(root: string, expected: Set<string>): void {
   for (const name of expected) demand(existsSync(join(root, name)), join(root, name), "fehlt");
 }
 
-export function loadMap(folder: string | undefined, comparisons: Comparison[]): MapData {
+export function loadMap(folder: string | undefined): MapData {
   if (!folder) throw new DataError("FAHRPLAN_MAP fehlt. Die Variable nennt den Ordner mit map.json, stops.json, search.json und den Grenzen.");
   const root = resolve(folder);
   const at = (name: string) => join(root, name);
@@ -276,7 +263,6 @@ export function loadMap(folder: string | undefined, comparisons: Comparison[]): 
   ];
   checkListing(root, new Set(files));
   checkMap(at("map.json"), map);
-  checkFeeds(at("map.json"), map, comparisons);
   const stops = read<StopColumns>(at("stops.json"), validators.stops);
   checkStops(at("stops.json"), stops, map);
   const names = checkCantons(root, map, stops);

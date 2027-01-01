@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
-import { inventedFiles, write } from "./invented.ts";
+import { write } from "./invented.ts";
 import type { CantonFile, PlaceFile } from "../src/lib/map-types.ts";
 import { HALTS, withLeftOut } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
@@ -33,7 +33,7 @@ let page: Page;
 let problems: string[] = [];
 
 before(async () => {
-  const result = await build({ data: write(join(root, "data"), inventedFiles()), map: write(join(root, "map"), files()) }, out, "9001");
+  const result = await build(write(join(root, "map"), files()), out);
   assert.equal(result.code, 0, result.output);
   served = await serve(out);
   browser = await openBrowser(true, "stop-panel", 1, true);

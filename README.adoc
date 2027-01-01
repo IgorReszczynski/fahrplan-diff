@@ -51,12 +51,12 @@ Every source with its terms and attribution is in link:LICENCES.md[LICENCES.md].
 uv run pytest
 ----
 
-The website needs Node 26 and, for its tests, an installed Chrome. The tests use an invented data set. A build reads the files described in `contracts/publish/` from the folder in `FAHRPLAN_DATA` and the files of the map from the folder in `FAHRPLAN_MAP`, described in `site/src/schema/`. It stops when a folder is missing or a file is invalid. A build for the public website also gets `FAHRPLAN_PUBLIC=1` and its address in `FAHRPLAN_ADDRESS`, for example `https://fahrplan.example`. Shared links need it, so the build stops without it.
+The website needs Node 26 and, for its tests, an installed Chrome. The tests use an invented data set. A build reads the files of the map, described in `site/src/schema/`, from the folder in `FAHRPLAN_MAP`. It stops when the folder is missing or a file is invalid. A build for the public website also gets `FAHRPLAN_PUBLIC=1` and its address in `FAHRPLAN_ADDRESS`, for example `https://fahrplan.example`. Shared links need it, so the build stops without it.
 
 [source,sh]
 ----
 cd site
 npm ci --ignore-scripts
 npm test
-FAHRPLAN_DATA=/path/to/data FAHRPLAN_MAP=/path/to/map npm start
+FAHRPLAN_MAP=/path/to/map npm start
 ----

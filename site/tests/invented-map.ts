@@ -31,7 +31,7 @@ const OTHERS: { bfs_nr: number; name: string; canton: Canton }[] = [
   { bfs_nr: 9051, name: "Ohnehalt", canton: "GR" },
 ];
 export const WITHOUT_STOPS = [9006, 9051];
-export const MUNICIPALITIES = [...PLACES.map(({ bfs_nr, name, canton }) => ({ bfs_nr, name, canton })), ...OTHERS];
+export const MUNICIPALITIES = [...PLACES, ...OTHERS];
 
 const same: Days = [20, 10, 5];
 const quiet = (bfs: number, name: string, x: number, y: number): Halt => ({ bfs, name, at: [x, y], old: same, new: same });
@@ -294,13 +294,12 @@ export function inventedMap(): Map<string, unknown> {
     return [Math.min(...corners.map(([x]) => x)), Math.min(...corners.map(([, y]) => y)), Math.max(...corners.map(([x]) => x)) + CELL, Math.max(...corners.map(([, y]) => y)) + CELL];
   };
   const inCanton = (code: Canton) => MUNICIPALITIES.filter(({ canton }) => canton === code).map(({ bfs_nr }) => bfs_nr);
-  const feed = ({ timetable_year, published_on, file_hash }: (typeof FEEDS)[keyof typeof FEEDS]) => ({ timetable_year, published_on, file_hash });
   const map: MapFile = {
     schema_version: "1",
     notice: NOTICE,
     data_version: VERSION,
     comparison_id: "alt-definitiv",
-    timetables: { old: feed(FEEDS.old), new: feed(FEEDS.final) },
+    timetables: FEEDS,
     boundaries: { edition: "erfunden", credit: "©swisstopo" },
     sources: [{ id: "erfunden", attribution: "Quelle: erfunden", url: "https://data.example", terms_url: "https://data.example/terms" }],
     checked_by_hand: 0,
