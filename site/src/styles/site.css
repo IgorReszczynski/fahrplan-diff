@@ -1625,14 +1625,12 @@ h1.statement + .sentence {
   }
 
   .strip,
-  .more-filters,
   .place-filters {
     display: flex;
     gap: var(--space-1);
   }
 
-  .strip,
-  .more-filters {
+  .strip {
     min-width: 0;
     padding: var(--space-1);
     overflow: auto hidden;
@@ -1665,12 +1663,6 @@ h1.statement + .sentence {
   .filters select {
     max-width: 11rem;
     padding-right: 0.3rem;
-  }
-
-  .more-filters {
-    grid-column: 1 / -1;
-    justify-self: start;
-    max-width: 100%;
   }
 
   .map-bar :focus-visible,
@@ -1785,45 +1777,55 @@ h1.statement + .sentence {
     pointer-events: none;
   }
 
-  .stop-name {
-    font-weight: var(--bold);
-  }
-
-  .stop-numbers {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 0.75em;
-  }
-
-  .stop-numbers .fewer {
-    color: var(--old-text);
-  }
-
-  .stop-numbers .more {
-    color: var(--new);
-  }
-
-  .stop-label button {
-    min-height: var(--target);
+  .station-link {
     padding: 0;
     border: 0;
     background: none;
     color: inherit;
     font: inherit;
+    text-align: inherit;
     text-decoration: underline;
-    pointer-events: auto;
+    cursor: pointer;
   }
 
-  .list-panel {
-    position: absolute;
-    z-index: 1;
-    display: none;
+  .list-panel,
+  .more-filters {
+    position: fixed;
+    z-index: 3;
     inset: auto 0 0;
-    height: 50%;
+    max-height: 70dvh;
     padding: 0 var(--space-4) var(--space-4);
     border-radius: var(--round) var(--round) 0 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  .list-panel {
+    display: none;
+  }
+
+  .more-filters h2 {
+    font-size: var(--text-l);
+  }
+
+  .more-filters h2:focus {
+    outline: none;
+  }
+
+  .more-filters select,
+  .more-filters [data-reset] {
+    display: block;
+    width: 100%;
+    max-width: none;
+    margin-top: var(--space-2);
+  }
+
+  .more-filters [hidden] {
+    display: none;
+  }
+
+  .map[data-window] .region-box {
+    display: none;
   }
 
   .list-panel.open {
@@ -1837,7 +1839,8 @@ h1.statement + .sentence {
     margin: var(--space-1) calc(var(--space-1) - var(--space-4)) 0 0;
   }
 
-  .list-panel h2 {
+  .list-panel h2,
+  .more-filters h2 {
     padding-top: var(--space-2);
   }
 
@@ -1878,10 +1881,9 @@ h1.statement + .sentence {
     display: none;
   }
 
-  .listed .map-buttons,
+  .map[data-window] .map-buttons,
   .map:has(.region-box.open) .map-buttons,
-  .listed .map-edge,
-  .listed .region-box {
+  .map[data-window] .map-edge {
     display: none;
   }
 
@@ -1908,20 +1910,21 @@ h1.statement + .sentence {
     --numbers: 19.5rem;
   }
 
-  .map:has(.region-box.open.comparing) {
+  .map:has(.region-box.open.at-stop),
+  .map[data-window]:has(.region-box) {
+    --numbers: 23.25rem;
+  }
+
+  .map:not([data-window]):has(.region-box.open.comparing) {
     --numbers: 38.25rem;
   }
 
-  .list-panel {
-    --list-top: 11.5rem;
-    inset: var(--list-top) auto 4.875rem var(--edge);
-    width: min(23rem, calc(100% - 2 * var(--edge) - var(--numbers)));
-    height: auto;
+  .list-panel,
+  .more-filters {
+    inset: var(--edge) var(--edge) auto auto;
+    width: 22.5rem;
+    max-height: calc(100dvh - 2 * var(--edge));
     border-radius: var(--round);
-  }
-
-  .map:has(.more-filters:not([hidden])) .list-panel {
-    top: calc(var(--list-top) + 3.625rem);
   }
 
   [data-level="direct"] .map-bar {
@@ -1956,13 +1959,6 @@ h1.statement + .sentence {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .list-panel {
-    --list-top: 7.75rem;
-  }
-
-  [data-level="direct"] .list-panel {
-    --list-top: 11.5rem;
-  }
 }
 
 @media screen and (scripting: enabled) and (min-width: 90em) {
@@ -1973,10 +1969,6 @@ h1.statement + .sentence {
   [data-level="direct"] .strip {
     grid-row: 1;
     grid-column: 2;
-  }
-
-  [data-level="direct"] .list-panel {
-    --list-top: 7.75rem;
   }
 }
 

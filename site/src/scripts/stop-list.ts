@@ -16,7 +16,10 @@ export class StopList {
   readonly #content = find(".own-stops-list", HTMLElement);
   readonly #years: Years;
 
-  constructor(years: Years) {
+  readonly #choose: (stop: number) => void;
+
+  constructor(years: Years, choose: (stop: number) => void) {
+    this.#choose = choose;
     this.#years = years;
   }
 
@@ -67,10 +70,13 @@ export class StopList {
       element("p", `half ${side}`, element("span", "hidden", `${this.#years[side]}: `), element("span", "row-value", number(stops[side][dayType][i]!)));
     const mean = year?.[dayType];
     const notes = [...(mean ? [means(mean)] : []), ...(stops.incomplete[i] === 1 ? ["In der Datei fehlen Fahrten."] : [])];
+    const button = element("button", "station-link", name);
+    button.type = "button";
+    button.addEventListener("click", () => this.#choose(i));
     return element(
       "li",
       "",
-      element("div", "row-name", element("p", "name", name), ...notes.map((note) => element("p", "small", note))),
+      element("div", "row-name", element("p", "name", button), ...notes.map((note) => element("p", "small", note))),
       element("div", "row-days", element("div", "pair", half("old"), half("new"))),
     );
   }

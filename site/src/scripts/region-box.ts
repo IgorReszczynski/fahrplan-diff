@@ -1,6 +1,7 @@
 import { number } from "../lib/format.ts";
 import { DAY_NAME } from "../lib/labels.ts";
-import type { CantonFile, MapFile, SearchFile, StopColumns } from "../lib/map-types.ts";
+import { Place } from "../lib/direct.ts";
+import type { CantonFile, MapFile, PlaceFile, SearchFile, StopColumns } from "../lib/map-types.ts";
 import { changesOn, type Changes } from "../lib/marks.ts";
 import {
   COUNTRY,
@@ -27,6 +28,7 @@ import {
 } from "../lib/regions.ts";
 import type { DayType } from "../lib/types.ts";
 import { element, file, find } from "./files.ts";
+import { linesOf, shortName, stopTotal } from "./stop-panel.ts";
 
 interface Loaded {
   map: MapFile;
@@ -47,6 +49,7 @@ const tab = find(".region-tab", HTMLButtonElement, root);
 const panel = find(".region-panel", HTMLElement, root);
 const title = find(".region-name", HTMLElement, root);
 const day = find(".region-day", HTMLElement, root);
+const back = find(".region-back", HTMLButtonElement, root);
 const closing = find(".region-close", HTMLButtonElement, root);
 const body = find(".region-body", HTMLElement, root);
 const searching = find(".region-search", HTMLElement, root);
@@ -63,6 +66,8 @@ let compared: Region[] | null = null;
 let shown: ReturnType<typeof findRegions> = [];
 let chosen = -1;
 let drawing = 0;
+let openedForStop = false;
+let takesFocus = false;
 const changes = new Map<DayType, Changes>();
 
 function send(name: string, detail: unknown): void {
@@ -225,7 +230,32 @@ async function drawStop({ map, stops }: Loaded, index: number, years: [number, n
     return [block("Abfahrten pro Tag, Mittel des Jahres", changeLine("nicht eingestuft", "region-change"), pair(years, [number(mean[0]), number(mean[1])])), element("p", "region-note", "Wechselnde Tage")];
   }
   const line = moved === 0 ? [] : [element("p", "region-note", `${number(Math.abs(moved))} Abfahrten ${moved < 0 ? "an eine" : "von einer"} Haltestelle daneben verlegt, nicht gezählt`)];
-  return [block(heading, changeLine(old + now === 0 ? "keine Abfahrten" : difference(old, change), "region-change"), pair(years, [number(old), number(now)])), ...line];
+  return [...(old + now === 0 ? [element("p", "region-note", "An diesem Tag keine Abfahrt")] : stopTotal({ old, new: now, change }, years)), ...line];
+}
+
+function ownerOf({ map, stops }: Loaded, index: number): MapFile["municipalities"][number] {
+  const owner = map.municipalities.find(({ bfs_nr }) => bfs_nr === stops.bfs[index]);
+  if (!owner) throw new Error(`Gemeinde fehlt: ${stops.bfs[index]}`);
+  return owner;
+}
+
+async function linesAt(all: Loaded, index: number, years: [number, number]): Promise<Node[]> {
+  const { map, stops } = all;
+  const owner = ownerOf(all, index);
+  const shownDay = dayType;
+  const data = await file<PlaceFile>(`places/${owner.bfs_nr}.json`);
+  const { old, new: now, moved, state } = stopNumbers(stops, changesNow(stops), shownDay, index);
+  if (old + now === 0) return [];
+  return linesOf({
+    place: new Place(data, stops, map.near_m),
+    stop: data.stops.findIndex(([global]) => global === index),
+    dayType: shownDay,
+    years,
+    municipality: owner.name,
+    unsure: state !== "sure",
+    expected: { old: old + Math.max(0, moved), new: now },
+    choose: (line) => send("linie", line),
+  });
 }
 
 function group(heading: (Node | string)[], views: View[], cell: (view: View) => (Node | string)[]): HTMLElement {
@@ -298,16 +328,36 @@ async function draw(): Promise<void> {
     change = lineText(differenceOf(view.summary));
   }
   if (own !== drawing) return;
+  const lines = stop === null ? null : element("div", "stop-lines", element("p", "region-wait", "Wird geladen"));
+  if (lines && stop !== null) {
+    const owner = ownerOf(loaded, stop);
+    name = shortName(name, owner.name);
+    parts = [...parts, lines];
+  }
   find(".region-tab-name", HTMLElement, tab).textContent = name;
   find(".region-tab-change", HTMLElement, tab).textContent = change;
   title.textContent = name;
-  day.textContent = DAY_NAME[dayType];
+  day.textContent = stop === null ? DAY_NAME[dayType] : `${ownerOf(loaded, stop).name} · ${DAY_NAME[dayType]}`;
+  back.hidden = stop === null;
+  root.classList.toggle("at-stop", stop !== null);
   body.replaceChildren(...parts);
   root.classList.toggle("comparing", compared !== null);
   comparing.textContent = compared ? "Vergleich beenden" : "Vergleichen";
   comparing.setAttribute("aria-pressed", String(compared !== null));
   searching.hidden = compared === null || full();
   if (!panel.hidden && !names) void loadNames().then(redraw, fail);
+  if (takesFocus) {
+    takesFocus = false;
+    (title.checkVisibility() ? title : tab).focus({ preventScroll: true });
+  }
+  if (!lines || stop === null) return;
+  try {
+    const content = await linesAt(loaded, stop, years);
+    if (own === drawing) lines.replaceChildren(...content);
+  } catch (error) {
+    if (own === drawing) lines.replaceChildren(element("p", "region-note", "Die Linien sind nicht geladen. Prüfen Sie Ihre Verbindung und laden Sie die Seite neu."));
+    reportError(error);
+  }
 }
 
 function redraw(): void {
@@ -432,6 +482,7 @@ tab.addEventListener("click", () => {
   open(panel.hidden === true);
   if (!panel.hidden && matchMedia(WIDE).matches) closing.focus();
 });
+back.addEventListener("click", () => send("gebiet-hoch", null));
 closing.addEventListener("click", () => {
   open(false);
   tab.focus();
@@ -452,8 +503,18 @@ comparing.addEventListener("click", () => {
 });
 
 document.addEventListener("gebiet", (event) => {
-  const { level, id, dayType: next } = (event as CustomEvent<Region & { dayType: DayType }>).detail;
+  const { level, id, dayType: next, focus } = (event as CustomEvent<Region & { dayType: DayType; focus: boolean }>).detail;
+  const isOther = !sameRegion(region, { level, id });
   region = { level, id };
+  takesFocus = focus;
+  if (isOther) body.scrollTop = 0;
+  if (level === "stop" && panel.hidden !== false) {
+    openedForStop = true;
+    open(true);
+  } else if (level !== "stop" && openedForStop) {
+    openedForStop = false;
+    open(false);
+  }
   dayType = next;
   redraw();
 });

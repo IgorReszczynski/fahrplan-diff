@@ -42,7 +42,7 @@ Decided by the owner on 1 January 2027 after the first look: too much text, and 
 * *Key,* one small line in the corner: ring "weniger", disc "mehr", no sentence. With a place: "weg", "neu", "bleibt". About 12 px type.
 * *Plus, minus and whole country:* small buttons, bottom right.
 * *Bottom edge,* about 11 px: "Inoffizielle Vorschau · opentransportdata.swiss · ©swisstopo · Hilfe".
-* *Numbers appear only on demand.* Pointing at or touching a stop shows a small label: name, departures old and new, lines. It closes by itself.
+* *Numbers appear only on demand.* Pointing at a stop with a mouse shows one line: name, departures old and new. A click opens the stop in the panel, see <<station>>.
 * *The list exists, but closed.* A small button "Liste" opens it, because the map alone cannot be used with a screen reader or printed in black and white. It is never open by itself.
 * *On a phone* the same: search field at the top, filters in one row that can be pushed sideways, the rest is map.
 * What needs a sentence (normal day, uneven stops, number of checked municipalities, two dates, no changes of train) stands on the help page.
@@ -74,7 +74,7 @@ Decided by the owner on 1 January 2027: dots alone do not make sense, lines end 
 * A click goes one level deeper, and *only the chosen region stays*: Zürich fills the window, everything outside its border is blank paper with a hint of the lakes and the railways leading out. A click on the blank paper outside goes one level up: from the municipality to its canton, from the canton to the country. Dragging the map is not a click.
 * The path is always visible under the search field and every part can be clicked: "Schweiz › Zürich (Kanton) › Zürich". The x beside the name is a real button, at least 44 px, dark on white.
 * *Municipality:* its own map with its changes. The button "Verbindungen ab hier" greys out the rest of the country and shows where one gets directly.
-* *Station:* only its own lines, on the network, with the card of <<station>>. Only the ends of the lines and the stops that change carry a name.
+* *Station:* only its own lines, on the network, with the panel of <<station>>. Only the ends of the lines and the stops that change carry a name.
 
 [#box]
 === The box
@@ -93,19 +93,26 @@ One box at the right edge, about 300 px wide, closable. It tells what the map sh
 The button "Vergleichen" in the box. A second and a third region can be searched or clicked. The box then has one column per region with the same rows, and Switzerland as the last column. The bars have the same scale. The map shows the regions next to each other, each in its own frame. Cantons, municipalities and mixed pairs are possible. No list of the best or worst regions.
 
 [#station]
-=== When a station is clicked
+=== When a stop is chosen
 
-Decided by the owner on 1 January 2027: a click on a station shows what it loses, and all ways of getting there.
+Decided by the owner on 1 January 2027, after trying single stops on the live map: people want to check how often their bus comes, and windows that open by themselves are in the way.
 
-A small card opens at the station. It closes with x, Escape or a click beside it. It has numbers and line signs, no sentences.
+*One window.* The panel at the right edge, on a phone the sheet at the bottom, is the only window. It shows the region, the stop, the comparison, the list or the filters, and opening one replaces the other. The arrow or the x leads back to the one before. Pointing at a stop with a mouse shows one line with its name and its departures, without buttons.
 
-* *First line:* name, departures a day old and new on the seam, and the difference.
-* *Without a chosen place:* the lines that stop there, each with old and new. One button "Von hier" chooses the station as the start.
-* *With a chosen place:* the ways from there to this station, the best first. A way is a row: the signs of its lines in order, the station where one changes, the shortest journey time, how many times a day old and new. The way is drawn on the map while the row is pointed at. A click on the row opens the departure times of both years.
-* *Direct ways first, then ways with one change.* Until the data for changes is there, the card shows direct ways only and says "nur direkt". If nothing goes directly: "nicht direkt".
-* *A way with a change counts* only if no other way leaves later and arrives earlier or at the same time. Otherwise a detour would count as a connection. The time to change comes from the timetable file, no value is made up.
-* Both parts of a way run on the same date. So all municipalities need the same two dates, if the measurement shows that this is possible.
-* The filters apply here too.
+A click on a stop or a search for it opens the stop in the panel, and the map shows at once where one gets from there. From top to bottom:
+
+* *The stop:* name, day type, departures a day old and new and the change, the same number as on the map. Where the lines do not add up to this number on the two days shown, the foot of the panel gives the number of these days.
+* *One row per line and direction,* in three groups: "Anders als 2026", "Wie 2026", "Fällt weg". Inside a group they are ordered by means of transport and line number. "Wie 2026" means at most one trip a day more or less and the same frequency. A line with a gap in a file stands under "Nicht eingestuft".
+* *A changed row* has a strip with one column per hour. All strips of a stop have the same scale. An hour is coloured only if the trips of the day differ. The hour with the largest change stands beside the strip.
+* *A click on a row* opens its departure times, old and new, and the map shows only this line. One row is open at a time.
+* *Lines that share the next stop and the terminus* are added up under the row, for example "4 und 5 zusammen 191 → 190 am Tag". Otherwise a line that only hands over its trips to another one would look like a loss.
+* *Search inside the panel* where a stop has more than 20 rows.
+
+*Direction.* Two trips of a line go in the same direction if the next stop of one also comes later on the other and the stops they share come in the same order, so short runs and expresses stay with their line and the two ways round a loop stay apart. The directions of both years are then joined in pairs, those with the most shared stops first.
+
+*Frequency.* The time between two departures that follow each other, the median of each hour from 6.00 to 20.00, and the range over these hours: "alle 7–8 Min.". It needs a departure in every one of these hours. A line that runs in exactly two blocks of at least three departures, such as the rush hours, has the frequency inside the blocks and their times. Every other line has the number of trips, the first and the last time. The hours from 6 to 20 are a choice for the display and not a rule of the timetable.
+
+Still to come: the stops beside this one with their lines, and the ways to get there, first direct, then with one change. A way with a change counts only if no other way leaves later and arrives earlier or at the same time. The time to change comes from the timetable file, no value is made up. Both parts of a way run on the same date.
 
 == Municipality page
 
@@ -395,7 +402,7 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 * *Both dates lie in the same season.* They are chosen as a pair, at most 21 days apart in the year, the limit of ADR 0004. Chosen one by one, they lay more than 60 days apart on weekdays in 127 of 2,069 municipalities, so a summer boat looked new and a ski bus looked gone.
 * A destination that is missing on the chosen date, but is reached directly from the place on at least half as many dates of that year as in the other year, is not called gone. It belongs to "nicht vergleichbar" with the words "an anderen Tagen direkt erreichbar". The same holds for new ones.
 * A connection that runs only in another season than the chosen dates is not shown. The page says so: "Gezeigt ist ein normaler Tag. Saisonale Fahrten können fehlen."
-* Only connections without a change. The page says so above the list: "Verbindungen mit Umsteigen sind nicht enthalten." Ways with one change come with the card of a station, see <<station>>.
+* Only connections without a change. The page says so above the list: "Verbindungen mit Umsteigen sind nicht enthalten." Ways with one change come with the panel of a stop, see <<station>>.
 
 *Words.* "Direkt ab {Ort}". "{n} Haltestellen sind nicht mehr direkt erreichbar, {m} sind neu." If none: "Alle Haltestellen, die {A} direkt erreichbar waren, sind es auch {N}."
 

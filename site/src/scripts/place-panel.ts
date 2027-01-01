@@ -37,6 +37,8 @@ interface Years {
 interface Events {
   filter: (filters: Filters) => void;
   say: (text: string) => void;
+  station: (stop: number) => void;
+  more: () => void;
 }
 
 export class PlacePanel {
@@ -48,18 +50,20 @@ export class PlacePanel {
   #unevenOf = "";
   readonly #days = find(".place-days", HTMLElement);
   readonly #moreButton = find("[data-more]", HTMLButtonElement);
-  readonly #more = find(".more-filters", HTMLElement);
-  #moreOpen = false;
   readonly #reset = find("[data-reset]", HTMLButtonElement);
   readonly #form = find(".filters", HTMLFormElement);
   readonly #fields = find(".place-filters", HTMLElement);
   readonly #announcement = find(".place-announcement", HTMLElement);
   readonly #cantons = find(".cantons", HTMLElement);
   readonly #say: (text: string) => void;
+  readonly #station: (stop: number) => void;
+  #nameOf: (stop: number) => string = String;
+  #isAbroad: (stop: number) => boolean = () => true;
   readonly #years: Years;
   #filters: Filters = NO_FILTERS;
 
-  constructor(years: Years, { filter, say }: Events) {
+  constructor(years: Years, { filter, say, station, more }: Events) {
+    this.#station = station;
     this.#years = years;
     this.#say = say;
     this.#form.addEventListener("submit", (event) => event.preventDefault());
@@ -68,10 +72,7 @@ export class PlacePanel {
       filter({ ...NO_FILTERS, dayType: this.#filters.dayType });
       find("input[name=zeigen]", HTMLInputElement, this.#form).focus();
     });
-    this.#moreButton.addEventListener("click", () => {
-      this.#moreOpen = this.#more.hidden !== false;
-      this.#showMore();
-    });
+    this.#moreButton.addEventListener("click", more);
   }
 
   #radio(name: string): string {
@@ -93,7 +94,7 @@ export class PlacePanel {
       dayType: DAY_TYPES.find((one) => one === this.#radio("tag")) ?? this.#filters.dayType,
       from: Number(this.#select("von").value),
       to: Number(this.#select("bis").value),
-      stop: value("ab"),
+      stop: null,
       mode: value("mit"),
       line: value("linie"),
       show: show === "gone" || show === "new" ? show : "all",
@@ -121,10 +122,9 @@ export class PlacePanel {
     this.#select("bis").value = String(filters.to);
     this.#select("von").classList.toggle("set", filters.from !== NO_FILTERS.from);
     this.#select("bis").classList.toggle("set", filters.to !== NO_FILTERS.to);
-    this.#select("ab").classList.toggle("set", filters.stop !== null);
     this.#select("mit").classList.toggle("set", filters.mode !== null);
     this.#select("linie").classList.toggle("set", filters.line !== null);
-    this.#showMore();
+    this.#moreButton.classList.toggle("set", filters.from !== NO_FILTERS.from || filters.to !== NO_FILTERS.to || filters.mode !== null || filters.line !== null);
   }
 
   open(own: MapMunicipality | undefined, direct: boolean, canton: Canton | null, filters: Filters): void {
@@ -150,26 +150,19 @@ export class PlacePanel {
     this.#say(text);
   }
 
-  #showMore(): void {
-    const { from, to, mode, line } = this.#filters;
-    const used = from !== NO_FILTERS.from || to !== NO_FILTERS.to || mode !== null || line !== null;
-    this.#more.hidden = this.#fields.hidden || !(this.#moreOpen || used);
-    this.#moreButton.setAttribute("aria-expanded", String(!this.#more.hidden));
-    this.#moreButton.classList.toggle("set", used);
-  }
-
   failed(): void {
     this.#tell("Die Verbindungen sind nicht geladen. Prüfen Sie Ihre Verbindung und laden Sie die Seite neu.");
   }
 
   show(place: Place, direct: Direct, filters: Filters, municipalityOf: (bfs: number) => string): void {
-    const { stops, modes, lines } = place.choices(filters.dayType);
+    const { modes, lines } = place.choices(filters.dayType);
+    this.#nameOf = (stop) => place.name(stop);
+    this.#isAbroad = (stop) => place.file.stops[stop]![0] === null;
     this.#fields.hidden = false;
-    this.#offer("ab", "Alle Haltestellen", stops, filters.stop, (stop) => `ab ${stop}`);
     this.#offer("mit", "Alle Verkehrsmittel", modes, filters.mode, (mode) => MODE[mode as Mode]);
     this.#offer("linie", "Alle Linien", lines, filters.line, (line) => `Linie ${line}`);
     this.fill(filters);
-    const filtered = (["stop", "mode", "line", "show", "from", "to"] as const).some((name) => filters[name] !== NO_FILTERS[name]);
+    const filtered = (["mode", "line", "show", "from", "to"] as const).some((name) => filters[name] !== NO_FILTERS[name]);
     this.#reset.hidden = !filtered;
 
     if (direct.destinations.length > 0) {
@@ -235,6 +228,14 @@ export class PlacePanel {
     return years;
   }
 
+  #opener(stop: number, text: string): HTMLElement | string {
+    if (this.#isAbroad(stop)) return text;
+    const button = element("button", "station-link", text);
+    button.type = "button";
+    button.addEventListener("click", () => this.#station(stop));
+    return button;
+  }
+
   #row({ title, municipality, lines, old, new: now, notes, stops }: Row): HTMLElement {
     const half = (side: "old" | "new", [least, most]: [number, number]) => {
       const value = most === 0 ? "nicht direkt" : least === most ? number(most) : `${number(least)} bis ${number(most)}`;
@@ -244,7 +245,7 @@ export class PlacePanel {
     return element(
       "li",
       "",
-      element("div", "row-name", element("p", stops.length > MOST_BOLD_STOPS ? "name many" : `name ${lengthStep(title)}`, title), element("p", "small", small.join(". ")), ...notes.map((note) => element("p", "small", note))),
+      element("div", "row-name", element("p", stops.length > MOST_BOLD_STOPS ? "name many" : `name ${lengthStep(title)}`, ...(stops.length === 1 ? [this.#opener(stops[0]!, title)] : [title])), element("p", "small", small.join(". ")), ...notes.map((note) => element("p", "small", note)), ...(stops.length > 1 ? [element("p", "small", ...stops.flatMap((stop, position) => [position === 0 ? "Wege: " : ", ", this.#opener(stop, this.#nameOf(stop))]))] : [])),
       element("div", "row-days", element("div", "pair", half("old", old), half("new", now))),
     );
   }

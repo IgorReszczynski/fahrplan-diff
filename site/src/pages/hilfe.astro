@@ -16,7 +16,8 @@ const { old, new: now } = map.timetables;
     <p>Jede Linie ist ein Gleis oder eine Strasse. Je breiter sie ist, desto mehr Fahrten gibt es dort pro Tag. Die Farbe zeigt, was sich ändert: Orange heisst, {now.timetable_year} sind es weniger Fahrten als {old.timetable_year}. Blau heisst, es sind mehr. Je breiter die Farbe, desto grösser der Unterschied. Nur grau heisst: gleich viele, oder wir können es nicht sicher vergleichen. Ganz dünn sind Gleise ohne Fahrten.</p>
     <p>Der Weg zwischen zwei Halten ist berechnet, nicht vom Fahrplan geliefert. Gestrichelt: kein plausibler Weg gefunden. ©swisstopo</p>
     <p>In einer Gemeinde ist jeder Punkt eine Haltestelle. Ein Minus in Orange heisst: {now.timetable_year} gibt es dort weniger Abfahrten als {old.timetable_year}. Ein Plus in Blau heisst: Es sind mehr. Das Zeichen hat drei Grössen: bis 9, ab {MIDDLE_FROM} und ab {LARGE_FROM} Abfahrten Unterschied. Wo es eng ist, steht nur die grösste Änderung, die anderen erscheinen beim Zoomen.</p>
-    <p>"Verbindungen ab hier" zeigt nur die direkten Verbindungen einer Gemeinde oder einer Haltestelle, mit denselben Farben.</p>
+    <p>"Verbindungen ab hier" zeigt nur die direkten Verbindungen einer Gemeinde, mit denselben Farben. Bei einer Haltestelle erscheinen sie sofort.</p>
+    <p>Steht bei einer Linie "alle 7–8 Min.", ist das der übliche Abstand zwischen zwei Abfahrten in den Stunden von 6 bis 20 Uhr. Fährt sie nicht in jeder dieser Stunden, steht dort die Zahl der Fahrten.</p>
     <p>Verbindungen mit Umsteigen sind nicht enthalten.</p>
   </section>
   <section class="text">

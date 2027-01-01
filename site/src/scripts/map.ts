@@ -1,5 +1,5 @@
 import { COUNTRY, NO_FILTERS, isAddress, readAddress, sameLevel, writeAddress, type Filters, type Level } from "../lib/address.ts";
-import { Place, type Direct } from "../lib/direct.ts";
+import { Place, type Direct, type Segment } from "../lib/direct.ts";
 import { framesFor, type Frame } from "../lib/frames.ts";
 import { gapText } from "../lib/gaps.ts";
 import { CANTON } from "../lib/labels.ts";
@@ -15,7 +15,7 @@ import { element, file, find } from "./files.ts";
 import { listen, type Pointer } from "./gestures.ts";
 import { stationsOf } from "./network-painter.ts";
 import { PlacePanel } from "./place-panel.ts";
-import { StopLabel, destinationLabel, stopLabel } from "./stop-label.ts";
+import { StopLabel } from "./stop-label.ts";
 import { StopList } from "./stop-list.ts";
 
 const ZOOM_STEP = 1.6;
@@ -29,6 +29,7 @@ const BAR_BESIDE_MAP = "(min-width: 75em)";
 const NUMBERS_BESIDE_MAP = "(min-width: 48em)";
 const LOADING_AFTER = 300;
 const CLOSER_THAN_CANTON = 1.5;
+const STOP_CLEAR = 28;
 const STOP_REACH = { mouse: 8, touch: 14 };
 
 const root = find("[data-map]", HTMLElement);
@@ -49,8 +50,10 @@ const numbers = find("[data-region-box]", HTMLElement);
 const framed = find(".map-frames", HTMLElement);
 const beside = matchMedia(BAR_BESIDE_MAP);
 const numbersBeside = matchMedia(NUMBERS_BESIDE_MAP);
+const filterPanel = find(".more-filters", HTMLElement);
+const filterButton = find("[data-more]", HTMLButtonElement);
 const years = { old: Number(root.dataset["old"]), new: Number(root.dataset["new"]) };
-const ownStops = new StopList(years);
+const ownStops = new StopList(years, (stop) => void (loaded && chooseStop(loaded.stops.bfs[stop]!, stop)));
 
 interface Loaded {
   map: MapFile;
@@ -71,8 +74,13 @@ let place: Place | null = null;
 let direct: Direct | null = null;
 let pointed: Pointed | null = null;
 let chosenStop: { number: number; stop: number; name: string; place: Place | null; direct: Direct | null } | null = null;
+const NO_LINE: Pick<Filters, "line" | "mode"> = { line: null, mode: null };
+let chosenLine = NO_LINE;
+let takesFocus = false;
 let margins: Margins = { top: 0, right: 0, bottom: 0, left: 0 };
 let home: Margins = margins;
+let lift = 0;
+let lifted: { from: View; to: View } | null = null;
 let waiting = 0;
 let hovering = 0;
 let compared: Measured[] | null = null;
@@ -80,11 +88,18 @@ let told: (Measured & { dayType: DayType }) | null = null;
 const changes = new Map<DayType, Changes>();
 const requested = new Set<string>();
 let network: Network | null = null;
+const linked = new Set<string>();
 let drawnWays: object | null = null;
+
+type Window_ = "list" | "filter";
+let windows: Window_[] = [];
+let beforeStop: Window_[] = [];
 
 const panel = new PlacePanel(years, {
   filter: (next) => go(level ?? COUNTRY, next),
   say: (text) => (status.textContent = text),
+  station: (stop) => void openStop(stop),
+  more: () => openWindow("filter", windows.at(-1) !== "filter"),
 });
 
 const isDirect = () => compared === null && level?.kind === "municipality" && level.direct;
@@ -195,15 +210,33 @@ function look(next: View): void {
     redraw();
     return;
   }
-  view = keepInside(next, size, whole, ground(loaded), home);
-  if (chosenStop && label.pinned) label.move(toScreen(view, size, ...positionOf(chosenStop.stop)), size);
-  else label.close();
+  view = keepInside(next, size, whole, ground(loaded), { ...home, top: home.top - lift, bottom: home.bottom + lift });
+  label.close();
   const current = region();
   if (current) {
     loadDetail(loaded, current.canton);
     for (const code of cantonsIn(loaded, ground(loaded))) loadLocal(loaded, code);
   } else if (view.scale >= DETAIL_FROM) loadDetails(loaded);
   redraw();
+}
+
+function uncover(): void {
+  if (!chosenStop || numbersBeside.matches || windows.length > 0) return;
+  const at = toScreen(view, size, ...positionOf(chosenStop.stop))[1];
+  const panelTop = numbers.getBoundingClientRect().top - frame.getBoundingClientRect().top;
+  if (at >= margins.top + STOP_CLEAR && at <= panelTop - STOP_CLEAR) return;
+  const over = at - (margins.top + panelTop) / 2;
+  const from = lifted?.to === view ? lifted.from : view;
+  lift += over;
+  look(moveBy(view, 0, -over));
+  lifted = { from, to: view };
+}
+
+function settle(): void {
+  if (lift === 0) return;
+  lift = 0;
+  look(lifted?.to === view ? lifted.from : view);
+  lifted = null;
 }
 
 function positionOf(stop: number): [number, number] {
@@ -257,18 +290,22 @@ async function networkFor(all: Loaded, trips: OwnTrips[]): Promise<Network> {
   const known = (network ??= new Network(firsts));
   const cantonOf = (stop: number) => all.places.get(all.stops.bfs[stop]!)!.canton;
   const names = new Set(trips.flatMap(({ ends, mode }) => (mode === "rail" ? ["rail"] : ends.flatMap(({ stop }) => (stop === null ? [] : [cantonOf(stop)])))));
-  for (const links of await Promise.all([...names].map((name) => file<LinkFile>(`network/links/${name}.json`)))) known.useLinks(links);
+  const missing = [...names].filter((name) => !linked.has(name));
+  for (const [name, links] of await Promise.all(missing.map(async (name) => [name, await file<LinkFile>(`network/links/${name}.json`)] as const))) {
+    if (!linked.has(name)) known.useLinks(links);
+    linked.add(name);
+  }
   await Promise.all(known.filesFor(trips).map(async (name) => known.useSections(name, await file<SectionFile>(sectionsOf(name)))));
   return known;
 }
 
-async function drawWays(from: Place, { segments }: Direct): Promise<void> {
+async function drawWays(from: Place, sections: Segment[]): Promise<void> {
   const all = loaded;
   if (!all) return;
   const current = {};
   drawnWays = current;
   const end = (stop: number): OwnTrips["ends"][number] => ({ stop: from.file.stops[stop]![0], name: from.name(stop), at: from.positions[stop]! });
-  const trips = segments.map(({ from: first, to, mode, old, new: now, open }): OwnTrips => ({ ends: [end(first), end(to)], mode, old, new: now, open }));
+  const trips = sections.map(({ from: first, to, mode, old, new: now, open }): OwnTrips => ({ ends: [end(first), end(to)], mode, old, new: now, open }));
   try {
     const strands = (await networkFor(all, trips)).strandsOf(trips);
     if (drawnWays !== current) return;
@@ -287,15 +324,15 @@ function clearWays(): void {
 
 function freeMargins(): Margins {
   const frameBox = frame.getBoundingClientRect();
-  const listBox = list.classList.contains("open") ? list.getBoundingClientRect() : null;
+  const box = windows.length === 0 ? (numbers.classList.contains("open") ? numbers : null) : windows.at(-1) === "list" ? list : filterPanel;
+  const windowBox = box?.getBoundingClientRect() ?? null;
   const beneathBar = bar.getBoundingClientRect().bottom + EDGE;
-  const numbersBox = numbersBeside.matches && numbers.classList.contains("open") ? numbers.getBoundingClientRect() : null;
-  const listBeside = listBox !== null && listBox.width < frameBox.width / 2;
+  const besideMap = numbersBeside.matches && windowBox !== null && windowBox.width > 0 ? windowBox : null;
   return {
-    top: level?.kind === "country" && !compared && beside.matches && !listBox && !numbersBox ? EDGE : beneathBar,
-    right: numbersBox && numbersBox.width > 0 ? frameBox.right - numbersBox.left + EDGE : EDGE,
-    bottom: listBox && !listBeside ? frameBox.bottom - listBox.top : frameBox.bottom - edge.getBoundingClientRect().top + EDGE,
-    left: listBeside ? listBox.right + EDGE : EDGE,
+    top: level?.kind === "country" && !compared && beside.matches && !besideMap ? EDGE : beneathBar,
+    right: besideMap ? frameBox.right - besideMap.left + EDGE : EDGE,
+    bottom: windowBox && windows.length > 0 && !besideMap ? frameBox.bottom - windowBox.top : frameBox.bottom - edge.getBoundingClientRect().top + EDGE,
+    left: EDGE,
   };
 }
 
@@ -352,7 +389,7 @@ function lookAtLevel(): void {
 function applyFilters(): void {
   if (!place || !loaded) return;
   direct = place.direct(filters);
-  void drawWays(place, direct);
+  void drawWays(place, direct.segments);
   const gaps = loaded.map.incomplete.filter(({ operator }) => place?.file.lines.some((line) => line.operator === operator && line.incomplete !== undefined));
   status.textContent = gapText(loaded.map, gaps);
   openLegend.hidden = !direct.segments.some(({ kind }) => kind === "open");
@@ -399,7 +436,8 @@ function tell(withoutStop: boolean): void {
   const next = { ...measured(level), dayType: filters.dayType };
   if (told && sameRegion(told, next) && told.dayType === next.dayType) return;
   told = next;
-  document.dispatchEvent(new CustomEvent("gebiet", { detail: next }));
+  document.dispatchEvent(new CustomEvent("gebiet", { detail: { ...next, focus: takesFocus } }));
+  takesFocus = false;
 }
 
 function parents(): { level: Level; name: string }[] {
@@ -410,13 +448,14 @@ function parents(): { level: Level; name: string }[] {
     { level: COUNTRY, name: "Schweiz" },
     ...(code ? [{ level: { kind: "canton", code } as const, name: `${CANTON[code]} (Kanton)` }] : []),
     ...(own ? [{ level: self, name: own.name }] : []),
-    ...(own && isDirect() ? [{ level: { ...self, direct: true }, name: filters.stop === null ? "Verbindungen" : `ab ${filters.stop}` }] : []),
+    ...(own && isDirect() ? [{ level: { ...self, direct: true }, name: "Verbindungen" }] : []),
     ...(own && chosenStop && level ? [{ level, name: chosenStop.name }] : []),
   ];
 }
 
 function showPath(): void {
   const parts = parents();
+  const hadFocus = pathParts.contains(document.activeElement);
   path.hidden = compared !== null || parts.length < 2;
   pathParts.replaceChildren(
     ...parts.map(({ level: target, name }, position) => {
@@ -429,6 +468,7 @@ function showPath(): void {
     }),
   );
   pathParts.scrollLeft = pathParts.scrollWidth;
+  if (hadFocus) pathParts.querySelector<HTMLElement>("[aria-current]")?.focus();
 }
 
 function goAndFocus(target: Level): void {
@@ -484,13 +524,23 @@ async function show(next: Level, wanted: Filters, wrong: string[]): Promise<void
   place = null;
   direct = null;
   chosenStop = null;
+  chosenLine = NO_LINE;
+  settle();
+  const isStop = level.kind === "municipality" && level.stop !== null;
+  if (isStop && windows.length > 0) {
+    beforeStop = windows;
+    showWindows([]);
+  } else if (!isStop) {
+    if (beforeStop.length > 0 && level.kind === "municipality") showWindows(beforeStop);
+    beforeStop = [];
+  }
   clearWays();
   const own = municipality();
   const current = region();
   const stays = current !== null && before?.canton === current.canton && before.number === current.number;
   root.dataset["level"] = isDirect() ? "direct" : level.kind;
   root.classList.toggle("chosen", isDirect());
-  directButton.hidden = !own || own.stops === 0;
+  directButton.hidden = !own || own.stops === 0 || (level.kind === "municipality" && level.stop !== null);
   directButton.setAttribute("aria-pressed", String(isDirect()));
   openLegend.hidden = true;
   if (!stays) {
@@ -546,9 +596,9 @@ async function showRegion(): Promise<void> {
   if (found) {
     chosenStop = { number: own.bfs_nr, stop: found.i, name: found.name, place: null, direct: null };
     showName();
-    labelStop(found.i, "mouse", true);
+    uncover();
     redraw();
-    await showWaysFrom(own, found);
+    await showWaysFrom(own, found.i, found.name);
   } else if (wanted !== null) {
     status.textContent = `Die Haltestelle ${wanted} gibt es in ${own.name} nicht.`;
     tell(true);
@@ -556,7 +606,7 @@ async function showRegion(): Promise<void> {
   redraw();
 }
 
-async function showWaysFrom(own: MapMunicipality, { i, name }: CantonStop): Promise<void> {
+async function showWaysFrom(own: MapMunicipality, i: number, name: string): Promise<void> {
   if (!loaded) return;
   const { dayType } = filters;
   const data = await file<PlaceFile>(`places/${own.bfs_nr}.json`);
@@ -567,9 +617,9 @@ async function showWaysFrom(own: MapMunicipality, { i, name }: CantonStop): Prom
     clearWays();
     return;
   }
-  const ways = from.direct({ ...NO_FILTERS, dayType, stop });
+  const ways = from.direct({ ...NO_FILTERS, ...chosenLine, dayType, stop });
   chosenStop = { ...chosenStop, place: from, direct: ways };
-  await drawWays(from, ways);
+  await drawWays(from, ways.segments);
 }
 
 async function showDirect(own: MapMunicipality, wrong: string[], say: (wrongs: string[]) => void): Promise<void> {
@@ -631,13 +681,9 @@ function fromAddress(): void {
   void show(next, wanted, wrong);
 }
 
-async function fromStop(number: number, stop: number): Promise<void> {
-  if (!loaded) return;
-  const { dayType } = filters;
-  const data = await file<PlaceFile>(`places/${number}.json`);
-  const name = data.stops.find(([index]) => index === stop)?.[1];
-  const from = name ? new Place(data, loaded.stops, loaded.map.near_m).departureStop(name, dayType) : null;
-  go({ kind: "municipality", number, direct: true, stop: null }, { ...NO_FILTERS, dayType, stop: from });
+async function openStop(stop: number): Promise<void> {
+  const index = place?.file.stops[stop]?.[0];
+  if (loaded && index !== null && index !== undefined) await chooseStop(loaded.stops.bfs[index]!, index);
 }
 
 async function chooseStop(number: number, index: number): Promise<void> {
@@ -645,6 +691,7 @@ async function chooseStop(number: number, index: number): Promise<void> {
   if (!own) throw new Error(`Gemeinde fehlt: ${number}`);
   const stop = (await stopsOf({ canton: own.canton, number })).find(({ i }) => i === index);
   if (!stop) throw new Error(`Haltestelle fehlt: ${index}`);
+  takesFocus = true;
   go({ kind: "municipality", number, direct: false, stop: String(stop.stop_number) }, filters);
 }
 
@@ -689,43 +736,35 @@ function destinationAt(x: number, y: number, pointer: Pointer): Direct["destinat
   return best?.found ?? null;
 }
 
-function point(x: number, y: number, pointer: Pointer, pinned: boolean): boolean {
-  const destination = destinationAt(x, y, pointer);
+function point(x: number, y: number): boolean {
+  const destination = destinationAt(x, y, "mouse");
   if (destination && place) {
     const at = toScreen(view, size, ...place.positions[destination.stop]!);
-    label.show(`d${destination.stop}`, at, size, destinationLabel(place.name(destination.stop), destination, years), pointer, pinned);
+    const name = place.name(destination.stop);
+    label.show(`d${destination.stop}`, at, size, () => Promise.resolve({ name, old: destination.old, new: destination.new }));
     return true;
   }
-  const index = stopAt(x, y, pointer);
-  if (index === null) {
-    label.close();
-    return false;
-  }
-  labelStop(index, pointer, pinned);
-  return true;
+  const index = stopAt(x, y, "mouse");
+  if (index === null) label.close();
+  else labelStop(index);
+  return index !== null;
 }
 
-function labelStop(index: number, pointer: Pointer, pinned: boolean): void {
+function labelStop(index: number): void {
   if (!loaded) return;
   const { stops, places } = loaded;
   const owner = places.get(stops.bfs[index]!);
   if (!owner) throw new Error(`Gemeinde fehlt: ${stops.bfs[index]}`);
   const day = filters.dayType;
-  const load = async () => {
+  label.show(`s${index} ${day}`, toScreen(view, size, stops.x[index]!, stops.y[index]!), size, async () => {
     const stop = (await stopsOf({ canton: owner.canton, number: null })).find(({ i }) => i === index);
     if (!stop) throw new Error(`Haltestelle fehlt: ${index}`);
-    const content = stopLabel(stop, stops, day, years);
-    if (!pinned || isDirect()) return content;
-    const button = element("button", "", "Von hier");
-    button.type = "button";
-    button.addEventListener("click", () => void fromStop(owner.bfs_nr, index));
-    return [...content, button];
-  };
-  label.show(`s${index} ${day}`, toScreen(view, size, stops.x[index]!, stops.y[index]!), size, load, pointer, pinned);
+    return { name: stop.name, old: stops.old[day][index]!, new: stops.new[day][index]! };
+  });
 }
 
-function add(target: Measured): void {
-  document.dispatchEvent(new CustomEvent("gebiet-dazu", { detail: target }));
+function add(region_: Measured): void {
+  document.dispatchEvent(new CustomEvent("gebiet-dazu", { detail: region_ }));
 }
 
 function tap(x: number, y: number, pointer: Pointer): void {
@@ -739,7 +778,11 @@ function tap(x: number, y: number, pointer: Pointer): void {
     return;
   }
   if (level.kind === "municipality" && level.direct) {
-    if (!point(x, y, pointer, true) && isOutside(x, y)) stepUp();
+    const destination = destinationAt(x, y, pointer);
+    const stop = destination ? null : stopAt(x, y, pointer);
+    if (destination) void openStop(destination.stop);
+    else if (stop !== null) void chooseStop(loaded.stops.bfs[stop]!, stop);
+    else if (isOutside(x, y)) stepUp();
     return;
   }
   if (level.kind === "municipality") {
@@ -750,6 +793,11 @@ function tap(x: number, y: number, pointer: Pointer): void {
   }
   if (isOutside(x, y)) {
     stepUp();
+    return;
+  }
+  const station = pointer === "mouse" ? stopAt(x, y, pointer) : null;
+  if (station !== null) {
+    void chooseStop(loaded.stops.bfs[station]!, station);
     return;
   }
   const found = municipalityAt(x, y);
@@ -777,15 +825,15 @@ listen(canvas, {
   tap,
   hover: (x, y) => {
     cancelAnimationFrame(hovering);
-    if (label.pinned || inFrames()) return;
+    if (inFrames()) return;
     hovering = requestAnimationFrame(() => {
-      const onStop = point(x, y, "mouse", false);
+      const onStop = point(x, y);
       canvas.classList.toggle("on-stop", onStop || level?.kind === "country" || (!compared && isOutside(x, y)) || (level?.kind === "canton" && municipalityAt(x, y)?.canton === level.code));
     });
   },
   leave: () => {
     cancelAnimationFrame(hovering);
-    if (!label.pinned) label.close();
+    label.close();
   },
 });
 
@@ -807,8 +855,7 @@ canvas.addEventListener("keydown", (event) => {
 root.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented || bar.contains(document.activeElement) || numbers.contains(document.activeElement) || list.contains(document.activeElement)) return;
   if (compared) document.dispatchEvent(new CustomEvent("vergleich-beenden"));
-  else if (list.classList.contains("open")) openList(false);
-  else if (label.open && chosenStop === null) label.close();
+  else if (windows.length > 0) closeWindow();
   else up();
 });
 find("[data-zoom=in]", HTMLButtonElement).addEventListener("click", () => zoom(ZOOM_STEP));
@@ -819,17 +866,35 @@ find("[data-zoom=whole]", HTMLButtonElement).addEventListener("click", () => {
 });
 find("[data-up]", HTMLButtonElement).addEventListener("click", up);
 directButton.addEventListener("click", () => {
-  if (chosenStop) void fromStop(chosenStop.number, chosenStop.stop);
-  else if (level?.kind === "municipality") go({ ...level, direct: !level.direct }, filters);
+  if (level?.kind === "municipality") go({ ...level, direct: !level.direct }, filters);
 });
 
-function openList(open: boolean): void {
-  list.classList.toggle("open", open);
-  root.classList.toggle("listed", open);
-  listButton.setAttribute("aria-expanded", String(open));
+function showWindows(next: Window_[]): void {
+  windows = next;
+  const shown = windows.at(-1) ?? null;
+  if (shown === null) delete root.dataset["window"];
+  else root.dataset["window"] = shown;
+  list.classList.toggle("open", shown === "list");
+  filterPanel.hidden = shown !== "filter";
+  listButton.setAttribute("aria-expanded", String(shown === "list"));
+  filterButton.setAttribute("aria-expanded", String(shown === "filter"));
   measure();
-  if (open) focusList();
-  else listButton.focus();
+}
+
+function openWindow(name: Window_, open: boolean): void {
+  if (!open) {
+    closeWindow();
+    return;
+  }
+  showWindows([...windows.filter((one) => one !== name), name]);
+  if (name === "list") focusList();
+  else find("h2", HTMLElement, filterPanel).focus();
+}
+
+function closeWindow(): void {
+  const closed = windows.at(-1);
+  showWindows(windows.slice(0, -1));
+  (closed === "filter" && filterButton.checkVisibility() ? filterButton : listButton).focus();
 }
 
 function focusList(): void {
@@ -860,10 +925,20 @@ function linkCantons(municipalities: MapMunicipality[]): void {
   }
 }
 
-listButton.addEventListener("click", () => openList(!list.classList.contains("open")));
-find("[data-list-close]", HTMLButtonElement).addEventListener("click", () => openList(false));
-list.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") openList(false);
+listButton.addEventListener("click", () => openWindow("list", windows.at(-1) !== "list"));
+for (const window_ of [list, filterPanel]) {
+  find(".list-close", HTMLButtonElement, window_).addEventListener("click", closeWindow);
+  window_.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    closeWindow();
+  });
+}
+document.addEventListener("gebiet-hoch", up);
+document.addEventListener("linie", (event) => {
+  chosenLine = (event as CustomEvent<typeof chosenLine>).detail ?? NO_LINE;
+  const own = municipality();
+  if (own && chosenStop) void showWaysFrom(own, chosenStop.stop, chosenStop.name);
 });
 document.addEventListener("gemeinde", (event) => {
   event.preventDefault();
@@ -939,6 +1014,14 @@ async function start(): Promise<void> {
   performance.mark("karte");
 }
 
-const observer = new ResizeObserver(measure);
+function followPanel(): void {
+  if (chosenStop && numbers.classList.contains("open")) uncover();
+  else settle();
+}
+
+const observer = new ResizeObserver(() => {
+  measure();
+  followPanel();
+});
 for (const part of [frame, bar, edge, numbers]) observer.observe(part);
 await start();

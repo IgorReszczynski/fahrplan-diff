@@ -67,12 +67,13 @@ const shows = [
               ))
             }
           </fieldset>
-          <select name="ab" aria-label="Ab Haltestelle" autocomplete="off"></select>
           <button type="button" data-more aria-expanded="false" aria-controls="mehr-filter"><Icon name="filter" />Filter</button>
         </div>
         <button type="button" data-list aria-expanded="false" aria-controls="liste"><Icon name="list" />Liste</button>
       </div>
       <div id="mehr-filter" class="more-filters" hidden>
+        <button type="button" class="list-close" aria-label="Filter schliessen"><Icon name="clear" /></button>
+        <h2 tabindex="-1">Filter</h2>
         <select name="von" aria-label="Abfahrt von" autocomplete="off">{hours.slice(0, 24).map((value) => <option value={value}>von {value} Uhr</option>)}</select>
         <select name="bis" aria-label="Abfahrt bis" autocomplete="off">{hours.slice(1).map((value) => <option value={value} selected={value === 24}>bis {value} Uhr</option>)}</select>
         <select name="mit" aria-label="Verkehrsmittel" autocomplete="off"></select>

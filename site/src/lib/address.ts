@@ -68,7 +68,6 @@ export function readAddress(hash: string): Address {
     if (name === "direkt" && value === YES) direct = true;
     else if (name === "von" && hour(value, 0, 23) !== null) filters.from = Number(value);
     else if (name === "bis" && hour(value, 1, 24) !== null) filters.to = Number(value);
-    else if (name === "ab" && value) filters.stop = value;
     else if (name === "mit" && value) filters.mode = value;
     else if (name === "linie" && value) filters.line = value;
     else if (name === "nur" && show) filters.show = show;
@@ -95,7 +94,6 @@ export function writeAddress(level: Level, filters: Filters): string {
     parts.set("direkt", YES);
     if (filters.from !== NO_FILTERS.from) parts.set("von", String(filters.from));
     if (filters.to !== NO_FILTERS.to) parts.set("bis", String(filters.to));
-    if (filters.stop !== null) parts.set("ab", filters.stop);
     if (filters.mode !== null) parts.set("mit", filters.mode);
     if (filters.line !== null) parts.set("linie", filters.line);
     if (filters.show !== "all") parts.set("nur", SHOW_WORD[filters.show]);
