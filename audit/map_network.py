@@ -43,19 +43,19 @@ NETWORKS = {
     ),
 }
 RULES = {
-    "normal": {"radius": 700, "candidates": 6, "snap_price": 5, "other_point": 200, "detour_searched": 4, "search_extra": 5000},
-    "narrow": {"radius": 700, "candidates": 6, "snap_price": 5, "other_point": 200, "detour_searched": 4, "search_extra": 5000},
+    "normal": {"radius": 700, "candidates": 6, "snap_price": 5, "other_point": 400, "detour_searched": 4, "search_extra": 5000},
+    "narrow": {"radius": 700, "candidates": 6, "snap_price": 5, "other_point": 400, "detour_searched": 4, "search_extra": 5000},
     "rope": {"radius": 400, "candidates": 4, "snap_price": 2, "other_point": 200, "detour_searched": 3, "search_extra": 1000},
     "water": {"radius": 1000, "candidates": 4, "snap_price": 2, "other_point": 200, "detour_searched": 3, "search_extra": 3000},
-    "road": {"radius": 300, "candidates": 5, "snap_price": 2, "other_point": 100, "detour_searched": 3, "search_extra": 2000},
+    "road": {"radius": 300, "candidates": 5, "snap_price": 2, "other_point": 400, "detour_searched": 3, "search_extra": 2000},
 }
 CHOICES = {"rail": ("normal", "narrow"), "tram": ("road", "narrow"), "bus": ("road",), "boat": ("water",), "cable": ("rope",)}
 OTHER_NETWORK = 300
 TRACKS = ("normal", "narrow")
 LIMITS = {
     "rail": {"snap_m": 300, "gap_m": 700, "detour": 4, "fastest_kmh": 200},
-    "tram": {"snap_m": 120, "detour": 3, "fastest_kmh": 90},
-    "bus": {"snap_m": 120, "detour": 3, "fastest_kmh": 90},
+    "tram": {"snap_m": 120, "gap_m": 300, "detour": 3, "fastest_kmh": 90},
+    "bus": {"snap_m": 120, "gap_m": 300, "detour": 3, "fastest_kmh": 90},
     "boat": {"snap_m": 400, "detour": 2, "fastest_kmh": 30},
     "cable": {"snap_m": 200, "detour": 2, "fastest_kmh": 60},
 }
@@ -180,7 +180,7 @@ def route(layers, links, say):
         places = {(number, offset) for point in used.values() for _, number, offset in lines.near(*point, RULES[network]["radius"], RULES[network]["candidates"])}
         graph = routing.Graph(lines.lines, places)
         fast = {(a, b) for a, b in wanted if speed_kmh(math.dist(used[a], used[b]), seconds[a[0], b[0], *a[1:]]) >= FAST_BUS_KMH}
-        ways = routing.find_ways(graph, lines, wanted, used, RULES[network], fast)
+        ways = routing.find_ways(graph, lines, wanted, used, RULES[network], fast, lambda stop: stop[:2])
         compared = {}
         if network in TRACKS:
             speeds = routing.line_speeds(graph, ways, {(a, b): seconds[a[0], b[0], *a[1:]] + MINUTE_S for a, b in ways}, LONG_RAIL_M)
@@ -299,7 +299,7 @@ def lay_out(planned, found, points, usual):
     return ways, ends, shapes
 
 
-def usual_points(planned, found):
+def usual_points(planned, found, points, limits):
     counts = defaultdict(lambda: defaultdict(int))
     for (a, b, kind, network), option in planned.items():
         if network == "straight":
@@ -307,7 +307,9 @@ def usual_points(planned, found):
         pieces = option["way"]["pieces"]
         for stop, (piece, forward), last in ((a, pieces[0], False), (b, pieces[-1], True)):
             shape = found[network]["pieces"][piece[1]][2]
-            counts[stop, kind][shape[-1] if forward == last else shape[0]] += 1
+            point = shape[-1] if forward == last else shape[0]
+            if math.dist(point, points[stop, kind, option["operator"]]) <= limits[kind]["snap_m"]:
+                counts[stop, kind][point] += 1
     return {key: max(sorted(found), key=found.get) for key, found in counts.items()}
 
 
@@ -399,6 +401,7 @@ def build_network(links, planned, ways, ends, shapes, say):
         numbers.append(cache[group, canton])
     check_sums(ways, sections, groups, routes, lengths, packed)
     say("normal days of the sections")
+    report(planned, groups, link_facts(links)[0])
     return {"sections": sections, "groups": groups, "routes": routes, "outlines": outlines, "cantons": cantons, "numbers": numbers, "packed": packed}
 
 
@@ -435,6 +438,85 @@ def check_stops(links):
                 raise SystemExit(f"{side} {stop}: links {sums[stop]}, calls {total['link']}")
             if total["leaving"] - total["no_boarding"] + total["same_stop"] != total["departure"]:
                 raise SystemExit(f"{side} {stop}: departures and links do not agree: {total}")
+
+
+def check_published_stops(links, published):
+    columns = json.loads((published / "stops.json").read_text(encoding="utf-8"))
+    names = {index: name for name, index in json.loads((published / "search.json").read_text(encoding="utf-8"))}
+    listed = [(names[index], x, y) for index, (x, y) in enumerate(zip(columns["x"], columns["y"]))]
+    own = [(name, round(x), round(y)) for _, name, x, y, _ in links["stops"]]
+    if listed != own:
+        wrong = [index for index, (a, b) in enumerate(zip(listed, own)) if a != b]
+        raise SystemExit(f"{len(listed)} stops are published, {len(own)} are computed, the first difference is at {wrong[:1]}")
+    print(f"order of the stops: {len(own)}, the same as published")
+    return columns
+
+
+def compare_departures(links, columns):
+    for side, data in links["sides"].items():
+        sums = defaultdict(int)
+        for (a, b, kind, _), vector in data["vectors"].items():
+            if kind != "cable":
+                packed = int.from_bytes(vector, "little")
+                sums[a] += packed
+                sums[b] += packed
+        found = {"equal": 0, "1 or 2 apart": 0, "more, calls without boarding": 0, "more, trips begin here and end elsewhere": 0, "more, other": []}
+        for index, (stop, name, _, _, canton) in enumerate(links["stops"]):
+            counts = counts_per_date(sums[stop], data["days"])
+            total = data["totals"].get(stop, dict.fromkeys(network_links.TOTALS, 0))
+            arriving = total["link"] - total["leaving"]
+            for day_type in pages.DAY_TYPES:
+                apart = abs(normal_day(counts, data["day_types"][canton][day_type])[0] - 2 * columns[side][day_type][index])
+                if apart <= 2:
+                    found["1 or 2 apart" if apart else "equal"] += 1
+                elif total["no_boarding"] or total["same_stop"]:
+                    found["more, calls without boarding"] += 1
+                elif abs(arriving - total["leaving"]) > data["days"]:
+                    found["more, trips begin here and end elsewhere"] += 1
+                else:
+                    found["more, other"].append((apart, name, day_type))
+        others = sorted(found.pop("more, other"), reverse=True)
+        print(f"{side}: trips on the links of a stop against twice its published departures, stops and day types: {found}, more apart for another reason {len(others)}: {others[:5]}")
+
+
+def check_patterns(folder, published, places):
+    known = defaultdict(set)
+    for path in sorted((folder / "links").glob("*.json")):
+        for a, b, kind, _, *names in json.loads(path.read_text(encoding="utf-8"))["links"]:
+            names = iter(names)
+            ends = [stop if stop is not None else next(names) for stop in (a, b)]
+            known[frozenset(ends)].add(kind)
+    for place in places:
+        document = json.loads((published / f"places/{place}.json").read_text(encoding="utf-8"))
+        ends = [row[0] if row[0] is not None else row[1] for row in document["stops"]]
+        pairs = {(pattern["line"], frozenset((ends[a], ends[b]))) for pattern in document["patterns"] for a, b in zip(pattern["calls"], pattern["calls"][1:]) if ends[a] != ends[b]}
+        missing = []
+        for line, pair in pairs:
+            mode = document["lines"][line]["mode"]
+            kinds = {"rail", "bus"} if mode == "other" else {"boat"} if mode == "ship" else {mode}
+            if not known[pair] & kinds:
+                missing.append((document["lines"][line]["name"], *sorted(map(str, pair))))
+        if missing:
+            raise SystemExit(f"{place}: {len(missing)} of {len(pairs)} links of the patterns are missing: {sorted(missing)[:10]}")
+        print(f"{place}: all {len(pairs)} links of the patterns exist")
+
+
+def report(planned, groups, trips):
+    counts = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
+    for (a, b, kind, network), option in planned.items():
+        found = counts[kind][option["reason"] or "on the line"]
+        n = sum(trips[a, b, kind, operator] for operator in option["operators"])
+        for i, value in enumerate((1, n, n * option["straight_m"])):
+            found[i] += value
+    for kind, reasons in counts.items():
+        totals = [sum(values) or 1 for values in zip(*reasons.values())]
+        shown = ", ".join(f"{reason} {found[0]} ({found[0] / totals[0]:.1%} of the links, {found[1] / totals[1]:.1%} of the trips, {found[2] / totals[2]:.1%} of the kilometres)" for reason, found in sorted(reasons.items(), key=lambda item: -item[1][0]))
+        print(f"{kind}: {sum(found[0] for found in reasons.values())} links, {sum(group[0][2] == kind for group in groups)} sections; {shown}")
+    lines = defaultdict(int)
+    for option in planned.values():
+        if option["reason"] is None and option["way"]["lines"]:
+            lines[option["way"]["lines"]] += 1
+    print(f"rail links over {LONG_RAIL_M // 1000} km: {dict(lines)}")
 
 
 def joined_lines(pieces, ends, shapes, blocked):
@@ -559,14 +641,17 @@ def run(arguments):
     parts = [(steps / f"{name}.pickle") for name in ("layers", "links")]
     ways = step(steps, "ways", fingerprint(*parts, NETWORKS, RULES, CHOICES, *code), lambda: route(layers, links, say), say)
     check_stops(links)
+    compare_departures(links, check_published_stops(links, arguments.map))
+    say("stops checked")
     points = stop_points(links)
     planned = plan(links, ways, points, LIMITS)
-    laid, ends, shapes = lay_out(planned, ways, points, usual_points(planned, ways))
+    laid, ends, shapes = lay_out(planned, ways, points, usual_points(planned, ways, points, LIMITS))
     say(f"{len(planned)} links laid out")
     network = build_network(links, planned, laid, ends, shapes, say)
     staging = arguments.target / "staging" / "network"
     shutil.rmtree(staging.parent, ignore_errors=True)
     write_network(staging, network, links, ways, laid, layers)
+    check_patterns(staging, arguments.map, arguments.places)
     (arguments.target / "data").mkdir(exist_ok=True)
     map_data.replace_folder(arguments.target / "data" / "network", staging)
     staging.parent.rmdir()
@@ -578,6 +663,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("store", type=Path)
     parser.add_argument("work", type=Path, help="tables of load_gtfs.py")
+    parser.add_argument("map", type=Path, help="map/data of map_data.py, the order of its stops must be the same")
     parser.add_argument("target", type=Path)
+    parser.add_argument("--places", type=int, nargs="*", default=[], help="municipalities whose patterns must be covered by links")
     parser.add_argument("--memory", default="2GB")
     run(parser.parse_args())

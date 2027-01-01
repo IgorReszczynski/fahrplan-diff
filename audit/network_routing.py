@@ -125,7 +125,7 @@ class Graph:
         return best[0], node, best[1], pieces[::-1]
 
 
-def find_ways(graph, lines, links, points, rules, fast=()):
+def find_ways(graph, lines, links, points, rules, fast=(), place=lambda stop: stop):
     candidates = {stop: [(distance * rules["snap_price"], graph.at[number, offset]) for distance, number, offset in lines.near(*point, rules["radius"], rules["candidates"])] for stop, point in points.items()}
 
     def search(link, prices):
@@ -143,11 +143,13 @@ def find_ways(graph, lines, links, points, rules, fast=()):
         found = search(link, candidates.get)
         if found:
             for stop, node in zip(link, found[1:3]):
-                votes[stop][node] += trips + 1
+                votes[place(stop)][node] += trips + 1
     usual = {stop: max(found, key=lambda node: (found[node], -node)) for stop, found in votes.items()}
 
     def prices(stop):
-        return [(0 if node == usual.get(stop) else price + rules["other_point"], node) for price, node in candidates[stop]]
+        chosen = usual.get(place(stop))
+        others = [(price + rules["other_point"], node) for price, node in candidates[stop] if node != chosen]
+        return others if chosen is None else [(0, chosen), *others]
 
     return {link: search(link, prices) for link in links}
 
