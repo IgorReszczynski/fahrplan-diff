@@ -143,5 +143,5 @@ export interface PlaceFile {
   patterns: Pattern[];
   other_dates: [number, DayType, number, number][];
   unusual?: Partial<PerDay<true>>;
-  moved?: [number, number, number, number, number, number, number][];
+  moved: [number, number, number[], number, number, number, number][];
 }

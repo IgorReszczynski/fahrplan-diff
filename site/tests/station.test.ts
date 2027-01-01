@@ -44,6 +44,7 @@ function ways(patterns: Pattern[], stop: number, filters: Partial<Filters> = {})
     lines: LINES,
     patterns,
     other_dates: [],
+    moved: [],
   };
   return waysTo(new Place(file, { x: X, y: X.map(() => 0) }, 100), stop, { ...NO_FILTERS, ...filters });
 }

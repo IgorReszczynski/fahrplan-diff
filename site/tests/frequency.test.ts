@@ -30,6 +30,7 @@ function rows(patterns: Pattern[], stop: number = POST, unsure = false): LineRow
     lines: LINES,
     patterns,
     other_dates: [],
+    moved: [],
   };
   return rowsAt(new Place(file, { x: NAMES.map((_, index) => index * 1000), y: NAMES.map(() => 0) }, 100), stop, "weekday", unsure);
 }

@@ -49,6 +49,7 @@ function place(patterns: Pattern[], near = 100, other_dates: PlaceFile["other_da
     ],
     patterns,
     other_dates,
+    moved: [],
   };
   return new Place(file, COLUMNS, near);
 }

@@ -193,6 +193,7 @@ function placeFile(bfs: number): PlaceFile {
     lines: LINES,
     patterns,
     other_dates: (OTHER_DATES[bfs] ?? []).map(([name, ...others]) => [names.indexOf(name), ...others]),
+    moved: [],
   };
 }
 
