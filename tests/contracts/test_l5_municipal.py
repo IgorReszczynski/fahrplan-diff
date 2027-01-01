@@ -53,9 +53,11 @@ DESTINATION = {
     "old_dates_served": 250,
     "old_dates_total": 250,
     "old_trips": 4_500,
+    "old_linked_trips": 0,
     "new_dates_served": 250,
     "new_dates_total": 250,
     "new_trips": 4_250,
+    "new_linked_trips": 0,
     "status": "kept",
     "confirmation": "confirmed",
     "evidence_id": "ev1",
@@ -278,7 +280,7 @@ REJECTED = {
     "lost link with an unknown new side": (
         "direct_destination",
         {**DESTINATION, "status": "lost", "new_dates_served": 0, "new_trips": 0},
-        {"new_dates_served": None, "new_dates_total": None, "new_trips": None},
+        {"new_dates_served": None, "new_dates_total": None, "new_trips": None, "new_linked_trips": None},
     ),
     "kept link that nobody confirmed": ("direct_destination", DESTINATION, {"confirmation": "not_confirmed"}),
     "link that is not comparable without a reason": ("direct_destination", UNCLEAR, {"reason": None}),
@@ -317,7 +319,10 @@ EVERY_LINK = {
     "served dates without a trip": {"new_trips": 0},
     "trips without a served date": {"new_dates_served": 0},
     "fewer trips than served dates": {"new_trips": 249},
-    "served dates without a number of trips": {"new_trips": None},
+    "served dates without a number of trips": {"new_trips": None, "new_linked_trips": None},
+    "trips without the number over a link": {"new_linked_trips": None},
+    "more trips over a link than trips": {"new_linked_trips": 4_501},
+    "fewer trips over a link than none": {"new_linked_trips": -1},
     "trips of an unknown year": {"new_dates_served": None, "new_dates_total": None},
     "dates without a total": {"new_dates_total": None},
 }
@@ -394,7 +399,7 @@ SIDE_COLUMNS = {
 OPTIONAL = {
     "place": {"bfs_nr"},
     **{table: SIDE_COLUMNS for table in RESULTS},
-    "direct_destination": {"old_dates_served", "new_dates_served", "old_dates_total", "new_dates_total", "old_trips", "new_trips", "reason"},
+    "direct_destination": {"old_dates_served", "new_dates_served", "old_dates_total", "new_dates_total", "old_trips", "new_trips", "old_linked_trips", "new_linked_trips", "reason"},
 }
 VOCABULARY = {
     "relation",

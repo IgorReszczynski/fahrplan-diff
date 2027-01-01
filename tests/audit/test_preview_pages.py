@@ -260,8 +260,8 @@ def test_a_destination_served_on_one_date_counts_with_its_trips(make, new, statu
     rare = [trip("1", "once", start, [*ONE, D1]) for start in (12, 13)]
     row = destinations(make(BASE + rare, BASE, BASE + new).read("final"))["Viertwil"]
     assert (row["status"], "reason" in row) == (status, False)
-    assert row["old"] == {"dates_served": 1, "dates_total": 251, "trips": 2}
-    assert row["new"] == {"dates_served": len(new), "dates_total": 254, "trips": len(new)}
+    assert row["old"] == {"dates_served": 1, "dates_total": 251, "trips": 2, "linked_trips": 0}
+    assert row["new"] == {"dates_served": len(new), "dates_total": 254, "trips": len(new), "linked_trips": 0}
 
 
 def test_a_trip_that_continues_reaches_its_next_places(make):
@@ -365,30 +365,38 @@ def test_a_destination_with_one_direct_trip_is_gained_although_others_are_linked
 
 
 RIDES = {
-    "two stops here and two stops there": ([], [], {"Zweitwil": 5, "Drittwil": 5}),
-    "a link counts the ride once": ([ONWARD], [("t0", "t5")], {"Zweitwil": 5, "Drittwil": 5, "Viertwil": 1}),
+    "two stops here and two stops there": ([], [], {"Zweitwil": (5, 0), "Drittwil": (5, 0)}),
+    "a link counts the ride once": ([ONWARD], [("t0", "t5")], {"Zweitwil": (5, 0), "Drittwil": (5, 0), "Viertwil": (1, 1)}),
+    "a place in the same trip and again behind a link": (
+        [trip("2", "daily", 12, [A1, B1]), trip("3", "daily", 12.2, [B1, B2])], [("t5", "t6")], {"Zweitwil": (6, 0), "Drittwil": (5, 0)},
+    ),
+    "a trip that the file holds twice, and one copy reaches the place only over a link": (
+        [trip("2", "daily", 12, [A1, B1, C1], no_exit=[B1]), trip("2", "daily", 12, [A1, B1, C1]), trip("3", "daily", 12.5, [C1, B2])],
+        [("t5", "t7")],
+        {"Zweitwil": (6, 0), "Drittwil": (6, 0)},
+    ),
     "the trip number changes inside the municipality": (
-        [trip("2", "daily", 12, [A1, A2]), trip("3", "daily", 12.1, [A2, A3, B1, D1])], [("t5", "t6")], {"Zweitwil": 6, "Drittwil": 5, "Viertwil": 1},
+        [trip("2", "daily", 12, [A1, A2]), trip("3", "daily", 12.1, [A2, A3, B1, D1])], [("t5", "t6")], {"Zweitwil": (6, 0), "Drittwil": (5, 0), "Viertwil": (1, 0)},
     ),
     "a link that splits": (
         [trip("2", "daily", 12, [A1, B1]), trip("3", "daily", 12.2, [B1, C1, D1]), trip("4", "daily", 12.2, [B1, C2, D1])],
         [("t5", "t6"), ("t5", "t7")],
-        {"Zweitwil": 6, "Drittwil": 6, "Viertwil": 1},
+        {"Zweitwil": (6, 0), "Drittwil": (6, 1), "Viertwil": (1, 1)},
     ),
     "a bus that comes back and leaves again": (
         [trip("2", "daily", 12, [A1, B1]), trip("2", "daily", 12.2, [B1, A3, B2]), trip("2", "daily", 12.4, [B2, D1])],
         [("t5", "t6"), ("t6", "t7")],
-        {"Zweitwil": 7, "Drittwil": 5, "Viertwil": 1},
+        {"Zweitwil": (7, 0), "Drittwil": (5, 0), "Viertwil": (1, 1)},
     ),
     "a place before the bus comes back": (
-        [trip("2", "daily", 12, [A1, C1]), trip("2", "daily", 12.2, [C1, D1, A2, B1])], [("t5", "t6")], {"Zweitwil": 6, "Drittwil": 6, "Viertwil": 1},
+        [trip("2", "daily", 12, [A1, C1]), trip("2", "daily", 12.2, [C1, D1, A2, B1])], [("t5", "t6")], {"Zweitwil": (6, 0), "Drittwil": (6, 0), "Viertwil": (1, 1)},
     ),
     "a trip that can be boarded on two operating days": (
-        [trip("2", "daily", 4.3, [A1, A2, A3, D1])], [], {"Zweitwil": 5, "Drittwil": 5, "Viertwil": 2},
+        [trip("2", "daily", 4.3, [A1, A2, A3, D1])], [], {"Zweitwil": (5, 0), "Drittwil": (5, 0), "Viertwil": (2, 0)},
     ),
     "a trip that the file holds twice": (
         [trip("1", "daily", 8, ONE), trip("1", "daily", 6, ONE), {**ONWARD, "start": hour(6.5)}], [("t3", "t7"), ("t6", "t7")],
-        {"Zweitwil": 5, "Drittwil": 5, "Viertwil": 1},
+        {"Zweitwil": (5, 0), "Drittwil": (5, 0), "Viertwil": (1, 1)},
     ),
 }
 
@@ -399,8 +407,8 @@ def test_direct_trips_count_each_ride_once(make, name):
     trips = BASE + more
     page = make(trips, trips, trips, links={"final2026": links, "final2027": links}).read("final")
     rows = destinations(page)
-    assert {place: row["old"]["trips"] / 251 for place, row in rows.items()} == expected
-    assert {place: row["new"]["trips"] / 254 for place, row in rows.items()} == expected
+    for side, dates in (("old", 251), ("new", 254)):
+        assert {place: (row[side]["trips"] / dates, row[side]["linked_trips"] / dates) for place, row in rows.items()} == expected
 
 
 def by_stop(pages, kind, day_type="weekday"):
@@ -498,6 +506,9 @@ def test_a_broken_file_is_noticed(make):
     without_trips = copy.deepcopy(page)
     destinations(without_trips)["Zweitwil"]["old"]["trips"] = 0
     assert preview_pages.broken_references(without_trips, proof) == ["Zweitwil weekday old: 0 trips on 251 dates"]
+    too_many_links = copy.deepcopy(page)
+    destinations(too_many_links)["Zweitwil"]["old"]["linked_trips"] = 1256
+    assert preview_pages.broken_references(too_many_links, proof) == ["Zweitwil weekday old: 1256 of 1255 trips over a link"]
     fewer = copy.deepcopy(proof)
     fewer["evidence"]["stop_departures:weekday"]["old"].pop()
     assert preview_pages.broken_references(page, fewer) == ["weekday old: the evidence rows do not add up to the total"]

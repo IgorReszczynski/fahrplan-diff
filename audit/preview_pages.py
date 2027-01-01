@@ -562,25 +562,28 @@ def load_direct_trips(con, feed, twins):
           FROM {feed}.direct JOIN {feed}.trip USING (t, service_id) ANTI JOIN {twins} USING (trip_id)
           GROUP BY ALL
         ),
-        ride AS (
-          SELECT bfs, place_id, day_type, d.date, shift, kept_id AS ride_id
+        reached AS (
+          SELECT bfs, place_id, day_type, d.date, shift, kept_id AS ride_id, false AS linked
           FROM {feed}.direct x
           JOIN {feed}.trip USING (t, service_id)
           JOIN {twins} w USING (trip_id)
           JOIN {feed}.service_date s ON s.service_id = x.service_id
           JOIN {feed}.day d ON d.canton = x.canton AND d.date = s.date + x.shift
-          UNION
-          SELECT bfs, place_id, day_type, date, shift, coalesce(kept_id, trip_id)
+          UNION ALL
+          SELECT bfs, place_id, day_type, date, shift, coalesce(kept_id, trip_id), true
           FROM (FROM {feed}.through ANTI JOIN {feed}.direct USING (bfs, place_id, t, shift))
           JOIN {feed}.trip USING (t)
           LEFT JOIN {twins} w USING (trip_id)
+        ),
+        ride AS (
+          SELECT bfs, place_id, day_type, date, shift, ride_id, bool_and(linked) AS linked FROM reached GROUP BY ALL
         )
-        SELECT bfs, place_id, day_type, sum(n)::BIGINT AS trips
+        SELECT bfs, place_id, day_type, sum(n)::BIGINT AS trips, coalesce(sum(n) FILTER (linked), 0)::BIGINT AS linked_trips
         FROM (
-          SELECT bfs, place_id, day_type, n
+          SELECT bfs, place_id, day_type, n, false AS linked
           FROM single JOIN {feed}.service_date s USING (service_id) JOIN {feed}.day d ON d.canton = single.canton AND d.date = s.date + shift
           UNION ALL
-          SELECT bfs, place_id, day_type, 1 FROM ride
+          SELECT bfs, place_id, day_type, 1, linked FROM ride
         )
         GROUP BY ALL
         """
@@ -891,15 +894,16 @@ def make_page(con, files, infos, matches, comparison, bfs, name, canton):
 def make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete, confirmation, absent_means_unknown):
     names = {row[0]: row[1:] for row in con.execute("SELECT place_id, any_value(kind), min(name) FROM place GROUP BY 1").fetchall()}
     totals = {side: {t: by_type(all_dates(con, feed, canton), t) for t in DAY_TYPES} for side, feed in (("old", old), ("new", new))}
-    served, direct, trips, entries = defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(list)
+    served, direct, entries = defaultdict(int), defaultdict(int), defaultdict(list)
+    trips = defaultdict(lambda: (0, 0))
     for side, feed in (("old", old), ("new", new)):
         for place, day_type, n, without_a_link in con.execute(
             f"SELECT place_id, day_type, count(*), count(*) FILTER (direct) FROM {feed}.served WHERE bfs = ? GROUP BY ALL", [bfs]
         ).fetchall():
             served[side, place, day_type] = n
             direct[side, place, day_type] = without_a_link
-        for place, day_type, n in con.execute(f"SELECT place_id, day_type, trips FROM {feed}.direct_trips WHERE bfs = ?", [bfs]).fetchall():
-            trips[side, place, day_type] = n
+        for place, day_type, *counted in con.execute(f"SELECT place_id, day_type, trips, linked_trips FROM {feed}.direct_trips WHERE bfs = ?", [bfs]).fetchall():
+            trips[side, place, day_type] = tuple(counted)
         for place, day_type, t, seq in con.execute(
             f"SELECT place_id, day_type, t, seq FROM {feed}.direct, (SELECT unnest({list(DAY_TYPES)}) AS day_type) WHERE bfs = $1 "
             f"UNION SELECT place_id, day_type, t, seq FROM {feed}.through WHERE bfs = $1",
@@ -914,7 +918,10 @@ def make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete,
         only_a_link = one_sided and not any(direct[side, place, day_type] for side in counts)
         reason = blocked or ("link_only_in_one_feed" if only_a_link else None)
         status = "not_comparable" if reason else {(True, True): "kept", (True, False): "lost", (False, True): "gained"}[counts["old"] > 0, counts["new"] > 0]
-        sides = {side: {"dates_served": counts[side], "dates_total": totals[side][day_type], "trips": trips[side, place, day_type]} for side in counts}
+        sides = {
+            side: {"dates_served": counts[side], "dates_total": totals[side][day_type], **dict(zip(("trips", "linked_trips"), trips[side, place, day_type]))}
+            for side in counts
+        }
         if absent_means_unknown and not counts["new"]:
             sides["new"] = None
         kind, name = names[place]
@@ -1106,6 +1113,8 @@ def broken_references(page, proof):
             found = row[side]
             if found and (found["trips"] < found["dates_served"] or (found["trips"] == 0) != (found["dates_served"] == 0)):
                 wrong.append(f"{row['place']['name']} {row['day_type']} {side}: {found['trips']} trips on {found['dates_served']} dates")
+            if found and not 0 <= found["linked_trips"] <= found["trips"]:
+                wrong.append(f"{row['place']['name']} {row['day_type']} {side}: {found['linked_trips']} of {found['trips']} trips over a link")
     for row in page["metrics"] + page["direct_destinations"]:
         wrong += [f"unknown line {line}" for line in row["incomplete_lines"] if line not in lines]
     wrong += [f"unknown line {row['line_id']}" for row in page["changes"] if row["line_id"] not in lines]
@@ -1267,7 +1276,8 @@ def report(comparison, bfs, page, times, notes):
         if row["old"] and row["new"]:
             a, b = (row[side]["trips"] / row[side]["dates_total"] for side in ("old", "new"))
             if abs(a - b) >= 1:
-                print(f"  to {row['place']['name']} {row['day_type']} {a:.1f} -> {b:.1f} {row['status']} {row.get('reason', '')}")
+                c, d = (row[side]["linked_trips"] / row[side]["dates_total"] for side in ("old", "new"))
+                print(f"  to {row['place']['name']} {row['day_type']} {a:.1f} -> {b:.1f}, over a link {c:.1f} -> {d:.1f} {row['status']} {row.get('reason', '')}")
     linked = [row for row in page["direct_destinations"] if row.get("reason") == "link_only_in_one_feed"]
     print("  only linked", [(row["place"]["name"], row["day_type"], row["old"]["dates_served"], row["new"]["dates_served"]) for row in linked])
     print("  unexplained", page["unexplained"] and page["unexplained"]["count"], notes)

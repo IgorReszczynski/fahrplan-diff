@@ -101,8 +101,8 @@ DESTINATION = {
     "place": CENTRE,
     "scope": "inside",
     "day_type": "weekday",
-    "old": {"dates_served": 250, "dates_total": 250, "trips": 4500},
-    "new": {"dates_served": 0, "dates_total": 250, "trips": 0},
+    "old": {"dates_served": 250, "dates_total": 250, "trips": 4500, "linked_trips": 250},
+    "new": {"dates_served": 0, "dates_total": 250, "trips": 0, "linked_trips": 0},
     "status": "lost",
     "confirmation": "confirmed",
     "incomplete_lines": [],
@@ -312,11 +312,14 @@ REJECTED = {
         "confirmed",
     ),
     "lost destination that nobody confirmed": ("changed", ["direct_destinations", 0, "confirmation"], "not_confirmed"),
-    "lost destination that is still served": ("changed", ["direct_destinations", 0, "new"], {"dates_served": 1, "dates_total": 250, "trips": 1}),
+    "lost destination that is still served": ("changed", ["direct_destinations", 0, "new"], {"dates_served": 1, "dates_total": 250, "trips": 1, "linked_trips": 0}),
     "lost destination that was never served": ("changed", ["direct_destinations", 0, "old"], DESTINATION["new"]),
     "lost destination with an unknown new year": ("changed", ["direct_destinations", 0, "new"], None),
     "kept destination that is no longer served": ("unchanged", ["direct_destinations", 0, "new"], DESTINATION["new"]),
     "destination without its number of trips": ("changed", ["direct_destinations", 0, "old", "trips"], DELETE),
+    "destination without its trips over a link": ("changed", ["direct_destinations", 0, "old", "linked_trips"], DELETE),
+    "negative number of trips over a link": ("changed", ["direct_destinations", 0, "old", "linked_trips"], -1),
+    "trips over a link to a destination that is not served": ("changed", ["direct_destinations", 0, "new", "linked_trips"], 1),
     "served destination without a trip": ("changed", ["direct_destinations", 0, "old", "trips"], 0),
     "trips to a destination that is not served": ("changed", ["direct_destinations", 0, "new", "trips"], 1),
     "destination not comparable because it runs on few dates": (
@@ -609,15 +612,16 @@ def test_page_and_table_accept_the_same_destinations(con):
     validator = Draft202012Validator({"$ref": SCHEMAS["municipality"]["$id"] + "#/$defs/destination"}, registry=REGISTRY)
     statuses, reasons = ["gained", "lost", "kept", "not_comparable"], [None, "unconfirmed", "link_only_in_one_feed", "differs_between_dates"]
     accepted, different = set(), []
-    sides = [None, (0, 0), (50, 60), (50, 0), (0, 60)]
+    sides = [None, (0, 0, 0), (50, 60, 0), (50, 60, 60), (50, 0, 0), (0, 60, 0), (0, 0, 1)]
     for old, new, status, reason, confirmation in itertools.product(sides, sides, statuses, reasons, ["final", "confirmed", "not_confirmed"]):
         served = {"old": old, "new": new}
         row = {**LINK_ROW, "status": status, "reason": reason, "confirmation": confirmation}
         row |= {f"{name}_dates_served": value and value[0] for name, value in served.items()}
         row |= {f"{name}_trips": value and value[1] for name, value in served.items()}
+        row |= {f"{name}_linked_trips": value and value[2] for name, value in served.items()}
         row |= {f"{name}_dates_total": None if value is None else 250 for name, value in served.items()}
         page = {**DESTINATION, "status": status, "confirmation": confirmation}
-        page |= {name: None if value is None else {"dates_served": value[0], "dates_total": 250, "trips": value[1]} for name, value in served.items()}
+        page |= {name: None if value is None else {"dates_served": value[0], "dates_total": 250, "trips": value[1], "linked_trips": value[2]} for name, value in served.items()}
         page |= {"reason": reason} if reason else {}
         try:
             insert(con, "direct_destination", row)
