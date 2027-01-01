@@ -4,9 +4,12 @@ from pathlib import Path
 
 import duckdb
 
+sys.path.insert(0, str(Path(__file__).parent))
+from raw_store import quoted
 
-def show(con, title, query):
-    result = con.execute(query)
+
+def show(con, title, query, values=None):
+    result = con.execute(query, values)
     print(f"\n{title}\n  {[column[0] for column in result.description]}")
     for row in result.fetchall():
         print(f"  {row}")
@@ -19,7 +22,7 @@ if __name__ == "__main__":
     parser.add_argument("feed", help="timetable whose stations count as served")
     parser.add_argument("edition", help="newest boundaries")
     arguments = parser.parse_args()
-    folder = (arguments.out / "boundaries").as_posix()
+    folder = quoted(arguments.out / "boundaries")
     con = duckdb.connect(config={"memory_limit": "1GB", "threads": 3})
     for table in ("place", "region", "register"):
         con.execute(f"CREATE VIEW {table} AS FROM '{folder}/{table}.parquet'")
@@ -40,8 +43,8 @@ if __name__ == "__main__":
         """,
     )
     show(con, "register points without a coordinate", "SELECT country, count(*) AS n, count(bfs) AS with_a_number FROM register WHERE east IS NULL GROUP BY 1 ORDER BY n DESC")
-    show(con, "country in the register against the kind of region, newest edition", f"SELECT country, kind, count(*) AS n FROM pair WHERE edition = '{arguments.edition}' AND (kind <> 'abroad' OR country IN ('CH', 'LI')) GROUP BY ALL ORDER BY n DESC")
-    show(con, "points that the register places in Switzerland or Liechtenstein, and the boundaries abroad", f"SELECT number, name, country, is_stop FROM pair WHERE edition = '{arguments.edition}' AND kind = 'abroad' AND country IN ('CH', 'LI') ORDER BY number")
+    show(con, "country in the register against the kind of region, newest edition", "SELECT country, kind, count(*) AS n FROM pair WHERE edition = $edition AND (kind <> 'abroad' OR country IN ('CH', 'LI')) GROUP BY ALL ORDER BY n DESC", {"edition": arguments.edition})
+    show(con, "points that the register places in Switzerland or Liechtenstein, and the boundaries abroad", "SELECT number, name, country, is_stop FROM pair WHERE edition = $edition AND kind = 'abroad' AND country IN ('CH', 'LI') ORDER BY number", {"edition": arguments.edition})
     show(
         con,
         "all differences, grouped: does the number of the register still exist in that edition?",
@@ -67,28 +70,31 @@ if __name__ == "__main__":
     show(
         con,
         "coordinates of the timetable files against coordinates of the register, same boundaries",
-        f"""
+        """
         SELECT t.source, t.kind, count(*) AS stations, count(r.number) AS in_the_register, count(*) FILTER (r.number IS NOT NULL AND t.bfs IS DISTINCT FROM r.bfs) AS other_municipality
         FROM place t LEFT JOIN place r ON r.source = 'register' AND r.edition = t.edition AND r.number = t.number
-        WHERE t.source <> 'register' AND t.edition = '{arguments.edition}' GROUP BY ALL ORDER BY ALL
+        WHERE t.source <> 'register' AND t.edition = $edition GROUP BY ALL ORDER BY ALL
         """,
+        {"edition": arguments.edition},
     )
     show(
         con,
         "stations whose two coordinates lie in different municipalities",
-        f"""
+        """
         SELECT t.source, t.number, g.name, t.municipality AS timetable, r.municipality AS register, round(t.boundary_m, 1) AS metres_timetable, round(r.boundary_m, 1) AS metres_register
         FROM place t JOIN place r ON r.source = 'register' AND r.edition = t.edition AND r.number = t.number JOIN register g ON g.number = t.number
-        WHERE t.source LIKE 'final%' AND t.edition = '{arguments.edition}' AND t.bfs IS DISTINCT FROM r.bfs ORDER BY t.source DESC, t.number
+        WHERE t.source LIKE 'final%' AND t.edition = $edition AND t.bfs IS DISTINCT FROM r.bfs ORDER BY t.source DESC, t.number
         """,
+        {"edition": arguments.edition},
     )
     show(
         con,
         f"stations of {arguments.feed} by the distance to the closest boundary of a municipality, lake or country",
-        f"""
+        """
         SELECT limit_m, count(*) FILTER (kind = 'municipality') AS stations, count(*) FILTER (kind = 'municipality' AND boundary_m <= limit_m) AS closer, count(*) FILTER (kind = 'liechtenstein' AND boundary_m <= limit_m) AS liechtenstein,
                count(*) FILTER (kind = 'lake' AND boundary_m <= limit_m) AS lake
-        FROM place, (VALUES (1), (5), (10), (20), (40), (100), (200)) v(limit_m) WHERE source = '{arguments.feed}' AND edition = '{arguments.edition}' GROUP BY 1 ORDER BY 1
+        FROM place, (VALUES (1), (5), (10), (20), (40), (100), (200)) v(limit_m) WHERE source = $feed AND edition = $edition GROUP BY 1 ORDER BY 1
         """,
+        {"feed": arguments.feed, "edition": arguments.edition},
     )
-    show(con, "stations in a lake or an enclave", f"SELECT source, kind, number, g.name, p.municipality, round(boundary_m, 1) AS metres FROM place p JOIN register g USING (number) WHERE source = '{arguments.feed}' AND edition = '{arguments.edition}' AND kind IN ('lake', 'enclave', 'shared area') ORDER BY ALL")
+    show(con, "stations in a lake or an enclave", "SELECT source, kind, number, g.name, p.municipality, round(boundary_m, 1) AS metres FROM place p JOIN register g USING (number) WHERE source = $feed AND edition = $edition AND kind IN ('lake', 'enclave', 'shared area') ORDER BY ALL", {"feed": arguments.feed, "edition": arguments.edition})

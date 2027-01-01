@@ -7,6 +7,7 @@ import sqlite3
 import zipfile
 from pathlib import Path
 
+import duckdb
 import pytest
 from preview_feeds import A1, A2, A3, B1, B2, C1, C2, D1, HOLIDAYS, NEW_DAYS, OLD_DAYS, PERIODS, archive, trip, write_feed, write_store
 from small_feeds import CORNER, multipolygon, square
@@ -768,6 +769,18 @@ def test_a_municipality_far_from_its_normal_day_is_marked(make):
     assert places[1]["days"] == places[2]["days"] == places[4]["days"] == result.map["days"]
     assert [places[bfs].get("unusual") for bfs in places] == [None, {"weekday": True}, None]
     assert result.map["unusual"] == {"weekday": 1, "saturday": 0, "sunday": 0}
+
+
+@pytest.mark.parametrize("code", ["ZH", 'ZH" || true || "', "../ZH", "zh", "ZH\n"])
+def test_only_two_capital_letters_are_the_code_of_a_canton(tmp_path, code):
+    boundaries(tmp_path / "boundaries.gpkg")
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE place AS SELECT unnest([1, 2, 3, 4, 5]) AS bfs, 'municipality' AS kind, ? AS canton", [code])
+        if code == "ZH":
+            assert [canton["code"] for canton in map_data.load_areas(con, tmp_path / "boundaries.gpkg")[0]] == ["ZH"]
+        else:
+            with pytest.raises(SystemExit, match="not codes of a canton"):
+                map_data.load_areas(con, tmp_path / "boundaries.gpkg")
 
 
 def topology(arcs, ids=(1, 2)):

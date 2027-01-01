@@ -1,10 +1,14 @@
 import argparse
 import json
+import sys
 import time
 import zipfile
 from pathlib import Path
 
 import duckdb
+
+sys.path.insert(0, str(Path(__file__).parent))
+from raw_store import MB, checked_members, stored_path
 
 LINE_KEY = "regexp_replace(route_id, '-j[0-9]{2}-[0-9]+$', '')"
 
@@ -24,14 +28,14 @@ def stored_file(store, name):
     for line in (store / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
         entry = json.loads(line)
         if entry["name"] == name:
-            return store / entry["file_hash"][:2] / entry["file_hash"]
+            return stored_path(store, entry)
     raise SystemExit(f"{name} is not in {store}")
 
 
 def identifiers(con, store, name, target):
     with zipfile.ZipFile(stored_file(store, name)) as archive:
-        for member in ("trips", "stops"):
-            unpacked = Path(archive.extract(f"{member}.txt", target))
+        for member, packed in zip(("trips", "stops"), checked_members(archive, ["trips.txt", "stops.txt"], 1000 * MB)):
+            unpacked = Path(archive.extract(packed, target))
             source = f"read_csv('{unpacked.as_posix()}', all_varchar = true, header = true, delim = ',', quote = '\"', escape = '\"')"
             columns = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()}
             if member == "trips":
