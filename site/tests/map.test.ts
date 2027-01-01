@@ -189,7 +189,7 @@ test("an uneven stop is a grey point, the page counts them, and the place names 
   const badi = await at("Weitwil, Badi");
   assert.equal(await pixels(OLD, badi), 0);
   const note = page.locator(".map-uneven");
-  assert.equal(await note.innerText(), "Eine Haltestelle fährt nicht an allen Tagen gleich. Sie ist nicht als Ring oder Scheibe gezeichnet.");
+  assert.equal(await note.innerText(), "Eine Haltestelle fährt nicht an allen Tagen gleich. Sie ist ein grauer Punkt.");
   await page.getByRole("radio", { name: "Samstag" }).check();
   await frames();
   assert.ok(await note.isHidden());

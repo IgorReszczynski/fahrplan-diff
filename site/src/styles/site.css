@@ -1103,19 +1103,31 @@ h1.statement + .sentence {
   margin-right: 0.3em;
 }
 
-.sign.ring,
-.sign.disc {
-  width: 0.8em;
-  height: 0.8em;
-  border: 0.2em solid var(--old);
-  border-radius: 50%;
-  vertical-align: -0.08em;
+.mark {
+  margin-right: 0.3em;
+  vertical-align: -0.15em;
+  print-color-adjust: exact;
 }
 
-.sign.disc {
-  border-color: var(--new);
-  background: var(--new);
-  print-color-adjust: exact;
+.mark-fewer {
+  fill: var(--old);
+}
+
+.mark-more {
+  fill: var(--new);
+}
+
+.mark-same {
+  fill: var(--paper);
+  stroke: var(--stop);
+}
+
+.mark-open {
+  fill: var(--stop);
+}
+
+.mark path {
+  stroke: var(--paper);
 }
 
 .sign.line {
@@ -1256,6 +1268,14 @@ h1.statement + .sentence {
 
 .legend .sign {
   margin-right: 0.15em;
+}
+
+.legend-stops {
+  display: none;
+}
+
+[data-level]:not([data-level="country"]) .legend-stops {
+  display: inline;
 }
 
 .map:not(.chosen) .legend-place,

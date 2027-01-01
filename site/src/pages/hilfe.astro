@@ -2,6 +2,7 @@
 import Base from "../layouts/Base.astro";
 import { date, number } from "../lib/format.ts";
 import { gapText } from "../lib/gaps.ts";
+import { LARGE_FROM, MIDDLE_FROM } from "../lib/marks.ts";
 import { AUDIT, country } from "../lib/site.ts";
 
 const { map } = country;
@@ -12,15 +13,15 @@ const { old, new: now } = map.timetables;
   <h1 class="page-title">So ist die Karte gemacht</h1>
   <section class="text">
     <h2>So lesen Sie die Karte</h2>
-    <p>Jeder Punkt ist eine Haltestelle. Ein Ring heisst: {now.timetable_year} fahren dort weniger Abfahrten als {old.timetable_year}. Eine Scheibe heisst: Es sind mehr. Je grösser das Zeichen, desto grösser der Unterschied. Ab einer gewissen Grösse wächst es nicht weiter.</p>
+    <p>Jeder Punkt ist eine Haltestelle. Ein Minus in Orange heisst: {now.timetable_year} fahren dort weniger Abfahrten als {old.timetable_year}. Ein Plus in Blau heisst: Es sind mehr. Das Zeichen hat drei Grössen: bis 9, ab {MIDDLE_FROM} und ab {LARGE_FROM} Abfahrten Unterschied. Wo es eng ist, steht nur die grösste Änderung, die anderen erscheinen beim Zoomen.</p>
     <p>Wenn Sie eine Gemeinde wählen, zeigt die Karte die direkten Verbindungen von dort. Gestrichelt ist, was es nur {old.timetable_year} gab. Dick ist, was es nur {now.timetable_year} gibt. Dünn ist, was bleibt. Gepunktet ist, was wir nicht sicher vergleichen können.</p>
     <p>Verbindungen mit Umsteigen sind nicht enthalten.</p>
   </section>
   <section class="text">
     <h2>So zählen wir</h2>
     <p>Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Saisonale Fahrten und Feiertage können fehlen. Ein Unterschied zählt erst ab einer Abfahrt pro Tag.</p>
-    <p>{number(map.uneven.weekday)} Haltestellen fahren von Montag bis Freitag nicht an allen Tagen gleich. Sie haben weder Ring noch Scheibe.</p>
-    {map.incomplete.length > 0 && <p>{gapText(map, map.incomplete)} Haltestellen dieser Linien haben weder Ring noch Scheibe.</p>}
+    <p>{number(map.uneven.weekday)} Haltestellen fahren von Montag bis Freitag nicht an allen Tagen gleich. Sie sind graue Punkte.</p>
+    {map.incomplete.length > 0 && <p>{gapText(map, map.incomplete)} Haltestellen dieser Linien sind graue Punkte.</p>}
     <p>Nennt nur ein Fahrplan, dass eine Fahrt ohne Umsteigen weitergeht, wissen wir nicht, ob sich wirklich etwas ändert. Solche Verbindungen sind gepunktet.</p>
     <p>Warum ein Fahrplan ändert, steht nicht in den Daten. Auch Verspätungen und Ausfälle sind nicht enthalten.</p>
     <p>Diese Karte ist eine Vorschau. Fehler sind möglich. <a href={AUDIT}>Die Prüfung der Daten</a> (auf Englisch, bei GitHub)</p>

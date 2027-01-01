@@ -19,18 +19,18 @@ Components use the custom properties and never a raw value. The only breakpoint 
 |Role |Value |Use |Contrast on white
 |`--ink` |`#1B1B1F` |Text, links, seam, focus |17.17
 |`--ink-soft` |`#5B5F66` |Secondary text, hour labels |6.42
-|`--old` |`#D9480F` |Rings and lines of the old timetable on the map, *never text* |4.30, graphics need 3
+|`--old` |`#E35205` |Marks and lines for "fewer" and "gone" on the map, *never text* |3.84, graphics need 3. On `--lake` 3.12
 |`--old-text` |`#C2410C` |Every old value set as text, a darker orange |5.18
 |`--old-area` |`#6F93AB` |Old marks and areas, *never text* |3.26, graphics need 3
-|`--new` |`#1560D4` |New marks, lines and text |5.74
-|`--stop` |`#A9AFB8` |Stops without a change |2.21, steps back on purpose
+|`--new` |`#174EA6` |Marks, lines and text for "more" and "new" |7.85
+|`--stop` |`#868C96` |Stops without a change |3.38
 |`--hatch` |`#5B5F66` |Hatching for "unbekannt" |6.42
 |`--control` |`#73777F` |Border of the search field and its list |4.49, controls need 3
 |`--rule` |`#C9CDD2` |Lines between rows, decoration only. On the map: borders of municipalities, and every stop and border that steps back |1.60, carries no meaning
 |`--lake` |`#DFE9F2` |Lakes on the map |1.23, carries no meaning
 |===
 
-Other pairs: white on `--ink` 17.17 (chosen suggestion), `--old-area` on `--new` 4.27 (old outline over the plain new field). In print `--ink-soft` is `#3A3D42` (10.90) and `--rule` is `#8A8F96` (3.26). Old and new are neighbours only with the seam and 2 px of white between them.
+Other pairs: white on `--ink` 17.17 (chosen suggestion), `--old-area` on `--new` 2.40 (old outline over the plain new field). In print `--ink-soft` is `#3A3D42` (10.90) and `--rule` is `#8A8F96` (3.26). Old and new are neighbours only with the seam and 2 px of white between them.
 
 [%header,cols="2,1,1,4"]
 |===
@@ -162,11 +162,25 @@ Name on the left (16 px, bold), "Karte" on the right, 52 px high. From 1064 px a
 
 One canvas with four levels, `Map.astro`, drawn by `scripts/canvas.ts`. Coordinates are LV95, north is up. No tile server and no map library. Everything that decides what is drawn is in modules without a canvas: `marks.ts` (sizes), `direct.ts` (connections and filters), `place-list.ts` (the words), `address.ts`, `viewport.ts`.
 
-*The whole country.* Draw order from below: lakes, borders, names, grey points, discs, then rings, each from the largest to the smallest. A disc shows through the hole of a ring, the other way round the ring would be hidden.
+*The stops.* One family of round marks, drawn by `scripts/mark-painter.ts`. The rules are in `marks.ts`, so they can be tested without a canvas.
 
-* *Size of a mark:* the inked area is 0.06 px² for each departure and each px of a kilometre on the screen. It grows with the zoom up to 30 px for a kilometre. The smallest mark is 1.15 times as wide as a grey point.
-* *Ring and disc weigh the same.* The hole of a ring has 0.6 of its radius, and the ring is larger than a disc by 1 / √(1 - 0.36), so the same number has the same inked area in both. Without this rule the filled discs cover the rings around the large towns and tell of a gain that is not in the numbers.
-* *Colours:* rings `--old`, discs `--new`, stops without a change `--stop`. Orange and blue have a distance (CIE76) of 128, and 130, 112 and 113 in a simulation of deuteranopia, protanopia and tritanopia. In greyscale they are close, L* 51 and 43, so ring and disc, broken and solid line carry the meaning there. The outline of the country is `--control`. Borders of the cantons `--rule`, so that no border is as strong as a mark. From 5 px for a kilometre they are 2 px wide and the borders of municipalities appear in the same grey. Names of municipalities in the order of their departures, none over another: in the country view one for each 80 000 px² of map and at least 5, from 11 px for a kilometre as many as fit.
+[%header,cols="2,3,3"]
+|===
+|Mark |Look |Meaning
+|`fewer` |Filled `--old`, white minus, white halo of 1.5 px |Fewer departures
+|`more` |Filled `--new`, white plus, the same halo |More departures
+|`same` |White dot, line of 1 px in `--stop` |No change
+|`open` |Filled dot in `--stop` |Not classified: uneven, or trips are missing in a file
+|`end` |White, 4.5 px, line of 1.75 px in ink |A stop with `key` and without a change, it never gives way
+|===
+
+* *Three sizes, not any size:* a change of 1 to 9, of 10 to 49 and from 50 departures a day. Half of all changed stops have 4 or less, one in fourteen has 50 or more. Radius below 10 px for a kilometre 2, 3 and 4.5 px, below 36 px 3, 4.5 and 6 px, closer 4.5, 6 and 8 px. The exact amount is in the label of the stop and in the width of the line.
+* *The sign* needs 4.5 px. In the map of a municipality every changed stop has one. Smaller marks differ in colour and in lightness.
+* *Giving way:* stops with `key` first, then the larger change. A mark needs 2 px between itself and every mark that stands already. If there is no room it becomes a dot of 2 px in its colour, and if that has no room either it is not drawn until one zooms in. Dots without a change come last. So no two marks touch.
+* *Country:* only changes of 10 departures or more, 4 px apart, no dots. The lines of the network tell the rest.
+* *Sharp:* each mark is drawn once for the density of the screen and then copied to whole pixels. Diameter and sign are both even or both odd, so the sign has no grey edge.
+* *Time:* 2’556 stops of the canton of Zürich take 2.8 to 3.5 ms in the script, the whole country with 25’059 stops 1.4 to 2.1 ms (Chrome, this PC, other programs running).
+* *Colours:* orange and blue have a distance (CIE76) of 120 or more with normal sight, and above 100 in a simulation of deuteranopia, protanopia and tritanopia. The blue is darker than the orange (contrast between them 2.05, before 1.34), so they also differ in greyscale. The outline of the country is `--control`. Borders of the cantons `--rule`, so that no border is as strong as a mark. From 5 px for a kilometre they are 2 px wide and the borders of municipalities appear in the same grey. Names of municipalities in the order of their departures, none over another: in the country view one for each 80 000 px² of map and at least 5, from 11 px for a kilometre as many as fit.
 * *Uneven stops:* a stop that the mean of the year does not confirm stays a grey point. So does a stop where trips of a line are missing in one of the two files (`incomplete`), because a gap in a file would look like a gain or a loss. Its label says so. The data marks both, the site does not calculate them.
 * *Grey points* appear from 6 px for a kilometre and in the map of a municipality. Above that there are only marks.
 * *Canvas:* as many pixels as the screen has, also after the window changes.
