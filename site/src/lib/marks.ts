@@ -1,7 +1,7 @@
 import { number } from "./format.ts";
 import { DAY_TYPES } from "./labels.ts";
 import type { PerDay, StopColumns } from "./map-types.ts";
-import type { DayType } from "./types.ts";
+import type { DayType, Side } from "./types.ts";
 
 export const LEAST_CHANGE = 1;
 export const HOLE = 0.6;
@@ -11,6 +11,7 @@ const POINT = 0.37;
 const POINT_GROWTH = 0.43;
 const LARGEST_POINT = 1.75;
 const SMALLEST_MARK = 1.15;
+export const LARGEST_MARK = 8;
 
 export interface Changes {
   order: Uint32Array;
@@ -30,6 +31,13 @@ export function unevenText(amount: number): string {
 
 export function isMark(change: number): boolean {
   return Math.abs(change) >= LEAST_CHANGE;
+}
+
+export function onlyIn(stops: StopColumns, index: number): Side | null {
+  if (stops.incomplete[index] === 1 || DAY_TYPES.some((dayType) => stops.uneven[dayType][index] === 1)) return null;
+  const runs = (side: Side) => DAY_TYPES.some((dayType) => stops[side][dayType][index]! > 0);
+  const [old, now] = [runs("old"), runs("new")];
+  return old === now ? null : old ? "old" : "new";
 }
 
 export function changesOn(stops: StopColumns, dayType: DayType): Changes {
@@ -68,7 +76,7 @@ export function pointRadius(scale: number): number {
 
 export function discRadius(departures: number, scale: number): number {
   const radius = Math.sqrt((INK_PER_DEPARTURE * departures * Math.min(scale, LARGEST_GROWTH)) / Math.PI);
-  return Math.max(radius, SMALLEST_MARK * pointRadius(scale));
+  return Math.min(LARGEST_MARK, Math.max(radius, SMALLEST_MARK * pointRadius(scale)));
 }
 
 export function ringRadius(departures: number, scale: number): number {

@@ -21,6 +21,7 @@ interface Gestures {
 
 export function listen(canvas: HTMLCanvasElement, { move, zoom, tap, hover, leave }: Gestures): void {
   const pointers = new Map<number, Spot>();
+  let tapped: Spot | null = null;
   let pressed: (Spot & { far: boolean }) | null = null;
   const kind = (event: PointerEvent): Pointer => (event.pointerType === "mouse" ? "mouse" : "touch");
   const local = (event: MouseEvent): Spot => {
@@ -44,7 +45,9 @@ export function listen(canvas: HTMLCanvasElement, { move, zoom, tap, hover, leav
   canvas.addEventListener("pointermove", (event) => {
     const at = local(event);
     if (!pointers.has(event.pointerId)) {
-      if (kind(event) === "mouse") hover(at.x, at.y);
+      if (kind(event) !== "mouse" || (tapped && Math.hypot(at.x - tapped.x, at.y - tapped.y) <= CLICK_REACH.mouse)) return;
+      tapped = null;
+      hover(at.x, at.y);
       return;
     }
     const before = middle();
@@ -60,7 +63,9 @@ export function listen(canvas: HTMLCanvasElement, { move, zoom, tap, hover, leav
     pointers.delete(event.pointerId);
     if (pointers.size > 0) return;
     pressed = null;
-    if (was && !was.far) tap(was.x, was.y, kind(event));
+    if (!was || was.far) return;
+    tapped = local(event);
+    tap(was.x, was.y, kind(event));
   });
   canvas.addEventListener("pointercancel", (event) => {
     pointers.delete(event.pointerId);

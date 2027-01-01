@@ -73,6 +73,7 @@ let chosenStop: { number: number; stop: number; name: string } | null = null;
 let margins: Margins = { top: 0, right: 0, bottom: 0, left: 0 };
 let home: Margins = margins;
 let waiting = 0;
+let hovering = 0;
 let compared: Measured[] | null = null;
 let told: (Measured & { dayType: DayType }) | null = null;
 const changes = new Map<DayType, Changes>();
@@ -376,6 +377,17 @@ function up(): void {
   if (parent) goAndFocus(parent.level);
 }
 
+function stepUp(): void {
+  const parent = parents().at(-2);
+  if (parent) go(parent.level, filters);
+}
+
+function isOutside(x: number, y: number): boolean {
+  const own = municipality();
+  const within = own ? { canton: own.canton, number: own.bfs_nr } : region();
+  return loaded !== null && within !== null && !loaded.painter.isInside(within, ...toGround(view, size, x, y));
+}
+
 async function show(next: Level, wanted: Filters, wrong: string[]): Promise<void> {
   if (!loaded) return;
   const unchanged = level !== null && sameLevel(next, level);
@@ -632,6 +644,7 @@ function add(target: Measured): void {
 }
 
 function tap(x: number, y: number, pointer: Pointer): void {
+  cancelAnimationFrame(hovering);
   if (!loaded || !level || inFrames()) return;
   if (compared) {
     const found = municipalityAt(x, y);
@@ -641,13 +654,17 @@ function tap(x: number, y: number, pointer: Pointer): void {
     return;
   }
   if (level.kind === "municipality" && level.direct) {
-    point(x, y, pointer, true);
+    if (!point(x, y, pointer, true) && isOutside(x, y)) stepUp();
     return;
   }
   if (level.kind === "municipality") {
     const stop = stopAt(x, y, pointer);
     if (stop !== null) void chooseStop(level.number, stop);
-    else if (level.stop !== null) up();
+    else if (level.stop !== null || isOutside(x, y)) stepUp();
+    return;
+  }
+  if (isOutside(x, y)) {
+    stepUp();
     return;
   }
   const found = municipalityAt(x, y);
@@ -665,8 +682,6 @@ function isClose({ map }: Loaded, { canton }: MapMunicipality): boolean {
   return view.scale > CLOSER_THAN_CANTON * fit(around_.bbox, size, margins).scale;
 }
 
-let hovering = 0;
-
 function zoomTo(x: number, y: number, factor: number): void {
   look(zoomAt(view, size, x, y, Math.max(factor, whole.scale / view.scale)));
 }
@@ -680,7 +695,7 @@ listen(canvas, {
     if (label.pinned || inFrames()) return;
     hovering = requestAnimationFrame(() => {
       const onStop = point(x, y, "mouse", false);
-      canvas.classList.toggle("on-stop", onStop || level?.kind === "country" || (level?.kind === "canton" && municipalityAt(x, y)?.canton === level.code));
+      canvas.classList.toggle("on-stop", onStop || level?.kind === "country" || (!compared && isOutside(x, y)) || (level?.kind === "canton" && municipalityAt(x, y)?.canton === level.code));
     });
   },
   leave: () => {
@@ -707,6 +722,7 @@ canvas.addEventListener("keydown", (event) => {
 root.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented || bar.contains(document.activeElement) || numbers.contains(document.activeElement) || list.contains(document.activeElement)) return;
   if (compared) document.dispatchEvent(new CustomEvent("vergleich-beenden"));
+  else if (list.classList.contains("open")) openList(false);
   else if (label.open && chosenStop === null) label.close();
   else up();
 });
@@ -787,10 +803,7 @@ document.addEventListener("gebiet-waehlen", (event) => {
   else if (kind === "municipality") go({ kind: "municipality", number: Number(id), direct: false, stop: null }, filters);
   else if (loaded) void chooseStop(loaded.stops.bfs[Number(id)]!, Number(id));
 });
-document.addEventListener("gemeinde-geschlossen", () => {
-  const parent = parents().at(-2);
-  if (parent) go(parent.level, filters);
-});
+document.addEventListener("gemeinde-geschlossen", stepUp);
 addEventListener("popstate", fromAddress);
 matchMedia("(forced-colors: active)").addEventListener("change", () => {
   loaded?.painter.recolor();

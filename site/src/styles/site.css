@@ -1792,11 +1792,11 @@ h1.statement + .sentence {
     column-gap: 0.75em;
   }
 
-  .stop-numbers .old {
+  .stop-numbers .fewer {
     color: var(--old-text);
   }
 
-  .stop-numbers .new {
+  .stop-numbers .more {
     color: var(--new);
   }
 

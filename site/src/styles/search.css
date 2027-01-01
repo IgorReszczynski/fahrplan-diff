@@ -1,5 +1,5 @@
 .search {
-  width: min(22.5rem, calc(100vw - 2 * var(--page-margin)));
+  width: min(22.5rem, 100%);
   max-width: none;
 }
 
@@ -156,7 +156,7 @@
 
 @media (max-width: 40em) {
   .search {
-    width: calc(100vw - 2 * var(--page-margin));
+    width: 100%;
   }
 }
 

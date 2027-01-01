@@ -1,19 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MOST_RESULTS, oneLetterOff, search, searchIndex, type Result } from "../src/lib/search.ts";
+import { OTHER_NAMES, checkOtherNames, type OtherNames } from "../src/lib/other-names.ts";
+import { MOST_RESULTS, PLACES_FOR_TYPOS, oneLetterOff, search, searchIndex, type Result } from "../src/lib/search.ts";
 import type { Canton } from "../src/lib/types.ts";
 
 type Halt = [name: string, number: number, old: number, now?: number];
 
-function index(places: [number: number, name: string, canton?: Canton][], halts: Halt[] = []) {
+function index(places: [number: number, name: string, canton?: Canton][], halts: Halt[] = [], others: OtherNames[] = []) {
   return searchIndex(
     places.map(([bfs_nr, name, canton = "TG"]) => ({ bfs_nr, name, canton })),
     { bfs: halts.map(([, number]) => number), old: { weekday: halts.map(([, , old]) => old) }, new: { weekday: halts.map(([, , old, now = old]) => now) } },
     halts.map(([name], stop) => [name, stop]),
+    others,
   );
 }
 
-const marked = ({ name, bold }: Result) => bold.reduceRight((text, [from, to]) => `${text.slice(0, from)}[${text.slice(from, to)}]${text.slice(to)}`, name);
+const marked = ({ shown, bold }: Result) => bold.reduceRight((text, [from, to]) => `${text.slice(0, from)}[${text.slice(from, to)}]${text.slice(to)}`, shown);
 const shown = (from: ReturnType<typeof index>, text: string) => search(from, text).map(({ kind, name }) => `${kind} ${name}`);
 const names = (from: ReturnType<typeof index>, text: string) => search(from, text).map(({ name }) => name);
 
@@ -76,7 +78,7 @@ test("a canton or a region at the end and each language of a name count as the f
 
 test("one wrong, missing, added or swapped letter still finds the name, two do not", () => {
   const all = index([[1, "Winterdorf"]]);
-  for (const typed of ["wimterdorf", "winerdorf", "wintterdorf", "witnerdorf", "wnter"]) assert.deepEqual(names(all, typed), ["Winterdorf"], typed);
+  for (const typed of ["wimterdorf", "winerdorf", "wintterdorf", "witnerdorf", "wnter", "wimter", "wintterd", "witner"]) assert.deepEqual(names(all, typed), ["Winterdorf"], typed);
   for (const typed of ["wimterdork", "xxnterdorf"]) assert.deepEqual(names(all, typed), [], typed);
   assert.ok(oneLetterOff("witn", "winterdorf"));
   assert.ok(!oneLetterOff("tniw", "winterdorf"));
@@ -94,6 +96,64 @@ test("a typo needs four letters, or three beside another word", () => {
 test("a name with a typo stands below every correct match", () => {
   const all = index([[1, "Bergau"], [2, "Nordkern"]], [["Viel", 1, 999], ["Am Berndeutschweg", 2, 1]]);
   assert.deepEqual(names(all, "bern"), ["Am Berndeutschweg", "Bergau"]);
+});
+
+test("a place whose whole name is one letter off stands above names that only begin like the input", () => {
+  const streets = Array.from({ length: 9 }, (_, number): Halt => [`Ort ${number}, Zürcherstrasse`, 9, 50]);
+  const all = index([[1, "Zürich"], [2, "Zurchau"], [3, "Zarch"], [4, "Zusch"], [9, "Ort"]], [...streets, ["See", 1, 9], ["See", 3, 7], ["See", 4, 8]]);
+  const found = names(all, "zurch");
+  assert.deepEqual(found.slice(0, 4), ["Zurchau", "Zürich", "Zusch", "Ort 0, Zürcherstrasse"]);
+  assert.equal(found.filter((name) => ["Zürich", "Zusch", "Zarch"].includes(name)).length, PLACES_FOR_TYPOS);
+  assert.equal(found.length, MOST_RESULTS);
+});
+
+test("a typo takes no place from complete words, and the beginning of a place with a typo gets none", () => {
+  const halts = Array.from({ length: 9 }, (_, number): Halt => [`Ort ${number}, Post`, 9, 50]);
+  assert.ok(!names(index([[1, "Posat"], [9, "Ort"]], halts), "post").includes("Posat"));
+  const schools = Array.from({ length: 9 }, (_, number): Halt => [`Ort ${number}, Schulhaus`, 9, 50]);
+  assert.ok(!names(index([[1, "Schubelbach"], [9, "Ort"]], schools), "schul").includes("Schubelbach"));
+});
+
+test("a stop with a typo gets no reserved place, and several words count as a whole name", () => {
+  const streets = Array.from({ length: 8 }, (_, number): Halt => [`Ort ${number}, Bdaschweg Testenstrasse`, 9, 50]);
+  const all = index([[1, "Bad Testen"], [9, "Ort"]], [...streets, ["Bdast", 9, 99]]);
+  assert.equal(names(all, "bda testen")[0], "Bad Testen");
+  assert.ok(!names(all, "bdasc").includes("Bdast"));
+});
+
+test("without correct matches the typos follow the same order, each name once", () => {
+  const all = index([[1, "Zürich"], [2, "Zusch"], [3, "Zarch"], [4, "Zurichau"]], [["See", 1, 9], ["See", 2, 8], ["See", 3, 7], ["See", 4, 50]]);
+  assert.deepEqual(names(all, "zurch"), ["Zürich", "Zusch", "Zurichau", "Zarch"]);
+  assert.deepEqual(names(index([[1, "Testen Tasten"]]), "testen xasten"), ["Testen Tasten"]);
+});
+
+test("another name leads to the place first, and is shown beside its own name", () => {
+  const all = index(
+    [[1, "Essaiville"], [2, "St. Testen"], [3, "Probstadthof"]],
+    [["Ort, Probstadtweg", 3, 99], ["Probstadthausen", 3, 99]],
+    [{ number: 1, name: "Essaiville", others: ["Probstadt", "Saggio"] }, { number: 2, name: "St. Testen", others: ["Saint-Essai"] }],
+  );
+  const bold = (text: string) => search(all, text).map(marked);
+  assert.deepEqual(bold("probstadt"), ["Essaiville ([Probstadt])", "[Probstadt]hof", "[Probstadt]hausen", "Ort, [Probstadt]weg"]);
+  assert.deepEqual(bold("saggio"), ["Essaiville ([Saggio])"]);
+  assert.deepEqual(bold("sagio"), ["Essaiville ([Saggio])"]);
+  assert.deepEqual(bold("saint essai"), ["St. Testen ([Saint]-[Essai])"]);
+  assert.equal(bold("essaiv")[0], "[Essaiv]ille");
+  assert.deepEqual(search(index([[1, "Testwil"]], [], [{ number: 1, name: "Testwil", others: ["Testville"] }]), "test").map(marked), ["[Test]wil"]);
+  assert.equal(search(all, "probstadt")[0]!.name, "Essaiville");
+  assert.deepEqual(names(all, "testen st")[0], "St. Testen");
+});
+
+test("the list of other names must fit the municipalities and hide none", () => {
+  const real = OTHER_NAMES.map(({ number, name }) => ({ bfs_nr: number, name }));
+  checkOtherNames(OTHER_NAMES, real);
+  checkOtherNames(OTHER_NAMES, [{ bfs_nr: 9001, name: "Testwil" }]);
+  const all = OTHER_NAMES.flatMap(({ name, others }) => [name, ...others]);
+  assert.equal(new Set(all).size, all.length);
+  assert.equal(new Set(OTHER_NAMES.map(({ number }) => number)).size, OTHER_NAMES.length);
+  assert.throws(() => checkOtherNames(OTHER_NAMES, real.slice(1)), /Zürich/);
+  assert.throws(() => checkOtherNames(OTHER_NAMES, [{ bfs_nr: 8000, name: "Zürich" }]), /261 Zürich/);
+  for (const name of ["Freiburg", "Freiburg (TG)", "Probe/Freiburg"]) assert.throws(() => checkOtherNames(OTHER_NAMES, [...real, { bfs_nr: 9001, name }]), /Freiburg/, name);
 });
 
 test("the matching part is bold, also with another spelling or a typo", () => {

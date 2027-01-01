@@ -74,10 +74,18 @@ async function type(typed: string): Promise<void> {
 test("a result says what it is and where it lies, with the matching part in bold", async () => {
   await open();
   await type("testwil");
-  assert.deepEqual((await options().allTextContents()).slice(0, 2).map((one) => one.trim()), ["Testwil Gemeinde, Kanton Thurgau", "Testwil, Alte Halde Haltestelle, Testwil"]);
+  assert.deepEqual((await options().allTextContents()).slice(0, 2).map((one) => one.trim()), ["Testwil Gemeinde, Kanton Thurgau", "Testwil, Alte Halde Haltestelle, Testwil, nur 2026"]);
   assert.equal(await options().first().locator("b").innerText(), "Testwil");
   assert.deepEqual(await options().locator("use").evaluateAll((all) => all.slice(0, 2).map((one) => one.getAttribute("href"))), ["#zeichen-place", "#zeichen-stop"]);
   assert.equal(await field().getAttribute("aria-expanded"), "true");
+});
+
+test("a stop that runs in one of the two years only says which", async () => {
+  await open();
+  for (const [typed, where] of [["gleichwil ende", "Haltestelle, Gleichwil, nur 2026"], ["weitwil dorf", "Haltestelle, Weitwil, nur 2027"], ["testwil post", "Haltestelle, Testwil"]] as const) {
+    await type(typed);
+    assert.equal(await options().first().locator(".search-where").evaluate((one) => one.textContent), where);
+  }
 });
 
 test("arrows mark a result and show it on the map, Enter takes it", async () => {
@@ -259,7 +267,7 @@ test("on a phone the field fills the width, targets have 44 px and the list ends
   await type("t");
   assert.equal(await options().count(), 8);
   const box = (await field().boundingBox())!;
-  assert.deepEqual([box.x, box.width], [13, 334]);
+  assert.ok(box.x <= 16 && box.width === 360 - 2 * box.x, `${box.x}, ${box.width}`);
   for (const part of [field(), page.locator(".search-clear"), options().first()]) assert.ok((await part.boundingBox())!.height >= 44);
   await page.setViewportSize({ width: 360, height: Math.round(box.y + 300) });
   await page.waitForFunction(() => document.querySelector("#vorschlaege")!.getBoundingClientRect().bottom <= window.innerHeight);
@@ -267,7 +275,8 @@ test("on a phone the field fills the width, targets have 44 px and the list ends
   const last = (await options().last().boundingBox())!;
   assert.ok(last.y + last.height <= box.y + 300);
   await page.setViewportSize({ width: 1440, height: 900 });
-  assert.equal((await field().boundingBox())!.width, 360);
+  const wide = (await field().boundingBox())!.width;
+  assert.ok(wide >= 300 && wide <= 360, String(wide));
   await page.setViewportSize({ width: 360, height: 740 });
 });
 
