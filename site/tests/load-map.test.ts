@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { DataError, loadSite } from "../src/lib/load.ts";
+import { loadMap } from "../src/lib/load-map.ts";
+import { FEEDS, inventedFiles, write } from "./invented.ts";
+import { HALTS, inventedMap } from "./invented-map.ts";
+import { WORK } from "./support.ts";
+
+const root = join(WORK, "load-map");
+after(() => rmSync(root, { recursive: true, force: true }));
+const { comparisons } = loadSite(write(join(root, "data"), inventedFiles()));
+
+function load(change: (files: Map<string, any>) => void) {
+  const files = new Map<string, any>([...inventedMap()].map(([name, content]) => [name, JSON.parse(JSON.stringify(content))]));
+  change(files);
+  return loadMap(write(join(root, "map"), files), comparisons);
+}
+
+test("the invented country is valid and every file is listed for the site", () => {
+  const data = load(() => {});
+  assert.deepEqual(new Set(data.files), new Set(inventedMap().keys()));
+  assert.equal(data.stops.x.length, HALTS.length);
+});
+
+test("without the folder of the map there is a clear error", () => {
+  assert.throws(() => loadMap(undefined, comparisons), /FAHRPLAN_MAP fehlt/);
+  assert.throws(() => loadMap("", comparisons), /FAHRPLAN_MAP fehlt/);
+});
+
+const first = (files: Map<string, any>) => files.get("places/9001.json").patterns[0];
+const BROKEN: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
+  "map against the schema": [/map\.json: verletzt das Schema/, (files) => delete files.get("map.json").near_m],
+  "credit of the borders": [/map\.json: verletzt das Schema bei \/boundaries\/credit/, (files) => (files.get("map.json").boundaries.credit = "")],
+  "half a departure": [/stops\.json: verletzt das Schema/, (files) => (files.get("stops.json").new.weekday[0] = 17.5)],
+  "canton file against the schema": [/TG\.json: verletzt das Schema/, (files) => delete files.get("stops/TG.json").stops[0].name],
+  "search against the schema": [/search\.json: verletzt das Schema/, (files) => files.get("search.json").push(["nur ein Name"])],
+  "borders against the schema": [/borders\.topojson: verletzt das Schema/, (files) => delete files.get("borders.topojson").objects.lakes],
+  "place against the schema": [/9001\.json: verletzt das Schema/, (files) => (files.get("places/9001.json").lines[0].mode = "rakete")],
+  "a missing file": [/stops\.json: fehlt/, (files) => files.delete("stops.json")],
+  "a missing place": [/9003\.json: fehlt/, (files) => files.delete("places/9003.json")],
+  "a file nobody knows": [/notiz\.json: unbekannte Datei/, (files) => files.set("notiz.json", {})],
+  "a column that is too short": [/die Spalte new\.sunday hat 16 Werte, x hat 17/, (files) => files.get("stops.json").new.sunday.pop()],
+  "a column that is too long": [/die Spalte y hat 18 Werte/, (files) => files.get("stops.json").y.push(1)],
+  "a stop in an unknown municipality": [/die Gemeinde 9999 fehlt in map\.json/, (files) => (files.get("stops.json").bfs[0] = 9999)],
+  "a stop outside the country": [/liegt ausserhalb von extent/, (files) => (files.get("stops.json").x[0] = 1)],
+  "more departures moved than there are": [/121 verlegt bei 0 und 120 Abfahrten/, (files) => (files.get("stops.json").new.weekday[3] = 120)],
+  "another number of stops with fewer": [/Testwil, weekday: 1 Haltestellen mit weniger Abfahrten, map\.json nennt 2/, (files) => (files.get("map.json").municipalities[0].fewer.weekday = 2)],
+  "another number of stops with more": [/Testwil, weekday: 1 Haltestellen mit mehr Abfahrten, map\.json nennt 0/, (files) => (files.get("map.json").municipalities[0].more.weekday = 0)],
+  "another number of stops": [/Testwil: 4 Haltestellen, map\.json nennt 5/, (files) => (files.get("map.json").municipalities[0].stops = 5)],
+  "a municipality twice": [/nennt eine Gemeinde zweimal/, (files) => files.get("map.json").municipalities.push(files.get("map.json").municipalities[0])],
+  "a canton twice": [/nennt einen Kanton zweimal/, (files) => files.get("map.json").cantons.push(files.get("map.json").cantons[0])],
+  "a name beside its municipality": [/Testwil: der Punkt liegt neben der Gemeinde/, (files) => (files.get("map.json").municipalities[0].at = [1, 1])],
+  "a named stop that does not exist": [/die Haltestelle 99 fehlt in stops\.json/, (files) => (files.get("stops/TG.json").stops[0].i = 99)],
+  "a move to a stop that does not exist": [/TG\.json: .*die Haltestelle 98 fehlt in stops\.json/, (files) => (files.get("stops/TG.json").stops.flatMap((stop: any) => stop.lines).find((line: any) => line.moved_to).moved_to[0].i = 98)],
+  "a canton without a border": [/borders\.topojson: .*die Grenze fehlt/, (files) => files.get("borders.topojson").objects.cantons.geometries.pop()],
+  "a destination that does not exist": [/9001\.json: .*die Haltestelle 97 fehlt in stops\.json/, (files) => (files.get("places/9001.json").stops[0][0] = 97)],
+  "a municipality in an unknown canton": [/der Kanton UR fehlt/, (files) => (files.get("map.json").municipalities[0].canton = "UR")],
+  "an empty box": [/bbox ist leer/, (files) => (files.get("map.json").cantons[0].bbox = [1, 1, 1, 1])],
+  "a name for an index that does not exist": [/search\.json: Nirgends: die Haltestelle 99 heisst nirgends so/, (files) => files.get("search.json").push(["Nirgends", 99])],
+  "a name that belongs to another stop": [/search\.json: Testwil, Post: die Haltestelle 1 heisst Testwil, Kirche/, (files) => (files.get("search.json")[0][1] = 1)],
+  "a stop in the file of another canton": [/liegt nicht im Kanton AG/, (files) => files.get("stops/AG.json").stops.push(files.get("stops/TG.json").stops.pop())],
+  "a stop twice": [/steht zweimal/, (files) => files.get("stops/TG.json").stops.push(files.get("stops/TG.json").stops[0])],
+  "a changed stop without a name": [/die Haltestelle 0 ändert sich und hat keinen Namen/, (files) => files.get("stops/TG.json").stops.shift()],
+  "a move beyond the distance": [/80 m sind weiter als 79 m/, (files) => (files.get("map.json").near_m = 79)],
+  "a border of an unknown municipality": [/die Gemeinde 1 fehlt in map\.json/, (files) => (files.get("borders.topojson").objects.municipalities.geometries[0].id = 1)],
+  "a municipality without a border": [/die Grenze fehlt/, (files) => files.get("borders/TG.topojson").objects.municipalities.geometries.pop()],
+  "a border over a line that does not exist": [/eine Linie, die es nicht gibt/, (files) => (files.get("borders.topojson").objects.cantons.geometries[0].arcs[0][0][0] = 999)],
+  "a place under another number": [/9001\.json: enthält die Gemeinde 9002/, (files) => (files.get("places/9001.json").bfs_nr = 9002)],
+  "a place whose stop lies elsewhere": [/liegt in der Gemeinde 9001, nicht in 9002/, (files) => (files.get("places/9001.json").stops[0][2] = 9002)],
+  "a pattern without a time for a call": [/4 Zeiten für 5 Halte/, (files) => first(files).minutes.pop()],
+  "a pattern whose time runs back": [/die Zeiten laufen rückwärts/, (files) => (first(files).minutes[1] = 99)],
+  "a pattern with an unknown line": [/die Linie 9 fehlt/, (files) => (first(files).line = 9)],
+  "a pattern with an unknown stop": [/eine Haltestelle fehlt in stops/, (files) => (first(files).calls[1] = 99)],
+  "boarding outside the municipality": [/ein Einstieg liegt ausserhalb der Gemeinde/, (files) => (first(files).board = [2])],
+  "a link at a call that does not exist": [/einen Halt, den es nicht gibt/, (files) => (first(files).linked_from = 9)],
+  "a draft": [/ist ein Entwurf, die Karte vergleicht nur definitive/, (files) => (files.get("map.json").timetables.new.file_hash = FEEDS.draft.file_hash)],
+  "a timetable no page knows": [/kommt in keiner Gemeindedatei vor/, (files) => (files.get("map.json").timetables.old.file_hash = "e".repeat(64))],
+  "a timetable with another date": [/ein anderes Jahr oder Datum/, (files) => (files.get("map.json").timetables.old.published_on = "2025-12-11")],
+};
+
+for (const [name, [message, change]] of Object.entries(BROKEN)) {
+  test(`the build stops for ${name}`, () =>
+    assert.throws(
+      () => load(change),
+      (error) => error instanceof DataError && message.test(error.message) || assert.fail(String(error)),
+    ));
+}

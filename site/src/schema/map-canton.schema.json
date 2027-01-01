@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:site:map-canton:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["stops"],
+  "properties": {
+    "stops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["i", "stop_number", "name", "lines"],
+        "properties": {
+          "i": {"type": "integer", "minimum": 0},
+          "stop_number": {"type": ["integer", "string"]},
+          "name": {"type": "string", "minLength": 1},
+          "name_old": {"type": "string", "minLength": 1},
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "operator", "old", "new"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1},
+                "operator": {"type": "string", "minLength": 1},
+                "operator_old": {"type": "string", "minLength": 1},
+                "old": {"$ref": "urn:fahrplan-diff:site:map:1#/$defs/per_day"},
+                "new": {"$ref": "urn:fahrplan-diff:site:map:1#/$defs/per_day"},
+                "moved_to": {"$ref": "#/$defs/moves"},
+                "moved_from": {"$ref": "#/$defs/moves"}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "moves": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["i", "metres", "weekday", "saturday", "sunday"],
+        "properties": {
+          "i": {"type": "integer", "minimum": 0},
+          "metres": {"type": "integer", "minimum": 0},
+          "weekday": {"type": "integer", "minimum": 0},
+          "saturday": {"type": "integer", "minimum": 0},
+          "sunday": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}
