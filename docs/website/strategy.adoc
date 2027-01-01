@@ -21,14 +21,14 @@ No office has been interviewed yet. That they print the page is a guess.
 [%header,cols="2,3,5"]
 |===
 |Page |Its one job |Blocks in order, with source
-|Search `/` |Reach the municipality |1. Search field. 2. All municipalities in the index as plain links, which also work without a script (`municipality-index`: `name`, `canton`, `former`). 3. One example, Ostermundigen: draft graphic and final graphic side by side (both municipality files). 4. Footer.
+|Map `/` |Show where something changes, and lead to one's own place |1. Headline and search field. 2. The map of Switzerland, see <<map>>. 3. What a municipality shows when it is chosen. 4. All municipalities by canton as plain links or names, which also work without a script. 5. Footer. The example of Ostermundigen stays on "So funktioniert es".
 |Municipality `/g/{bfs_nr}/` |Answer "what changes here, and is it certain?" |See the next section. One address per municipality, both comparisons on it.
 |"So funktioniert es" |Explain why a draft alone misleads |1. How to read the graphic. 2. Ostermundigen: line 10 gone, line 15 missing from the file, 65 % fewer departures in the draft. Text: "Neu fährt die Linie 15, mit 963’875 Abfahrten an den gleichen Haltestellen. Sie stand aber nicht in der Datei." and "Die Linie 15 fährt nur bis Bern, Bahnhof. Wer nach Köniz Zentrum oder Schliern will, steigt neu um." The page never says that one line replaces the other. About single trips it says: "Einzelne Fahrten zeigen wir noch nicht." 3. "31 von 80". 4. What "bestätigt", "unbekannt" and "kein Angebot" mean. Fixed text. Its figures come from link:../data-audit-results.adoc[the audit] and link to it.
 |"Quellen und Grenzen" |Let a reader check us |1. Files with date and hash (`timetables`). 2. Attribution (`sources`). 3. What is not included. 4. `data_version` and corrections.
 |"Über das Projekt und Datenschutz" |Say who is behind it and what is stored |1. `notice`. 2. Name and contact of the publisher, *missing, owner decides*. 3. No accounts, no tracking, no storage. The host's log of IP addresses is named once the host is chosen.
 |===
 
-A page for wrong addresses has only the search field. Later: comment draft (v1.0), map, French and Italian, a page per line. The preview has no empty places for them.
+A page for wrong addresses has only the search field. Later: comment draft (v1.0), French and Italian, a page per line. The preview has no empty places for them.
 
 == Municipality page
 
@@ -242,11 +242,11 @@ Yes for fields, outline and states. Only partly for the marks. *No for a drawing
 * *Type:* figures are the content. Needed: tabular figures, clearly different 1 and 7, 6, 8 and 9, a free licence, files on our own server. First candidate: Atkinson Hyperlegible Next, made for low vision. The design step must check in the font file that it has tabular figures, otherwise take Fira Sans. Not Helvetica, not Frutiger, nothing close to the SBB typeface.
 * *Scale and density:* the main statement and the two departure figures are by far the largest text. Airy down to the coverage block, then as dense as a table needs. No cards, no tiles with key figures, no icons beside headings.
 * *The seam:* every pair of old and new values sits on it, also in the table and in the change list.
-* *Maps, motion, photographs:* none. The schema has no coordinates, and the question is what changed, not where the village is. We have no pictures of these places, and vehicles carry logos. *Dark mode:* later, because "faded" and "fresh" need their own values there.
+* *Map:* the start page is a map, decided by the owner on 1 January 2027, see <<map>>. *Motion, photographs:* none. We have no pictures of these places, and vehicles carry logos. *Dark mode:* later, because "faded" and "fresh" need their own values there.
 
 *Rejected: two horizontal strips with a tick per departure, red for gone and green for new.* This is what most people would draw first. It needs the missing list, 20 hours on 328 px leave almost 4 minutes per pixel, and red gives an unconfirmed loss an alarm tone.
 
-*Rejected: a map of the canton, coloured by gain and loss.* It compares municipalities nobody asked to compare. One incomplete draft would colour a whole area as a loss, which is exactly the false story the project exists to prevent.
+*Rejected: a map of the canton, coloured by gain and loss.* It compares municipalities nobody asked to compare. One incomplete draft would colour a whole area as a loss, which is exactly the false story the project exists to prevent. The map of the start page therefore shows single stops, and only two final timetables.
 
 Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-und-verkehr/oeffentlicher-verkehr/fahrplanwechsel/fpl-wechsel-2026-aenderungen-aargau-20251126.pdf[lists changes per municipality in a PDF]. One web search found no Swiss tool that draws old against new per municipality. That is no proof that none exists.
 
@@ -257,6 +257,31 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 * Invented numbers, quotes, users or partners. Example data appears only in this document.
 * Alarm: no warning triangles, no red numbers, no "Kahlschlag", "gestrichen", "verliert" or "Abbau". No claim about why an operator changed something.
 * A difference, arrow or old outline beside an unconfirmed draft value. Words such as "Gemeinde", "Kanton" or "öv-info" in the site name.
+
+[#map]
+== The map of the start page
+
+*What it shows.* Every stop in Switzerland at its place. A stop that changes is a mark: a ring in the colour of the old timetable if it has fewer departures, a filled disc in the colour of the new one if it has more. The area of the mark is the number of departures a day that are gone or new. A stop that does not change is a small grey point, and all of them together draw the country. Ring and disc carry the meaning without colour. Neither colour means good or bad. No area is coloured, because a large municipality in the mountains would outweigh a town.
+
+*What counts as a change.*
+
+* *A normal day.* The number of departures is the median over all dates of the day type, a whole number that really occurs. On four Saturdays in spring 2027 no train runs from Roggwil to Baden. The mean made 17.5 out of 19 and told of a loss that no normal Saturday has.
+* *A line that moved to a neighbouring stop is no loss.* Bus 781 runs 121 times a day in Opfikon in both years. In 2027 it stops at Halden instead of Oberhusen, 80 m away. If a line loses departures at one stop and gains them at another nearby, the smaller of the two numbers is "moved" and not counted as gone or new. The distance that counts as nearby is measured, not chosen here.
+* *At least one departure a day* must be gone or new, the same trial limit as on the municipality page.
+* Only two final timetables are compared. A draft never gets a map, because missing lines would look like cuts.
+
+*How it is used.*
+
+* Three day types as on the municipality page. Switching changes the marks and nothing else.
+* Choosing a municipality, on the map or in the search field, moves the map there and opens its entry: name, canton, the stops with fewer and with more departures (three each, the largest first), lines that moved with the distance, and a link to its page. Without a page the entry says "Die ganze Seite gibt es in dieser Vorschau erst für {n} Gemeinden."
+* On a phone the whole country is 328 px wide. The first tap goes to a canton, the second to a municipality. Plus, minus and "Ganze Schweiz" are buttons. The wheel scrolls the page and does not zoom, unless Ctrl is held.
+* The address holds the chosen municipality, so it can be shared and the back button works.
+* The search finds municipalities, former names and stops: "Glattbrugg" leads to Opfikon.
+* Without a script there is a fixed picture of the country and the list by canton. A screen reader gets the list and the entry, not 26,000 marks.
+
+*Words.* Headline "Wo ändert der Fahrplan {N} etwas?" Sentence: "Jeder Punkt ist eine Haltestelle. Ring: weniger Abfahrten als {A}. Scheibe: mehr. Je grösser, desto mehr Abfahrten pro Tag." Below the map: "Verglichen sind die definitiven Fahrpläne {A} und {N} an einem normalen Tag. Nachgeprüft sind erst {n} Gemeinden. Fehler sind möglich." No ranking of municipalities or cantons.
+
+*Borders* come from swissBOUNDARIES3D and name "©swisstopo". No coat of arms, no flag, no cross.
 
 [#open]
 == Missing data and open decisions
@@ -272,6 +297,7 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 |Departures per stop and per line number are in the extra file of the preview |They go into the contract if they prove themselves. Checks from the calls are then needed, as for the totals |L5, schema
 |`comment_procedures` exists only for the purpose `consultation` |Both preview comparisons have none, so block 6 is absent |By design
 |Limit below which a small difference counts as almost equal |One departure a day, a trial value, also for stops and direct trips. Dozwil has 29.5 and 29.7, only because the years have different dates. For a large town the limit matters less since the headline names the number. To settle: distribution of differences, final 2026 to final 2027 |Owner
+|Distance up to which a stop counts as the neighbour of another |Measured for the map: distances between the two stops of a line that loses at one what it gains at the other |Data, then owner
 |How much of a change in direct trips may come from links |Less than half, a trial value. On the six pages it makes no difference whether the limit is a tenth or a half. To settle: the same count for all municipalities |Owner
 |Two rules for departures per day: total divided by dates, or mean per weekday first (ADR 0004) |The site uses total divided by dates, as the schema does |L5
 |List of regional centres, address for error reports, name of the publisher |Destinations in alphabetical order. The other two are not in the preview, but needed before publication |Owner
@@ -293,7 +319,8 @@ Each question is answered with yes or no. Yes is right.
 . Do the sentence for screen readers and the table give the same values as the drawing?
 . Do the page without a script and the page printed in black and white show statement, coverage, sources and the graphic for all three day types?
 . Does every page carry the independence notice, the source and the data version?
-. Is the site free of logos, coats of arms, crosses, clocks, maps, photographs and warning signs?
+. Is the site free of logos, coats of arms, crosses, clocks, photographs and warning signs?
+. Does the map compare two final timetables only, and does a stop whose line moved to a neighbouring stop show no loss?
 . Is there no "ß", no percentage on a municipality page, and none of the words listed as alarm?
 . Does the browser load nothing from another server and store nothing?
 . Does the build stop with an error for a file that breaks the schema?
