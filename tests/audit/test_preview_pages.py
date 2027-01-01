@@ -460,7 +460,7 @@ def test_an_absent_line_of_an_unknown_operator_blocks_a_final_total(make):
 
 def test_a_line_with_intervals_stops_the_run(start, tmp_path):
     lift = trip("2", "daily", 11, [A1, A3, D1])
-    done = start(BASE + [lift], BASE, BASE + [lift], interval={"final2027": [f"t{len(BASE)}"]})
+    done = start(BASE + [lift], BASE, BASE + [lift], interval={"final2027": {f"t{len(BASE)}": (600, 3600)}})
     assert done.returncode != 0 and "interval service" in done.stderr
     assert not (tmp_path / "out" / "pages").exists()
 

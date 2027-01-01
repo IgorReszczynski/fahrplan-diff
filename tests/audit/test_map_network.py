@@ -131,6 +131,13 @@ def test_a_trip_under_two_routes_runs_once_on_its_track_and_a_bus_on_demand_not_
     assert {row[2] for row in result.links if result.index[A1] in row[:2]} == {"rail"}
 
 
+def test_a_cable_car_has_numbers_only_if_both_files_describe_it_alike(make):
+    same = ride("7", 1300, [A1, B1], (8, 9)) + ride("7", 1300, [B1, A1], (8, 9))
+    result = make(same, same + ride("8", 1300, [A3, C1], (8,)) + ride("8", 1300, [C1, A3], (8,)))
+    assert [section["weekday"] for section in result.link(A1, B1, "cable")] == [(4, 4)]
+    assert [(section["weekday"], section["uneven"]) for section in result.link(A3, C1, "cable")] == [((None, None), 0)]
+
+
 def test_a_section_has_the_normal_day_of_all_its_trips(make):
     halves = ride("1", RAIL, [A1, A3, B1], service="spring") + ride("1", RAIL, [A1, B1], service="autumn")
     result = make(halves, halves, railway=[TRACK])

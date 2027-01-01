@@ -3,6 +3,7 @@ import datetime as dt
 import importlib.util
 import io
 import json
+import shutil
 import sqlite3
 import zipfile
 from pathlib import Path
@@ -121,6 +122,13 @@ def make(tmp_path, capsys):
         map_data.run(argparse.Namespace(store=tmp_path / "raw", work=tmp_path / "work", pages=tmp_path / "pages", target=tmp_path / "data", memory="700MB", borders=False))
         return Result(tmp_path / "data", capsys.readouterr().out)
 
+    def again(*feeds, **options):
+        for path in ("raw", "work", "pages", "data"):
+            shutil.rmtree(tmp_path / path)
+        (tmp_path / "boundaries.gpkg").unlink()
+        return run(*feeds, **options)
+
+    run.again = again
     return run
 
 
@@ -178,10 +186,10 @@ ALWAYS, HOURS = rides("5", (8, 9, 10, 11), [A1, B1]), (8, 9, 10, 11)
 @pytest.mark.parametrize(
     "services, held, dates",
     [
-        (["autumn"], 132, {"from": None, "to": 131}),
-        (["first_weeks"], 214, {"from": 40, "to": None}),
-        (["first_weeks", "last_months"], 129, {"from": 40, "to": 168}),
-        (["middle"], 134, {"pause": [60, 179]}),
+        (["autumn"], 132, {"from": None, "to": 131, "outside_until": None, "outside_from": 132}),
+        (["first_weeks"], 214, {"from": 40, "to": None, "outside_until": 39, "outside_from": None}),
+        (["first_weeks", "last_months"], 129, {"from": 40, "to": 168, "outside_until": 39, "outside_from": 169}),
+        (["middle"], 134, {"pause": [60, 179], "holds_until": 59, "holds_from": 180}),
     ],
 )
 def test_a_loss_that_ends_or_begins_in_the_new_year_has_its_dates(make, services, held, dates):
@@ -195,8 +203,8 @@ def test_a_loss_that_ends_or_begins_in_the_new_year_has_its_dates(make, services
 def test_a_gain_that_the_old_year_already_had_at_its_end_has_dates_of_the_old_year(make):
     result = make(rides("5", HOURS, [A1, B1], "autumn"), ALWAYS)
     assert result.normal(A1) == (0, 4, 0)
-    found = period(result)
-    assert (found["side"], found["from"], found["to"], found["outside"]) == ("old", None, weekdays("final2026")[131], 4)
+    found, days = period(result), weekdays("final2026")
+    assert [found[key] for key in ("side", "from", "to", "outside_until", "outside_from", "outside")] == ["old", None, days[131], None, days[132], 4]
     assert found["holds"][1] == 254 and 125 <= found["holds"][0] <= 140
 
 
@@ -235,6 +243,40 @@ def test_a_period_may_have_two_dates_of_a_hundred_that_contradict(wrong, found):
     assert ("side" in map_data.change_period(series("old", (200, 10)), new, 10, 0, 0)) == found
 
 
+def test_the_dates_beside_a_period_are_dates_with_the_other_number():
+    new = series("new", (60, 10), (4, 3), (100, 0), (5, 3), (91, 10))
+    old = series("old", (53, 10), (4, 3), (3, 10), (4, 3), (3, 10), (4, 3), (86, 10), (5, 3), (2, 10), (5, 3), (2, 10), (5, 3), (84, 10))
+    holiday = {new[59][0], new[169][0]}
+    change = map_data.change_period(old, [(date, n) for date, n in new if date not in holiday], 10, 0, 0)
+    dates = [str(date) for date, _ in new]
+    assert [change[key] for key in ("outside_until", "from", "to", "outside_from")] == [dates[58], dates[64], dates[163], dates[170]]
+
+
+def test_a_part_outside_without_any_date_of_the_other_number_is_no_period():
+    old, new = series("old", (4, 3), (3, 10), (4, 3), (249, 10)), series("new", (4, 3), (156, 0), (100, 10))
+    assert map_data.change_period(old, new, 10, 0, 0) == {"holds": [156, 260]}
+
+
+@pytest.mark.parametrize("held, all_dates, mentioned", [(249, 250, False), (245, 250, False), (244, 250, True), (50, 51, False), (49, 51, True)])
+def test_a_change_that_misses_at_most_two_dates_of_a_hundred_has_no_entry(held, all_dates, mentioned):
+    assert map_data.holds_nearly_always(held, all_dates) != mentioned
+
+
+def test_an_entry_for_a_change_that_nearly_always_holds_breaks_the_contract(make, monkeypatch):
+    def some_days(con, totals, net, change, lines_of):
+        return {A1: {"weekday": {"holds": [249, 254]}}}
+
+    monkeypatch.setattr(map_data, "change_periods", some_days)
+    with pytest.raises(SystemExit, match="holds on nearly all dates"):
+        make(ALWAYS, rides("5", (8,), [A1, B1]))
+
+
+def test_a_few_days_without_the_change_are_counted_and_not_mentioned(make):
+    result = make(ALWAYS, rides("5", (8,), [A1, B1]) + rides("5", (9, 10, 11), [A1, B1], "once"))
+    assert period(result) is None
+    assert "not mentioned because at most 2% of the dates differ 1" in result.output
+
+
 @pytest.mark.parametrize("outside, found", [(5, False), (6, True), (14, True), (15, False)])
 def test_outside_the_old_number_is_back_to_less_than_half_of_the_change(outside, found):
     change = map_data.change_period(series("old", (200, 10)), series("new", (120, 0), (80, outside)), 10, 0, 0)
@@ -249,12 +291,12 @@ def test_holidays_with_fewer_trips_in_both_years_do_not_end_a_gain():
 def test_a_date_near_the_old_normal_day_is_no_loss_although_the_old_year_had_more_in_that_week():
     old, new = series("old", (40, 10), (60, 16), (170, 10)), series("new", (100, 10), (170, 4))
     change = map_data.change_period(old, new, 10, 4, 0)
-    assert change == {"holds": [170, 270], "side": "new", "from": "2027-03-24", "to": None, "outside": 10}
+    assert change == {"holds": [170, 270], "side": "new", "from": "2027-03-24", "to": None, "outside_until": "2027-03-23", "outside_from": None, "outside": 10}
 
 
 def test_departures_that_moved_to_a_stop_nearby_do_not_belong_to_the_period():
     change = map_data.change_period(series("old", (200, 10)), series("new", (120, 0), (80, 4)), 10, 0, -6)
-    assert change == {"holds": [120, 200], "side": "new", "from": None, "to": "2027-04-12", "outside": 4}
+    assert change == {"holds": [120, 200], "side": "new", "from": None, "to": "2027-04-12", "outside_until": None, "outside_from": "2027-04-13", "outside": 4}
     old, new = series("old", (120, 10), (60, 16), (90, 10)), series("new", (270, 20))
     assert map_data.change_period(old, new, 10, 20, 6)["holds"] == [224, 270]
 
@@ -413,13 +455,12 @@ def test_a_gain_takes_the_departures_of_one_lost_stop_only(make):
     assert "nearby" not in result.line(A1, "5")
 
 
-def test_cable_cars_and_lines_with_intervals_are_named_and_not_compared(make):
-    cable = [{**one, "type": 1300} for one in rides("7", (8, 9), [A1, B1])]
-    old = cable + rides("8", (8, 9, 10), [A2, B1]) + rides("5", (8,), [A3, B1])
+def test_a_bus_with_intervals_and_a_cable_car_of_one_year_are_named_and_not_compared(make):
+    old = cable("7", (8, 9), [A1, B1]) + rides("8", (8, 9, 10), [A2, B1]) + rides("5", (8,), [A3, B1])
     new = rides("8", (8,), [A2, B1]) + rides("5", (8,), [A3, B1])
-    result = make(old, new, interval=[f"t{len(QUIET)}"])
-    assert result.listed[A1]["not_compared"] == [{"mode": "cable", "old": True, "new": False}]
-    assert result.listed[A2]["not_compared"] == [{"mode": "bus", "old": True, "new": True}]
+    result = make(old, new, interval={f"t{len(QUIET)}": (600, 3600)})
+    assert result.listed[A1]["not_compared"] == [{"mode": "cable", "old": True, "new": False, "reasons": ["one_year"]}]
+    assert result.listed[A2]["not_compared"] == [{"mode": "bus", "old": True, "new": True, "reasons": ["interval"]}]
     assert "not_compared" not in result.listed[A3]
     assert [result.normal(stop) for stop in (A1, A2, A3)] == [(0, 0, 0), (0, 0, 0), (1, 1, 0)]
     assert [result.stops["not_compared"][result.listed[stop]["i"]] for stop in (A1, A2, A3)] == [1, 1, 0]
@@ -427,6 +468,82 @@ def test_cable_cars_and_lines_with_intervals_are_named_and_not_compared(make):
     assert result.map["no_normal_day"] == {"weekday": 2, "saturday": 3, "sunday": 3}
     assert result.counts(1) == (0, 0)
     assert [line["name"] for line in Place(result, 1).document["lines"]] == ["5"]
+
+
+def cable(line, starts, calls, service="workday"):
+    return [{**one, "type": 1300} for one in rides(line, starts, calls, service)]
+
+
+def both_ways(line, starts, service="workday"):
+    return cable(line, starts, [A1, B1], service) + cable(line, starts, [B1, A1], service)
+
+
+def reasons(result, stop):
+    return [found for row in result.listed[stop].get("not_compared", ()) for found in row["reasons"]]
+
+
+def minutes(first, n, every):
+    return [first + every * k / 60 for k in range(n)]
+
+
+def test_a_cable_car_with_an_interval_is_compared_with_its_single_trips(make):
+    up = {f"t{len(QUIET)}": (1200, 3600), f"t{len(QUIET) + 1}": (1200, 3600)}
+    result = make(both_ways("7", minutes(8, 4, 20)), both_ways("8", (8.25,)), interval=up)
+    assert (result.normal(A1), reasons(result, A1)) == ((4, 4, 0), [])
+    line = result.listed[A1]["lines"][0]
+    assert (line["name"], line["name_old"], line["new"]["weekday"]) == ("8", "7", 4)
+    assert Place(result, 1).patterns()[0]["departures"]["weekday"] == [500, 520, 540, 560]
+
+
+def test_two_intervals_that_meet_share_one_departure(make):
+    trips = [*cable("7", (8, 9), [A1, B1]), *cable("7", (8,), [B1, A1])]
+    spans = {f"t{len(QUIET)}": (1200, 3600), f"t{len(QUIET) + 1}": (1800, 3600), f"t{len(QUIET) + 2}": (1800, 3600)}
+    bus = [{**one, "name": "7"} for one in rides("9", (8,), [A3, B1])]
+    result = make(both_ways("7", (8, 9, 10)) + bus, trips + bus, interval=spans)
+    assert (result.normal(A1), result.normal(A3), reasons(result, A3)) == ((3, 6, 0), (1, 1, 0), [])
+
+
+def test_a_cable_car_every_minute_is_not_compared_with_a_timetable(make):
+    result = make(both_ways("7", (8, 8.5, 9)), both_ways("7", minutes(8, 20, 1)))
+    assert (result.normal(A1), reasons(result, A1)) == ((0, 0, 0), ["continuous"])
+    always = both_ways("7", minutes(8, 20, 1))
+    assert not reasons(make.again(always, always[:-4]), A1)
+
+
+def test_a_cable_car_with_one_direction_in_one_year_is_not_compared(make):
+    assert reasons(make(both_ways("7", (8, 9)), cable("7", (8,), [A1, B1])), A1) == ["one_direction"]
+    lift = cable("7", (8, 9), [A1, B1])
+    assert not reasons(make.again(lift, lift), A1)
+
+
+def test_a_cable_car_without_a_quarter_of_the_year_in_one_file_is_not_compared(make):
+    assert reasons(make(both_ways("7", (8, 9)), both_ways("7", (8, 9), "from_january")), A1) == ["season"]
+    assert not reasons(make.again(both_ways("7", (8, 9)), both_ways("7", (8, 9), "reopened")), A1)
+
+
+def test_a_cable_car_apart_does_not_hide_the_other_cable_car_of_its_operator(make):
+    other = cable("7", (8, 9), [A2, C1]) + cable("7", (8, 9), [C1, A2])
+    result = make(other, [{**one, "line": "7x"} for one in other] + both_ways("8", (8,)))
+    assert (reasons(result, A1), reasons(result, A2), result.normal(A2)) == (["one_year"], [], (2, 2, 0))
+
+
+def test_a_line_on_a_compared_cable_car_and_on_another_one_stops_the_run(make):
+    with pytest.raises(SystemExit, match="compared and on one that is not"):
+        make(both_ways("7", (8,)), both_ways("7", (8,)) + cable("7", (8,), [A2, C1]))
+
+
+def test_an_interval_that_does_not_start_with_its_trip_stops_the_run(make, monkeypatch):
+    monkeypatch.setattr(map_data.pages, "expand_cable_intervals", late_intervals(map_data.pages.expand_cable_intervals))
+    with pytest.raises(SystemExit, match="do not start with the times"):
+        make([], both_ways("7", (8,)), interval={f"t{len(QUIET)}": (600, 3600)})
+
+
+def late_intervals(kept):
+    def expand(con, work, feed):
+        con.execute(f"UPDATE {feed}.call SET dep_s = dep_s + 60")
+        kept(con, work, feed)
+
+    return expand
 
 
 def test_a_bus_on_demand_is_listed_and_in_no_number(make):

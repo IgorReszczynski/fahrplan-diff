@@ -78,6 +78,17 @@ def load_pairs(con, base, side):
     )
 
 
+def load_intervals(con, base):
+    con.execute("CREATE OR REPLACE TABLE later (trip_id TEXT, plus INT)")
+    if Path(f"{base}/frequencies.parquet").exists():
+        for trip, first, last, every in con.execute(
+            f"SELECT trip_id, start_time, end_time, headway_secs::INT FROM '{base}/frequencies.parquet' JOIN '{base}/trips.parquet' USING (trip_id) JOIN '{base}/routes.parquet' USING (route_id) WHERE {CABLE_TYPES}"
+        ).fetchall():
+            first, last = (sum(int(part) * unit for part, unit in zip(text.split(":"), (3600, 60, 1))) for text in (first, last))
+            con.execute("INSERT INTO later SELECT ?, unnest(range(0, ?, ?))", [trip, last - first + 1, every])
+    con.execute(f"INSERT INTO later SELECT trip_id, 0 FROM '{base}/trips.parquet' ANTI JOIN later USING (trip_id)")
+
+
 def load_day(con, base, date):
     con.execute(f"CREATE OR REPLACE TABLE stop AS SELECT stop_id, stop_number FROM '{base}/stops.parquet'")
     runs = " UNION ALL ".join(f"SELECT {offset} AS ahead, DATE '{date + dt.timedelta(days=offset)}' AS date" for offset in (-2, -1, 0, 1))
@@ -93,15 +104,16 @@ def load_day(con, base, date):
     con.execute(
         f"""
         CREATE OR REPLACE TABLE running AS
-        SELECT trip_id, ahead FROM '{base}/trips.parquet' JOIN '{base}/routes.parquet' USING (route_id) JOIN runs USING (service_id) WHERE NOT ({CABLE_TYPES}) AND route_type <> {ON_DEMAND}
+        SELECT trip_id, ahead FROM '{base}/trips.parquet' JOIN '{base}/routes.parquet' USING (route_id) JOIN runs USING (service_id)
+        WHERE route_type <> {ON_DEMAND} AND (NOT ({CABLE_TYPES}) OR EXISTS (FROM '{base}/stop_times.parquet' c JOIN stop USING (stop_id) WHERE c.trip_id = trips.trip_id AND stop_number NOT IN (FROM cable_apart)))
         """
     )
     con.execute(
         f"""
         CREATE OR REPLACE TABLE call AS
-        SELECT trip_id, ahead, seq, stop_number, arr_s + {DAY} * ahead AS arrives, dep_s + {DAY} * ahead AS leaves,
-               coalesce(pickup_type, '0') <> '1' AND dep_s + {DAY} * ahead BETWEEN {DAY_BEGINS} AND {DAY_BEGINS + DAY - 1} AS boards, coalesce(drop_off_type, '0') <> '1' AS alights
-        FROM '{base}/stop_times.parquet' JOIN running USING (trip_id) JOIN stop USING (stop_id)
+        SELECT trip_id, ahead * {DAY} + plus AS ahead, seq, stop_number, arr_s + {DAY} * ahead + plus AS arrives, dep_s + {DAY} * ahead + plus AS leaves,
+               coalesce(pickup_type, '0') <> '1' AND dep_s + {DAY} * ahead + plus BETWEEN {DAY_BEGINS} AND {DAY_BEGINS + DAY - 1} AS boards, coalesce(drop_off_type, '0') <> '1' AS alights
+        FROM '{base}/stop_times.parquet' JOIN running USING (trip_id) JOIN later USING (trip_id) JOIN stop USING (stop_id)
         """
     )
     con.execute(
@@ -112,13 +124,13 @@ def load_day(con, base, date):
         """
     )
     con.execute(
-        """
+        f"""
         CREATE OR REPLACE TABLE onward AS
         WITH RECURSIVE one AS (
           SELECT DISTINCT a.trip_id AS first, b.trip_id AS next, a.ahead, a.last_stop = b.first_stop AS same_stop, a.last_stop = b.first_stop AND a.lets_out AS left_before
           FROM transfer x JOIN ends a ON a.trip_id = x.from_trip_id JOIN ends b ON b.trip_id = x.to_trip_id AND b.ahead = a.ahead
           WHERE transfer_type = '4' AND a.trip_id <> b.trip_id AND b.begins >= a.ends
-            AND (coalesce(x.service_id, '') = '' OR EXISTS (FROM runs WHERE runs.service_id = x.service_id AND runs.ahead = a.ahead))
+            AND (coalesce(x.service_id, '') = '' OR EXISTS (FROM runs WHERE runs.service_id = x.service_id AND runs.ahead * {DAY} = a.ahead))
         ),
         onward AS (FROM one UNION SELECT o.first, one.next, o.ahead, o.same_stop, one.left_before FROM onward o JOIN one ON one.first = o.next AND one.ahead = o.ahead)
         FROM onward
@@ -199,10 +211,11 @@ def describe(rides):
 
 def run(arguments):
     head = json.loads((arguments.data / "map.json").read_text(encoding="utf-8"))
-    municipality, numbers = json.loads((arguments.data / "stops.json").read_text(encoding="utf-8"))["bfs"], {}
+    municipality, numbers, apart = json.loads((arguments.data / "stops.json").read_text(encoding="utf-8"))["bfs"], {}, []
     for path in (arguments.data / "stops").glob("*.json"):
         for stop in json.loads(path.read_text(encoding="utf-8"))["stops"]:
             numbers[stop["stop_number"]] = (stop["i"], stop["name"])
+            apart += [stop["stop_number"] for row in stop.get("not_compared", ()) if row["mode"] == "cable"]
     names = {row["bfs_nr"]: row["name"] for row in head["municipalities"]}
     pairs = [tuple(map(int, pair.split(":"))) for pair in arguments.pairs]
     results = [{"from": {"bfs_nr": bfs, "name": names[bfs]}, "to": {"stop_number": stop, "i": numbers[stop][0], "name": numbers[stop][1]}} for bfs, stop in pairs]
@@ -211,9 +224,11 @@ def run(arguments):
         spill = Path(folder)
         con = duckdb.connect(str(spill / "reference.duckdb"), config={"memory_limit": arguments.memory, "threads": 3, "temp_directory": str(spill)})
         load_pair_rows(con, arguments.store)
+        con.execute("CREATE TABLE cable_apart AS SELECT unnest(?::INT[]) AS stop_number", [apart])
         for side, (feed, name) in FEEDS.items():
             load_transfers(con, arguments.store, name, spill)
             load_pairs(con, (arguments.work / feed).as_posix(), side)
+            load_intervals(con, (arguments.work / feed).as_posix())
             for day_type, dates in head["days"].items():
                 load_day(con, (arguments.work / feed).as_posix(), dt.date.fromisoformat(dates[side]))
                 for (bfs, stop), result in zip(pairs, results):
@@ -235,7 +250,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("store", type=Path)
     parser.add_argument("work", type=Path, help="tables of load_gtfs.py")
-    parser.add_argument("data", type=Path, help="result of map_data.py, only its dates and the municipality of each stop are read")
+    parser.add_argument("data", type=Path, help="result of map_data.py, only its dates, the municipality of each stop and the stops with a cable car that is not compared are read")
     parser.add_argument("target", type=Path)
     parser.add_argument("pairs", nargs="+", help="municipality:stop number")
     parser.add_argument("--memory", default="2GB")

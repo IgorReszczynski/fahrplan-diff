@@ -21,26 +21,26 @@ def at(hours, minutes):
     return (hours * 60 + minutes + 0.01) / 60
 
 
-def documents(folder):
+def documents(folder, apart=()):
     (folder / "stops").mkdir(parents=True)
     days = {"weekday": {"old": "2026-05-12", "new": "2027-05-11"}}
     names = [{"bfs_nr": bfs, "name": f"Gemeinde {bfs}"} for bfs in (1, 2, 3)]
     (folder / "map.json").write_text(json.dumps({"days": days, "timetables": {}, "municipalities": names}), encoding="utf-8")
     (folder / "stops.json").write_text(json.dumps({"bfs": MUNICIPALITIES}), encoding="utf-8")
-    rows = [{"i": index, "stop_number": stop, "name": f"Halt {stop}"} for index, stop in enumerate(STOPS)]
+    rows = [{"i": index, "stop_number": stop, "name": f"Halt {stop}", **({"not_compared": [{"mode": "cable"}]} if stop in apart else {})} for index, stop in enumerate(STOPS)]
     (folder / "stops" / "ZH.json").write_text(json.dumps({"stops": rows}), encoding="utf-8")
 
 
 @pytest.fixture
 def calculate(tmp_path):
-    def run(old, new, changes=(), links=(), pairs=None):
+    def run(old, new, changes=(), links=(), pairs=None, interval=(), apart=()):
         for name in ("raw", "work", "data"):
             shutil.rmtree(tmp_path / name, ignore_errors=True)
         write_feed(tmp_path / "work", "final2026", old)
-        write_feed(tmp_path / "work", "final2027", new)
+        write_feed(tmp_path / "work", "final2027", new, interval)
         files = {name: change_time_file((pairs or {}).get(side, ())) for side, name in change_reference.PAIR_FILES.items()}
         write_store(tmp_path / "raw", {"final2027": links}, files=files, changes={"final2027": changes})
-        documents(tmp_path / "data")
+        documents(tmp_path / "data", apart)
         target = tmp_path / "reference.json"
         change_reference.run(argparse.Namespace(store=tmp_path / "raw", work=tmp_path / "work", data=tmp_path / "data", target=target, pairs=[f"1:{C1}"], memory="500MB"))
         return json.loads(target.read_text(encoding="utf-8"))["pairs"][0]["weekday"]
@@ -110,6 +110,13 @@ def test_a_passenger_leaves_by_the_line_that_arrives_and_not_by_the_one_the_vehi
     trips = [*linked, *(trip("7", "workday", at(10, minute), [B1, C1]) for minute in (8, 14))]
     pairs = {"new": [(B1, bus("6"), bus("7"), 5), (B1, bus("9"), bus("7"), 0)]}
     assert calculate(trips, trips, links=[("t0", "t1")], pairs=pairs)["new"]["shortest_min"] == 19
+
+
+def test_a_cable_car_runs_at_every_interval_up_to_the_end_and_not_at_all_if_it_is_not_compared(calculate):
+    lift = [{**trip("70", "workday", 9, [A1, C1]), "type": 1300}]
+    result = calculate(lift, lift, interval={"t0": (1200, 3600)})
+    assert (result["old"]["count"], result["new"]["count"], result["new"]["last"]) == (1, 4, "10:05")
+    assert calculate(lift, lift, interval={"t0": (1200, 3600)}, apart=[A1, C1])["new"]["count"] == 0
 
 
 def test_a_bus_on_demand_is_no_connection(calculate):

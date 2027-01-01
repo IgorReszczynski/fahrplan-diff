@@ -92,7 +92,10 @@ def write_feed(work, feed, trips, interval=(), names=None, platforms=None, place
     exceptions += [("reopened", date, 2) for date in [*weekdays[:10], *free]]
     table("calendar_dates", "service_id TEXT, date DATE, exception_type INT", exceptions)
     if interval:
-        table("frequencies", "trip_id TEXT, headway_secs TEXT", [(trip_id, "600") for trip_id in interval])
+        leaves = {f"t{i}": t["start"] + 300 for i, t in enumerate(trips)}
+        clock = lambda seconds: f"{seconds // 3600:02}:{seconds % 3600 // 60:02}:00"
+        rows = [(trip_id, clock(leaves[trip_id]), clock(leaves[trip_id] + length), str(every), "0") for trip_id, (every, length) in dict(interval).items()]
+        table("frequencies", "trip_id TEXT, start_time TEXT, end_time TEXT, headway_secs TEXT, exact_times TEXT", rows)
     table("feed_info", "feed_version TEXT, feed_start_date TEXT, feed_end_date TEXT", [(version, f"{first:%Y%m%d}", f"{last:%Y%m%d}")])
 
 

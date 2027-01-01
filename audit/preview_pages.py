@@ -433,6 +433,32 @@ def load_calls(con, work, feed, wanted):
     share_rights(con, feed)
 
 
+def expand_cable_intervals(con, work, feed):
+    frequencies = work / feed / "frequencies.parquet"
+    if not frequencies.exists():
+        return
+    seconds = lambda column: f"(split_part({column}, ':', 1)::INT * 3600 + split_part({column}, ':', 2)::INT * 60 + split_part({column}, ':', 3)::INT)"
+    con.execute(
+        f"""
+        CREATE TEMP TABLE run AS
+        SELECT t, k * every AS later, (SELECT max(t) FROM {feed}.trip) + row_number() OVER (ORDER BY t, k) AS new_t
+        FROM (
+          SELECT t, headway_secs::INT AS every, unnest(range(1, ({seconds("end_time")} - {seconds("start_time")}) // headway_secs::INT + 1)) AS k
+          FROM '{frequencies.as_posix()}' JOIN {feed}.trip USING (trip_id) SEMI JOIN (FROM {feed}.line WHERE mode = 'cable') USING (line)
+        )
+        """
+    )
+    wrong = con.execute(
+        f"SELECT trip_id FROM '{frequencies.as_posix()}' f JOIN {feed}.trip USING (trip_id) JOIN {feed}.call USING (t) GROUP BY trip_id, start_time HAVING min(dep_s) <> {seconds('start_time')} LIMIT 5"
+    ).fetchall()
+    if wrong:
+        raise SystemExit(f"{feed}: intervals that do not start with the times of their trip: {wrong}")
+    con.execute(f"INSERT INTO {feed}.trip BY NAME SELECT new_t AS t, trip_id || '#' || later AS trip_id, service_id, route_id, line FROM run JOIN {feed}.trip USING (t)")
+    con.execute(f"INSERT INTO {feed}.call BY NAME SELECT new_t AS t, seq, stop_number, stop_name, arr_s + later AS arr_s, dep_s + later AS dep_s, can_board, can_alight FROM run JOIN {feed}.call USING (t)")
+    print(f"{feed}: {con.execute('SELECT count(DISTINCT t) FROM run').fetchone()[0]} trips of cable cars with an interval written out as {con.execute('SELECT count(*) FROM run').fetchone()[0]} more")
+    con.execute("DROP TABLE run")
+
+
 def load_departures(con, feed):
     con.execute(
         f"""

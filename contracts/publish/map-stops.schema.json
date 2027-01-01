@@ -182,10 +182,26 @@
       "required": [
         "mode",
         "old",
-        "new"
+        "new",
+        "reasons"
       ],
-      "description": "Departures of a mode that are not counted in either year, because the file gives intervals or lists them differently in the two years. old and new say whether the file has such departures here. A stop with this entry has departures even when its numbers are 0.",
+      "description": "Departures of a mode that are not counted in either year, because the two files do not describe them in the same way. old and new say whether the file has such departures here. A stop with this entry has departures even when its numbers are 0.",
       "properties": {
+        "reasons": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "interval: a line that is no cable car has intervals instead of times. The others are for cable cars. one_year: only one file has the cable car. continuous: one file has a departure every minute, the other has a timetable. one_direction: one file has both directions, the other has one. season: for a quarter of the year or longer only one file has departures.",
+          "items": {
+            "enum": [
+              "continuous",
+              "interval",
+              "one_direction",
+              "one_year",
+              "season"
+            ]
+          }
+        },
         "mode": {
           "enum": [
             "bus",
@@ -379,7 +395,7 @@
       "required": [
         "holds"
       ],
-      "description": "When the change between the two normal days holds. The limits are those of docs/adr/0010. No cause is given, because the timetable does not name one.",
+      "description": "When the change between the two normal days holds. The limits are those of docs/adr/0010. Without side there is no single period, only the number of dates, and then the change misses more than 2 % of the dates. A change that misses 2 % or less has no entry. Every date is a date of this day type in the timetable on which the stop runs as stated. Public holidays are never named. No cause is given, because the timetable does not name one.",
       "properties": {
         "holds": {
           "type": "array",
@@ -427,7 +443,37 @@
           },
           "minItems": 2,
           "maxItems": 2,
-          "description": "Instead of from and to: it holds at the start and at the end of the year, and not between these two dates, both included."
+          "description": "Instead of from and to: it holds at the start and at the end of the year, and not between these two dates, both included. On both dates the stop has the number outside."
+        },
+        "outside_until": {
+          "anyOf": [
+            {
+              "$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Last date before from with the number outside. Null exactly if from is null. It is a date of this day type in the timetable, and it need not be the date right before from."
+        },
+        "outside_from": {
+          "anyOf": [
+            {
+              "$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "First date after to with the number outside. Null exactly if to is null."
+        },
+        "holds_until": {
+          "$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date",
+          "description": "Only with pause: last date before the pause on which it holds."
+        },
+        "holds_from": {
+          "$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date",
+          "description": "Only with pause: first date after the pause on which it holds."
         },
         "outside": {
           "type": "integer",
@@ -441,27 +487,95 @@
             "side",
             "from",
             "to",
+            "outside_until",
+            "outside_from",
             "outside"
           ],
           "not": {
-            "required": [
-              "pause"
+            "anyOf": [
+              {
+                "required": [
+                  "pause"
+                ]
+              },
+              {
+                "required": [
+                  "holds_until"
+                ]
+              },
+              {
+                "required": [
+                  "holds_from"
+                ]
+              }
             ]
           },
-          "anyOf": [
+          "allOf": [
             {
-              "properties": {
-                "from": {
-                  "type": "string"
+              "anyOf": [
+                {
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "outside_until": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "from": {
+                      "type": "null"
+                    },
+                    "outside_until": {
+                      "type": "null"
+                    }
+                  }
                 }
-              }
+              ]
             },
             {
-              "properties": {
-                "to": {
-                  "type": "string"
+              "anyOf": [
+                {
+                  "properties": {
+                    "to": {
+                      "type": "string"
+                    },
+                    "outside_from": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "to": {
+                      "type": "null"
+                    },
+                    "outside_from": {
+                      "type": "null"
+                    }
+                  }
                 }
-              }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "to": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
             }
           ]
         },
@@ -469,6 +583,8 @@
           "required": [
             "side",
             "pause",
+            "holds_until",
+            "holds_from",
             "outside"
           ],
           "not": {
@@ -481,6 +597,16 @@
               {
                 "required": [
                   "to"
+                ]
+              },
+              {
+                "required": [
+                  "outside_until"
+                ]
+              },
+              {
+                "required": [
+                  "outside_from"
                 ]
               }
             ]
@@ -512,6 +638,26 @@
               {
                 "required": [
                   "outside"
+                ]
+              },
+              {
+                "required": [
+                  "outside_until"
+                ]
+              },
+              {
+                "required": [
+                  "outside_from"
+                ]
+              },
+              {
+                "required": [
+                  "holds_until"
+                ]
+              },
+              {
+                "required": [
+                  "holds_from"
                 ]
               }
             ]
