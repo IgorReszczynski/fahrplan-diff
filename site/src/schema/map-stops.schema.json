@@ -3,7 +3,7 @@
   "$id": "urn:fahrplan-diff:site:map-stops:1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["x", "y", "bfs", "old", "new", "moved"],
+  "required": ["x", "y", "bfs", "old", "new", "moved", "uneven"],
   "properties": {
     "x": {"type": "array", "minItems": 1, "items": {"type": "integer"}},
     "y": {"type": "array", "minItems": 1, "items": {"type": "integer"}},
@@ -18,6 +18,16 @@
         "weekday": {"type": "array", "items": {"type": "integer"}},
         "saturday": {"type": "array", "items": {"type": "integer"}},
         "sunday": {"type": "array", "items": {"type": "integer"}}
+      }
+    },
+    "uneven": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weekday", "saturday", "sunday"],
+      "properties": {
+        "weekday": {"type": "array", "items": {"enum": [0, 1]}},
+        "saturday": {"type": "array", "items": {"enum": [0, 1]}},
+        "sunday": {"type": "array", "items": {"enum": [0, 1]}}
       }
     }
   },

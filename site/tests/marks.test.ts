@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HOLE, changeAt, changesOn, discRadius, pointRadius, ringRadius } from "../src/lib/marks.ts";
+import { HOLE, changeAt, changesOn, countsByMunicipality, discRadius, pointRadius, ringRadius, unevenText } from "../src/lib/marks.ts";
 import type { StopColumns } from "../src/lib/map-types.ts";
 import { Borders, contains } from "../src/lib/topology.ts";
 import { around, fit, keepInside, moveBy, toGround, toScreen, zoomAt } from "../src/lib/viewport.ts";
@@ -19,9 +19,21 @@ test("the change is new minus old without what moved to a neighbouring stop", ()
 test("only stops with a change are marks, the large ones first, so a small one lies on top", () => {
   const { order } = changesOn(stops, "weekday");
   assert.deepEqual([...order].map((position) => HALTS[position]!.name), ["Testwil, Post", "Testwil, Kirche", "Weitwil, Dorf", "Gleichwil, Ende"]);
-  const one = { x: [0, 0, 0], y: [0, 0, 0], bfs: [1, 1, 1], old: { weekday: [5, 5, 5] }, new: { weekday: [6, 5, 4] }, moved: { weekday: [0, 0, 0] } } as unknown as StopColumns;
+  const one = { x: [0, 0, 0], y: [0, 0, 0], bfs: [1, 1, 1], old: { weekday: [5, 5, 5] }, new: { weekday: [6, 5, 4] }, moved: { weekday: [0, 0, 0] }, uneven: { weekday: [0, 0, 0] } } as unknown as StopColumns;
   assert.deepEqual([...changesOn(one, "weekday").order], [2, 0]);
   assert.deepEqual([...changesOn(stops, "saturday").order].map((position) => HALTS[position]!.name), ["Weitwil, Dorf"]);
+});
+
+test("a stop that the year does not confirm is no mark on that day type, and the page says how many there are", () => {
+  const badi = index("Weitwil, Badi");
+  assert.deepEqual([stops.old.weekday[badi], stops.new.weekday[badi], changeAt(stops, "weekday", badi)], [14, 0, 0]);
+  assert.ok(!changesOn(stops, "weekday").order.includes(badi));
+  const weitwil = countsByMunicipality(stops).get(9050)!;
+  assert.deepEqual([weitwil.fewer.weekday, weitwil.uneven.weekday, weitwil.uneven.saturday], [0, 1, 0]);
+  const sure = { ...stops, uneven: { ...stops.uneven, weekday: stops.uneven.weekday.map(() => 0) } };
+  assert.equal(changeAt(sure, "weekday", badi), -14);
+  assert.equal(unevenText(1285), "1’285 Haltestellen fahren nicht an allen Tagen gleich. Sie sind nicht als Ring oder Scheibe gezeichnet.");
+  assert.equal(unevenText(0), "");
 });
 
 const discInk = (departures: number, scale: number) => Math.PI * discRadius(departures, scale) ** 2;

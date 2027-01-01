@@ -174,6 +174,7 @@ test("the list says in words what the map shows, in the order gone, fewer, new, 
   assert.deepEqual(await group("gone"), ["Gleichwil: Ende und SchlossLinie 12026: 122027: nicht direkt"]);
   assert.deepEqual(await group("new"), ["Weitwil, DorfLinie 92026: nicht direkt2027: 3"]);
   assert.match((await group("same")).join(" "), /FernstadtLinie S2/);
+  assert.ok(await page.getByText("Gezeigt ist ein normaler Tag. Saisonale Fahrten können fehlen.").isVisible());
   const days = await page.locator(".place-days").innerText();
   assert.equal(days, "Gezeigt sind Dienstag, 10. März 2026, und Dienstag, 9. März 2027.");
   assert.ok(await page.getByText("Verbindungen mit Umsteigen sind nicht enthalten.").isVisible());
@@ -181,6 +182,36 @@ test("the list says in words what the map shows, in the order gone, fewer, new, 
   await open("#9050");
   await settled("Weitwil");
   assert.equal(await page.locator(".place-page").innerText(), "Die ganze Seite gibt es in dieser Vorschau erst für 12 Gemeinden.");
+});
+
+test("an uneven stop is a grey point, the page counts them, and the place names them with the means of the year", async () => {
+  await open();
+  const badi = await at("Weitwil, Badi");
+  assert.equal(await pixels(OLD, badi), 0);
+  const note = page.locator(".map-uneven");
+  assert.equal(await note.innerText(), "Eine Haltestelle fährt nicht an allen Tagen gleich. Sie ist nicht als Ring oder Scheibe gezeichnet.");
+  await page.getByRole("radio", { name: "Samstag" }).check();
+  await frames();
+  assert.ok(await note.isHidden());
+  await open("#9050");
+  await settled("Weitwil");
+  await page.getByText("Nicht eingestuft: 1 Haltestelle der Gemeinde").click();
+  await page.locator(".uneven-list li").waitFor();
+  assert.equal((await page.locator(".place-uneven details").innerText()).replace(/\s+/g, " "), "Nicht eingestuft: 1 Haltestelle der Gemeinde Diese Haltestellen fahren nicht an allen Tagen gleich, darum sind sie nicht eingestuft. Weitwil, Badi Im Jahresmittel 6.6 statt 7.1 Abfahrten pro Tag.");
+  await page.getByRole("radio", { name: "Samstag" }).check();
+  await frames();
+  assert.equal(await page.locator(".place-uneven details").count(), 0);
+});
+
+test("a destination reached on other dates is neither gone nor drawn as gone", async () => {
+  await open("#9050");
+  await settled("Weitwil");
+  assert.equal(await page.locator(".place-sentence").innerText(), "Eine Haltestelle ist nicht vergleichbar. Alle anderen, die 2026 direkt erreichbar waren, sind es auch 2027.");
+  assert.equal(await page.locator(".kind.gone").count(), 0);
+  assert.equal(await pixels(OLD), 0);
+  await page.getByText("Nicht vergleichbar: 1 Haltestelle").click();
+  assert.ok(await page.getByText("An anderen Tagen direkt erreichbar.").isVisible());
+  assert.deepEqual(await group("open"), ["Rätselwil, DorfLinie 92026: 12027: nicht direkt"]);
 });
 
 test("when a place is chosen the rest turns grey and nothing else can be chosen", async () => {

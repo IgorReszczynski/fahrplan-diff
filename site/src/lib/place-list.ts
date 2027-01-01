@@ -11,6 +11,7 @@ export interface Row {
   new: [number, number];
   notes: string[];
   stops: number[];
+  otherDates: boolean;
 }
 
 export interface Listed {
@@ -48,6 +49,7 @@ function rowOf(place: Place, destinations: Destination[], municipalityOf: (bfs: 
     new: range(stops.map((stop) => stop.new)),
     notes: [...new Set(stops.flatMap(({ moves }) => moves.map((move) => movedNote(place, stops.length > 1, move))))],
     stops: stops.map(({ stop }) => stop),
+    otherDates: stops[0]!.otherDates,
   };
 }
 
@@ -63,7 +65,7 @@ export function listed(place: Place, { destinations }: Direct, municipalityOf: (
   return ORDER.flatMap((group) => {
     const members = groups.get(group);
     if (!members) return [];
-    const key = ({ stop, lines }: Destination) => JSON.stringify([place.file.stops[stop]![2] ?? place.name(stop), prefix(place.name(stop)), lines]);
+    const key = ({ stop, lines, otherDates }: Destination) => JSON.stringify([otherDates, place.file.stops[stop]![2] ?? place.name(stop), prefix(place.name(stop)), lines]);
     const rows = [...Map.groupBy(members, key).values()].map((some) => rowOf(place, some, municipalityOf));
     return [{ group, stops: members.length, rows: rows.sort((a, b) => change(b) - change(a) || b.stops.length - a.stops.length || natural(a.title, b.title)) }];
   });
@@ -74,7 +76,9 @@ export function summary(direct: Direct, year: { old: number; new: number }): str
   const [gone, added] = [count("gone"), count("new")];
   const stops = (amount: number) => (amount === 1 ? "Eine Haltestelle ist" : `${amount} Haltestellen sind`);
   if (gone === 0) {
-    const kept = `Alle Haltestellen, die ${year.old} direkt erreichbar waren, sind es auch ${year.new}.`;
+    const unsure = direct.destinations.filter((one) => one.kind === "open" && one.new === 0).length;
+    const others = `${year.old} direkt erreichbar waren, sind es auch ${year.new}.`;
+    const kept = unsure === 0 ? `Alle Haltestellen, die ${others}` : `${stops(unsure)} nicht vergleichbar. Alle anderen, die ${others}`;
     return added === 0 ? kept : `${kept} ${stops(added)} neu direkt erreichbar.`;
   }
   const lost = `${stops(gone)} nicht mehr direkt erreichbar`;

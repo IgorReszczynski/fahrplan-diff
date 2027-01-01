@@ -27,7 +27,7 @@ function pattern(side: Pattern["side"], calls: number[], { at = [480], saturday 
   };
 }
 
-function place(patterns: Pattern[], near = 100): Place {
+function place(patterns: Pattern[], near = 100, other_dates: PlaceFile["other_dates"] = []): Place {
   const day = { old: "2026-03-10", new: "2027-03-09" };
   const file: PlaceFile = {
     bfs_nr: HOME,
@@ -47,6 +47,7 @@ function place(patterns: Pattern[], near = 100): Place {
       { name: "3", operator: "Erfunden AG", mode: "bus" },
     ],
     patterns,
+    other_dates,
   };
   return new Place(file, COLUMNS, near);
 }
@@ -117,6 +118,25 @@ test("a stop reached only over a link is not comparable, one boarded after the l
   assert.deepEqual(all(after).segments.find(({ to: end }) => end === ENDE)?.kind, "gone");
 });
 
+test("a stop missing on the shown date but reached on other dates is not comparable, and neither is the way to it", () => {
+  const patterns = [pattern("old", [POST, MITTE, ENDE, WEIT]), pattern("new", [POST, MITTE]), pattern("new", [POST, FERN], { line: 1 })];
+  const one = place(patterns, 50, [[WEIT, "weekday", 140, 120], [FERN, "weekday", 50, 90]]);
+  assert.deepEqual([to(one, ENDE), to(one, WEIT), to(one, FERN)], [["gone", 1, 0], ["open", 1, 0], ["open", 0, 1]]);
+  const way = Object.fromEntries(all(one).segments.map(({ to: end, kind }) => [end, kind]));
+  assert.deepEqual(way, { [MITTE]: "both", [ENDE]: "gone", [WEIT]: "open", [FERN]: "open" });
+  assert.deepEqual(all(one, { show: "gone" }).destinations.map(({ stop }) => stop), [ENDE]);
+  const open = listed(one, all(one), String).find(({ group }) => group === "open");
+  assert.deepEqual(open?.rows.map(({ otherDates }) => otherDates), [true, true]);
+  const saturday = place([pattern("old", [POST, WEIT], { saturday: [480] })], 50, [[WEIT, "weekday", 140, 120]]);
+  assert.deepEqual(to(saturday, WEIT, { dayType: "saturday" }), ["gone", 1, 0]);
+});
+
+test("a filter that removes a stop of the shown date is a loss, whatever happens on other dates", () => {
+  const one = place([pattern("old", [POST, MITTE], { at: [480] }), pattern("new", [POST, MITTE], { at: [900] })], 50, [[MITTE, "weekday", 140, 120]]);
+  assert.deepEqual(to(one, MITTE), ["same", 1, 1]);
+  assert.deepEqual(to(one, MITTE, { from: 8, to: 9 }), ["gone", 1, 0]);
+});
+
 test("a stop of the same line within the distance has moved and is no loss", () => {
   const patterns = [pattern("old", [POST, MITTE, ENDE], { at: [480, 540] }), pattern("new", [POST, MITTE, NEUES_ENDE], { at: [480, 540] })];
   const near = place(patterns);
@@ -180,7 +200,7 @@ test("the list goes from gone to same and joins the stops of one line in one mun
   const rows = listed(one, all(one), (bfs) => `G${bfs}`);
   assert.deepEqual(rows.map(({ group, stops }) => [group, stops]), [["gone", 3], ["fewer", 1], ["same", 1]]);
   assert.deepEqual(rows[0]?.rows, [
-    { title: "Gleichwil: Ende, Mitte und Weit", municipality: "G9002", lines: ["1"], old: [2, 2], new: [0, 0], notes: [], stops: [ENDE, MITTE, WEIT] },
+    { title: "Gleichwil: Ende, Mitte und Weit", municipality: "G9002", lines: ["1"], old: [2, 2], new: [0, 0], notes: [], stops: [ENDE, MITTE, WEIT], otherDates: false },
   ]);
   assert.equal(rows[1]?.rows[0]?.title, "Testwil, Kirche");
 });
@@ -192,5 +212,9 @@ test("the summary counts stops that are gone and new", () => {
   assert.equal(of(kept), "Alle Haltestellen, die 2026 direkt erreichbar waren, sind es auch 2027.");
   assert.equal(of([added, ...kept]), "Alle Haltestellen, die 2026 direkt erreichbar waren, sind es auch 2027. Eine Haltestelle ist neu direkt erreichbar.");
   assert.equal(of([gone, ...kept]), "Eine Haltestelle ist nicht mehr direkt erreichbar.");
+  assert.equal(
+    summary(all(place([gone, ...kept], 100, [[MITTE, "weekday", 100, 90]])), year),
+    "Eine Haltestelle ist nicht vergleichbar. Alle anderen, die 2026 direkt erreichbar waren, sind es auch 2027.",
+  );
   assert.equal(of([gone, pattern("old", [POST, ENDE], { line: 1 }), added]), "2 Haltestellen sind nicht mehr direkt erreichbar, 1 ist neu.");
 });

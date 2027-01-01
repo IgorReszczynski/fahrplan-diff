@@ -1430,8 +1430,21 @@ h1.statement + .sentence {
   margin-top: var(--space-6);
 }
 
-.kind .rest {
+.kind .rest,
+.place-uneven .rest {
   margin-top: 0;
+}
+
+.uneven-list {
+  padding-block: var(--space-3) var(--space-4);
+}
+
+.uneven-list li + li {
+  margin-top: var(--space-3);
+}
+
+.map-uneven:empty {
+  display: none;
 }
 
 .kind + .kind:has(> .rest:only-child) {

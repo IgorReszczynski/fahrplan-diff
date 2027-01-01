@@ -79,8 +79,10 @@ export function list(items: string[]): string {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} und ${items.at(-1)}`;
 }
 
+const NATURAL = new Intl.Collator("de-CH", { numeric: true });
+
 export function natural(a: string, b: string): number {
-  return a.localeCompare(b, "de-CH", { numeric: true });
+  return NATURAL.compare(a, b);
 }
 
 export function fileSize(bytes: number): string {

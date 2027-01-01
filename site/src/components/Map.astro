@@ -1,5 +1,6 @@
 ---
 import { DAY_NAME, DAY_TYPES } from "../lib/labels.ts";
+import { unevenText } from "../lib/marks.ts";
 import { pictureSize } from "../lib/picture.ts";
 import { country, site } from "../lib/site.ts";
 import Search from "./Search.astro";
@@ -83,6 +84,7 @@ const hour = (value: number) => `${String(value).padStart(2, "0")} Uhr`;
       <span class="sign line gone" aria-hidden="true"></span>nur {old.timetable_year}, <span class="sign line new" aria-hidden="true"></span>nur {now.timetable_year},
       <span class="sign line both" aria-hidden="true"></span>in beiden Jahren. Ring: weniger Fahrten. Scheibe: mehr.
     </p>
+    <p class="small map-note map-uneven">{unevenText(map.uneven.weekday)}</p>
     <p class="small map-note">
       Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Nachgeprüft sind erst {pages.length} Gemeinden. Fehler
       sind möglich.
@@ -97,9 +99,11 @@ const hour = (value: number) => `${String(value).padStart(2, "0")} Uhr`;
     <p class="place-sentence" role="status"></p>
     <button type="button" class="text-button" data-reset hidden>Filter zurücksetzen</button>
     <div class="place-list"></div>
+    <div class="place-uneven"></div>
     <div class="place-notes">
       <p>Verbindungen mit Umsteigen sind nicht enthalten.</p>
       <p class="place-days"></p>
+      <p class="place-season" hidden>Gezeigt ist ein normaler Tag. Saisonale Fahrten können fehlen.</p>
       <p>Nachgeprüft sind erst {pages.length} Gemeinden. Fehler sind möglich.</p>
       <p class="place-page"></p>
     </div>

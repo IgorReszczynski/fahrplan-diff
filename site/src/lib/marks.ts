@@ -1,3 +1,4 @@
+import { number } from "./format.ts";
 import { DAY_TYPES } from "./labels.ts";
 import type { PerDay, StopColumns } from "./map-types.ts";
 import type { DayType } from "./types.ts";
@@ -17,7 +18,14 @@ export interface Changes {
 }
 
 export function changeAt(stops: StopColumns, dayType: DayType, index: number): number {
+  if (stops.uneven[dayType][index] === 1) return 0;
   return stops.new[dayType][index]! - stops.old[dayType][index]! - stops.moved[dayType][index]!;
+}
+
+export function unevenText(amount: number): string {
+  if (amount === 0) return "";
+  if (amount === 1) return "Eine Haltestelle fährt nicht an allen Tagen gleich. Sie ist nicht als Ring oder Scheibe gezeichnet.";
+  return `${number(amount)} Haltestellen fahren nicht an allen Tagen gleich. Sie sind nicht als Ring oder Scheibe gezeichnet.`;
 }
 
 export function isMark(change: number): boolean {
@@ -31,14 +39,22 @@ export function changesOn(stops: StopColumns, dayType: DayType): Changes {
   return { order, change };
 }
 
-export function countsByMunicipality(stops: StopColumns): Map<number, { stops: number; fewer: PerDay<number>; more: PerDay<number> }> {
+export interface Counts {
+  stops: number;
+  fewer: PerDay<number>;
+  more: PerDay<number>;
+  uneven: PerDay<number>;
+}
+
+export function countsByMunicipality(stops: StopColumns): Map<number, Counts> {
   const none = () => ({ weekday: 0, saturday: 0, sunday: 0 });
-  const counts = new Map<number, { stops: number; fewer: PerDay<number>; more: PerDay<number> }>();
+  const counts = new Map<number, Counts>();
   stops.bfs.forEach((bfs, index) => {
-    const count = counts.get(bfs) ?? { stops: 0, fewer: none(), more: none() };
+    const count = counts.get(bfs) ?? { stops: 0, fewer: none(), more: none(), uneven: none() };
     count.stops += 1;
     for (const dayType of DAY_TYPES) {
       const change = changeAt(stops, dayType, index);
+      count.uneven[dayType] += stops.uneven[dayType][index]!;
       if (isMark(change)) count[change < 0 ? "fewer" : "more"][dayType] += 1;
     }
     counts.set(bfs, count);

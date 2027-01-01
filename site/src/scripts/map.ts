@@ -1,8 +1,8 @@
 import { NO_FILTERS, isAddress, readAddress, writeAddress, type Filters } from "../lib/address.ts";
 import { Place, type Direct } from "../lib/direct.ts";
 import { CANTON, DAY_TYPES } from "../lib/labels.ts";
-import type { Box, MapFile, MapMunicipality, PlaceFile, StopColumns, Topology } from "../lib/map-types.ts";
-import { changesOn, type Changes } from "../lib/marks.ts";
+import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, PlaceFile, StopColumns, Topology } from "../lib/map-types.ts";
+import { changesOn, unevenText, type Changes } from "../lib/marks.ts";
 import { Borders, contains } from "../lib/topology.ts";
 import type { DayType } from "../lib/types.ts";
 import { around, fit, keepInside, moveBy, toGround, toScreen, zoomAt, type Size, type View } from "../lib/viewport.ts";
@@ -26,6 +26,7 @@ const frame = find(".map-frame", HTMLElement);
 const canvas = find(".map-canvas", HTMLCanvasElement);
 const status = find(".map-status", HTMLElement);
 const legend = find(".legend", HTMLElement);
+const uneven = find(".map-uneven", HTMLElement);
 const empty = find(".place-empty", HTMLElement);
 const days = [...document.querySelectorAll<HTMLInputElement>(".map-area .switch input")];
 const years = { old: Number(root.dataset["old"]), new: Number(root.dataset["new"]) };
@@ -145,7 +146,14 @@ function applyFilters(): void {
   direct = place.direct(filters);
   const names = loaded.places;
   panel.show(place, direct, filters, (bfs) => names.get(bfs)?.name ?? String(bfs));
+  const own = names.get(place.file.bfs_nr);
+  if (own) panel.showUneven(own, filters.dayType, () => unevenStops(own, filters.dayType));
   redraw();
+}
+
+async function unevenStops({ bfs_nr, canton }: MapMunicipality, dayType: DayType): Promise<CantonStop[]> {
+  const { stops } = await file<CantonFile>(`stops/${canton}.json`);
+  return stops.filter(({ i, year }) => loaded?.stops.bfs[i] === bfs_nr && year?.[dayType] !== undefined);
 }
 
 function unknownFilters(): string[] {
@@ -171,6 +179,7 @@ async function show(next: number | null, wanted: Filters, wrong: string[], byUse
   number = next;
   filters = wanted;
   for (const input of days) input.checked = input.value === filters.dayType;
+  uneven.textContent = unevenText(loaded.map.uneven[filters.dayType]);
   const own = next === null ? undefined : loaded.places.get(next);
   status.textContent = next !== null && !own ? `Die Gemeinde ${next} gibt es auf dieser Karte nicht.` : "";
   const say = (wrongs: string[]) => {

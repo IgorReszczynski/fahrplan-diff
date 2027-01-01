@@ -19,6 +19,7 @@ export interface MapMunicipality {
   stops: number;
   fewer: PerDay<number>;
   more: PerDay<number>;
+  uneven: PerDay<number>;
 }
 
 export interface MapFile {
@@ -30,6 +31,7 @@ export interface MapFile {
   boundaries: { edition: string; credit: string };
   near_m: number;
   extent: Box;
+  uneven: PerDay<number>;
   cantons: { code: Canton; name: string; bbox: Box }[];
   municipalities: MapMunicipality[];
 }
@@ -41,6 +43,7 @@ export interface StopColumns {
   old: PerDay<number[]>;
   new: PerDay<number[]>;
   moved: PerDay<number[]>;
+  uneven: PerDay<number[]>;
 }
 
 export interface Move extends PerDay<number> {
@@ -63,6 +66,7 @@ export interface CantonStop {
   stop_number: number | string;
   name: string;
   name_old?: string;
+  year?: Partial<PerDay<[number, number]>>;
   lines: StopLine[];
 }
 
@@ -112,4 +116,5 @@ export interface PlaceFile {
   stops: PlaceStop[];
   lines: PlaceLine[];
   patterns: Pattern[];
+  other_dates: [number, DayType, number, number][];
 }

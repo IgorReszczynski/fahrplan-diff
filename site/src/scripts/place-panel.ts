@@ -3,7 +3,7 @@ import type { Direct, Place } from "../lib/direct.ts";
 import { date, number } from "../lib/format.ts";
 import { CANTON, MODE, ON_DAY } from "../lib/labels.ts";
 import { lengthStep } from "../lib/longest.ts";
-import type { MapMunicipality, Mode } from "../lib/map-types.ts";
+import type { CantonStop, MapMunicipality, Mode } from "../lib/map-types.ts";
 import { listed, summary, type Group, type Row } from "../lib/place-list.ts";
 import type { DayType } from "../lib/types.ts";
 import { element, find } from "./files.ts";
@@ -20,6 +20,8 @@ const TITLE: Record<Group, string> = {
   same: "Gleich viele direkte Fahrten",
 };
 const OPEN_REASON = "Ein Fahrplan nennt, dass eine Fahrt ohne Umsteigen weitergeht, der andere nicht. Ob sich wirklich etwas ändert, wissen wir nicht.";
+const OTHER_DATES = "An anderen Tagen direkt erreichbar. Am gezeigten Tag fehlt die Verbindung in einem der beiden Jahre.";
+const UNEVEN = "Diese Haltestellen fahren nicht an allen Tagen gleich, darum sind sie nicht eingestuft.";
 const WEEKDAY: Record<DayType, (iso: string) => string> = {
   weekday: (iso) => `${["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"][new Date(`${iso}T12:00:00Z`).getUTCDay()]}, ${date(iso)}`,
   saturday: (iso) => `Samstag, ${date(iso)}`,
@@ -42,7 +44,10 @@ export class PlacePanel {
   readonly #canton = find(".place-canton", HTMLElement);
   readonly #sentence = find(".place-sentence", HTMLElement);
   readonly #list = find(".place-list", HTMLElement);
+  readonly #uneven = find(".place-uneven", HTMLElement);
+  #unevenOf = "";
   readonly #days = find(".place-days", HTMLElement);
+  readonly #season = find(".place-season", HTMLElement);
   readonly #page = find(".place-page", HTMLElement);
   readonly #reset = find("[data-reset]", HTMLButtonElement);
   readonly #details = find(".filters", HTMLDetailsElement);
@@ -110,6 +115,9 @@ export class PlacePanel {
     this.#reset.hidden = true;
     this.#list.replaceChildren();
     this.#days.textContent = "";
+    this.#season.hidden = true;
+    this.#uneven.replaceChildren();
+    this.#unevenOf = "";
     if (this.#pages.has(bfs_nr)) {
       const link = element("a", "", `Die ganze Seite von ${name}`);
       link.href = `/g/${bfs_nr}/`;
@@ -149,15 +157,41 @@ export class PlacePanel {
     this.#list.replaceChildren(...listed(place, direct, municipalityOf).map(({ group, stops: count, rows }) => this.#group(group, count, rows)));
     const days = place.file.days[filters.dayType];
     this.#days.textContent = `Gezeigt sind ${WEEKDAY[filters.dayType](days.old)}, und ${WEEKDAY[filters.dayType](days.new)}.`;
+    this.#season.hidden = false;
+  }
+
+  showUneven({ bfs_nr, uneven }: MapMunicipality, dayType: DayType, load: () => Promise<CantonStop[]>): void {
+    const key = `${bfs_nr} ${dayType}`;
+    if (key === this.#unevenOf) return;
+    this.#unevenOf = key;
+    this.#uneven.replaceChildren();
+    const count = uneven[dayType];
+    if (count === 0) return;
+    const content = element("div", "");
+    content.setAttribute("role", "status");
+    const details = element("details", "rest", element("summary", "", `Nicht eingestuft: ${count} ${count === 1 ? "Haltestelle" : "Haltestellen"} der Gemeinde`), element("p", "small", UNEVEN), content);
+    details.addEventListener("toggle", () => {
+      if (!details.open || content.childElementCount > 0) return;
+      content.textContent = "Die Haltestellen werden geladen.";
+      load().then(
+        (stops) => content.replaceChildren(element("ul", "uneven-list", ...stops.map(({ name, year }) => element("li", "", element("p", "name", name), element("p", "small", means(year![dayType]!)))))),
+        (error: unknown) => {
+          content.textContent = "Die Haltestellen sind nicht geladen. Prüfen Sie Ihre Verbindung, schliessen Sie den Abschnitt und öffnen Sie ihn noch einmal.";
+          throw error;
+        },
+      );
+    });
+    this.#uneven.append(details);
   }
 
   #group(group: Group, count: number, rows: Row[]): HTMLElement {
     const title = `${TITLE[group]}: ${count} ${count === 1 ? "Haltestelle" : "Haltestellen"}`;
     const list = (some: Row[]) => element("ul", "row-list", ...some.map((row) => this.#row(row)));
-    const reason = group === "open" ? [element("p", "small", OPEN_REASON)] : [];
     const section = element("section", `kind ${group}`);
     if (CLOSED_GROUPS.has(group)) {
-      section.append(element("details", "rest", element("summary", "", title), ...reason, this.#yearsRow(), list(rows)));
+      const parts = group === "open" ? [[OPEN_REASON, rows.filter((row) => !row.otherDates)], [OTHER_DATES, rows.filter((row) => row.otherDates)]] as const : [["", rows]] as const;
+      const shown = parts.filter(([, some]) => some.length > 0).flatMap(([reason, some]) => [...(reason ? [element("p", "small", reason)] : []), this.#yearsRow(), list(some)]);
+      section.append(element("details", "rest", element("summary", "", title), ...shown));
       return section;
     }
     section.append(element("h3", "", title), this.#yearsRow(), list(rows.slice(0, ROWS_SHOWN)));
@@ -185,6 +219,11 @@ export class PlacePanel {
       element("div", "row-days", element("div", "pair", half("old", old), half("new", now))),
     );
   }
+}
+
+function means([old, now]: [number, number]): string {
+  const [before, after] = [number(old), number(now)];
+  return before === after ? `Im Jahresmittel in beiden Jahren ${after} Abfahrten pro Tag.` : `Im Jahresmittel ${after} statt ${before} Abfahrten pro Tag.`;
 }
 
 function sentence(direct: Direct, years: Years, { show }: Filters): string {

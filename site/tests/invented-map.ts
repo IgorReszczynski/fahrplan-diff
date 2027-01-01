@@ -1,4 +1,4 @@
-import { CANTON } from "../src/lib/labels.ts";
+import { CANTON, DAY_TYPES } from "../src/lib/labels.ts";
 import type { CantonFile, Geometry, MapFile, Pattern, PlaceFile, PlaceStop, SearchFile, StopColumns, Topology } from "../src/lib/map-types.ts";
 import type { Canton, DayType } from "../src/lib/types.ts";
 import { FEEDS, NOTICE, PLACES, VERSION } from "./invented.ts";
@@ -12,6 +12,7 @@ interface Halt {
   old: Days;
   new: Days;
   moved?: Days;
+  year?: NonNullable<CantonFile["stops"][number]["year"]>;
 }
 
 const CELL = 5000;
@@ -52,6 +53,7 @@ export const HALTS: Halt[] = [
   quiet(9011, "Grosshalten, Dorf", 2500, 2500),
   quiet(9012, "Fünfhalten, Dorf", 2500, 2500),
   { bfs: 9050, name: "Weitwil, Dorf", at: [2500, 2500], old: [0, 0, 0], new: [18, 50, 0] },
+  { bfs: 9050, name: "Weitwil, Badi", at: [1200, 1200], old: [14, 14, 14], new: [0, 14, 14], year: { weekday: [7.1, 6.6] } },
 ];
 
 const cellOf = (bfs: number): [number, number] => {
@@ -134,7 +136,13 @@ const LINES: PlaceFile["lines"] = [
 const ABROAD = "Fernstadt";
 const every = (count: number, from: number, step: number) => Array.from({ length: count }, (_, position) => from + position * step);
 
+const OTHER_DATES: Record<number, [string, DayType, number, number][]> = { 9050: [["Rätselwil, Dorf", "weekday", 140, 120]] };
+
 const TRIPS: Record<number, Trip[]> = {
+  9050: [
+    { line: 0, old: ["Weitwil, Dorf", "Testwil, Post"], new: ["Weitwil, Dorf", "Testwil, Post"], at: [[480, 540], [480], []] },
+    { line: 3, old: ["Weitwil, Dorf", "Rätselwil, Dorf"], at: [[600], [], []] },
+  ],
   9001: [
     {
       line: 0,
@@ -181,13 +189,15 @@ function placeFile(bfs: number): PlaceFile {
     stops,
     lines: LINES,
     patterns,
+    other_dates: (OTHER_DATES[bfs] ?? []).map(([name, ...others]) => [names.indexOf(name), ...others]),
   };
 }
 
 export function inventedMap(): Map<string, unknown> {
   const cantons = [...new Set(MUNICIPALITIES.map(({ canton }) => canton))].sort();
   const position = (halt: Halt) => corner(halt.bfs).map((value, axis) => value + halt.at[axis]!) as [number, number];
-  const change = (halt: Halt, day: number) => halt.new[day]! - halt.old[day]! - (halt.moved?.[day] ?? 0);
+  const uneven = (halt: Halt, day: number) => Number(halt.year?.[DAY_TYPES[day]!] !== undefined);
+  const change = (halt: Halt, day: number) => uneven(halt, day) ? 0 : halt.new[day]! - halt.old[day]! - (halt.moved?.[day] ?? 0);
   const count = (bfs: number, sign: 1 | -1) => perDay((day) => HALTS.filter((halt) => halt.bfs === bfs && change(halt, day) * sign >= 1).length);
   const box = (some: number[]): [number, number, number, number] => {
     const corners = some.map(corner);
@@ -204,6 +214,7 @@ export function inventedMap(): Map<string, unknown> {
     boundaries: { edition: "erfunden", credit: "©swisstopo" },
     near_m: NEAR,
     extent: [ORIGIN, ORIGIN, ORIGIN + COLUMNS * CELL, ORIGIN + ROWS * CELL],
+    uneven: perDay((day) => HALTS.filter((halt) => uneven(halt, day)).length),
     cantons: cantons.map((code) => ({ code, name: CANTON[code], bbox: box(inCanton(code)) })),
     municipalities: MUNICIPALITIES.map(({ bfs_nr, name, canton }) => {
       const [x, y] = corner(bfs_nr);
@@ -216,6 +227,7 @@ export function inventedMap(): Map<string, unknown> {
         stops: HALTS.filter((halt) => halt.bfs === bfs_nr).length,
         fewer: count(bfs_nr, -1),
         more: count(bfs_nr, 1),
+        uneven: perDay((day) => HALTS.filter((halt) => halt.bfs === bfs_nr && uneven(halt, day)).length),
       };
     }),
   };
@@ -227,6 +239,7 @@ export function inventedMap(): Map<string, unknown> {
     old: column((halt, day) => halt.old[day]!),
     new: column((halt, day) => halt.new[day]!),
     moved: column((halt, day) => halt.moved?.[day] ?? 0),
+    uneven: column(uneven),
   };
   const search: SearchFile = HALTS.map(({ name }, index) => [name, index]);
   const files = new Map<string, unknown>([["map.json", map], ["stops.json", stops], ["search.json", search], ["borders.topojson", topology(GRID, true)]]);
@@ -241,6 +254,7 @@ export function inventedMap(): Map<string, unknown> {
           i,
           stop_number: 9900000 + i,
           name: halt.name,
+          ...(halt.year ? { year: halt.year } : {}),
           lines: [
             {
               name: halt.moved ? "781" : "1",
