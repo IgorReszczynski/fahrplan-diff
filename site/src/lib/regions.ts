@@ -160,11 +160,14 @@ export function share(part: number, whole: number): string {
   return part > 0 && percent < 0.5 ? "unter 1\u00a0%" : `${Math.round(percent)}\u00a0%`;
 }
 
+export function gapName(map: MapFile): string {
+  const years = [...new Set(map.incomplete.map(({ side }): Side => side))].map((side) => map.timetables[side].timetable_year);
+  return years.length === 1 ? `Lücke in der Datei ${years[0]}` : "Lücken in den Dateien";
+}
+
 export function gapText(map: MapFile, missing: number): string {
   if (missing === 0) return "";
-  const years = [...new Set(map.incomplete.map(({ side }): Side => side))].map((side) => map.timetables[side].timetable_year);
-  const files = years.length === 1 ? `Lücke in der Datei ${years[0]}` : "Lücken in den Dateien";
-  return `${files}: ${number(missing)} ${missing === 1 ? "Haltestelle" : "Haltestellen"} nicht gezählt`;
+  return `${gapName(map)}: ${number(missing)} ${missing === 1 ? "Haltestelle" : "Haltestellen"} nicht gezählt`;
 }
 
 export function findRegions(map: MapFile, text: string, taken: Region[]): { region: Region; name: string; note: string }[] {

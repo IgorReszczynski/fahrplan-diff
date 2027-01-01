@@ -10,6 +10,7 @@ import {
   average,
   difference,
   findRegions,
+  gapName,
   gapText,
   largest,
   membersOf,
@@ -159,9 +160,12 @@ function block(heading: string, ...content: (Node | string)[]): HTMLElement {
   return element("section", "region-block", element("h3", "", heading), ...content);
 }
 
-function notes(map: MapFile, { uneven, missing, moved }: Summary, years: [number, number]): HTMLElement[] {
+function gapNote(map: MapFile, missing: number): HTMLElement[] {
+  return missing === 0 ? [] : [element("p", "region-note", gapText(map, missing))];
+}
+
+function notes({ uneven, moved }: Summary, years: [number, number]): HTMLElement[] {
   const lines = [
-    gapText(map, missing),
     uneven > 0 ? `Nicht eingestuft: wechselnde Tage, zählt wie ${years[0]}` : "",
     moved === 0 ? "" : `${number(Math.abs(moved))} Abfahrten ${moved < 0 ? "in eine Nachbargemeinde" : "aus einer Nachbargemeinde"} verlegt, nicht gezählt`,
   ];
@@ -169,11 +173,20 @@ function notes(map: MapFile, { uneven, missing, moved }: Summary, years: [number
 }
 
 function averages(view: View, country: View, years: [number, number]): HTMLElement {
-  const head = element("tr", "", element("td"), ...years.map((year) => headCell("col", String(year))));
+  const head = element("tr", "", headCell("col", "Abfahrten pro Haltestelle"), ...years.map((year) => headCell("col", String(year))));
   const rows = (view.region.level === "country" ? [view] : [view, country]).map(({ name, summary }) =>
     element("tr", "", headCell("row", name), element("td", "old", average(summary, summary.old)), element("td", "new", average(summary, summary.new))),
   );
   return element("table", "region-averages", element("thead", "", head), element("tbody", "", ...rows));
+}
+
+function listBlock(heading: string, years: [number, number], list: HTMLElement): HTMLElement {
+  const columns = years.map((year) => {
+    const column = element("span", "region-year", String(year));
+    column.setAttribute("aria-hidden", "true");
+    return column;
+  });
+  return element("section", "region-block", element("div", "region-columns", element("h3", "", heading), ...columns), list);
 }
 
 function headCell(scope: "col" | "row" | "rowgroup", ...content: (Node | string)[]): HTMLTableCellElement {
@@ -188,12 +201,12 @@ function drawRegion({ map, stops }: Loaded, view: View, country: View, years: [n
   const legend = element("ul", "region-legend", ...KINDS.map((kind) => element("li", "", key(kind), element("span", "", KIND_NAME[kind]), " ", element("b", "", number(summary.kinds[kind])))));
   return [
     block("Abfahrten an allen Haltestellen pro Tag", changeLine(differenceOf(summary), "region-change"), pair(years, [number(summary.old), number(summary.new)])),
-    ...(total + summary.silent === 0 ? [] : [block(`${number(total)} ${total === 1 ? "Haltestelle" : "Haltestellen"}`, bar(summary), legend)]),
-    block("Abfahrten pro Haltestelle", averages(view, country, years)),
-    block("Grösste Rückgänge", stopList(stops, years, view.losses)),
-    block("Grösste Zunahmen", stopList(stops, years, view.gains)),
+    ...(total + summary.silent === 0 ? [] : [block(`${number(total)} ${total === 1 ? "Haltestelle" : "Haltestellen"}`, bar(summary), legend, ...gapNote(map, summary.missing))]),
+    element("section", "region-block", averages(view, country, years)),
+    listBlock("Grösste Rückgänge", years, stopList(stops, years, view.losses)),
+    listBlock("Grösste Zunahmen", years, stopList(stops, years, view.gains)),
     ...(summary.silent > 0 ? [element("p", "region-note", `${number(summary.silent)} weitere ohne Abfahrten an diesem Tag`)] : []),
-    ...notes(map, summary, years),
+    ...notes(summary, years),
   ];
 }
 
@@ -211,13 +224,13 @@ async function drawStop({ map, stops }: Loaded, index: number, years: [number, n
   return [block(heading, changeLine(old + now === 0 ? "keine Abfahrten" : difference(old, change), "region-change"), pair(years, [number(old), number(now)])), ...line];
 }
 
-function group(heading: (Node | string)[], views: View[], cell: (view: View) => Node[]): HTMLElement {
+function group(heading: (Node | string)[], views: View[], cell: (view: View) => (Node | string)[]): HTMLElement {
   const head = headCell("rowgroup", ...heading);
   head.colSpan = views.length;
   return element("tbody", "", element("tr", "", head), element("tr", "", ...views.map((view) => element("td", view.region.level === "country" ? "country" : "", ...cell(view)))));
 }
 
-function oldAndNew(years: [number, number], old: string, now: string): Node[] {
+function oldAndNew(years: [number, number], old: string, now: string): (Node | string)[] {
   return [element("span", "old", hidden(`${years[0]}: `), old), " ", element("span", "new", hidden(`${years[1]}: `), now)];
 }
 
@@ -250,11 +263,11 @@ function drawComparison({ map, stops }: Loaded, views: View[], years: [number, n
     ]),
     group([`Abfahrten an allen Haltestellen pro Tag, ${both}`], views, ({ summary }) => oldAndNew(years, number(summary.old), number(summary.new))),
     group(["Haltestellen"], views, ({ summary }) => [number(stopsInBar(summary))]),
+    ...(views.some(({ summary }) => summary.missing > 0) ? [group([`Haltestellen nicht gezählt, ${gapName(map)}`], views, ({ summary }) => [number(summary.missing)])] : []),
     group([`Grösste Rückgänge, ${years[0]} und ${years[1]}`], views, ({ losses }) => [stopList(stops, years, losses)]),
     group([`Grösste Zunahmen, ${years[0]} und ${years[1]}`], views, ({ gains }) => [stopList(stops, years, gains)]),
   );
-  const gaps = views.filter(({ summary }) => summary.missing > 0).map(({ name, summary }) => element("p", "region-note", `${name}: ${gapText(map, summary.missing)}`));
-  return [table, ...gaps, ...(views.some(({ summary }) => summary.uneven > 0) ? [element("p", "region-note", `Nicht eingestuft: wechselnde Tage, zählt wie ${years[0]}`)] : [])];
+  return [table, ...(views.some(({ summary }) => summary.uneven > 0) ? [element("p", "region-note", `Nicht eingestuft: wechselnde Tage, zählt wie ${years[0]}`)] : [])];
 }
 
 async function draw(): Promise<void> {
@@ -412,7 +425,7 @@ input.addEventListener("keydown", (event) => {
 });
 
 tab.addEventListener("click", () => {
-  open(panel.hidden);
+  open(panel.hidden === true);
   if (!panel.hidden && matchMedia(WIDE).matches) closing.focus();
 });
 closing.addEventListener("click", () => {
