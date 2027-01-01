@@ -1,7 +1,7 @@
-import { NO_FILTERS, type Filters, type Show } from "../lib/address.ts";
+import { NO_FILTERS, type Filters } from "../lib/address.ts";
 import type { Direct, Place } from "../lib/direct.ts";
 import { date, number } from "../lib/format.ts";
-import { CANTON, MODE, ON_DAY } from "../lib/labels.ts";
+import { DAY_TYPES, MODE, ON_DAY } from "../lib/labels.ts";
 import { lengthStep } from "../lib/longest.ts";
 import type { CantonStop, MapMunicipality, Mode } from "../lib/map-types.ts";
 import { listed, summary, type Group, type Row } from "../lib/place-list.ts";
@@ -37,44 +37,45 @@ interface Years {
 interface Events {
   filter: (filters: Filters) => void;
   close: () => void;
+  say: (text: string) => void;
 }
 
 export class PlacePanel {
   readonly root = find(".direct", HTMLElement);
   readonly heading = find("#ort", HTMLElement);
-  readonly #canton = find(".place-canton", HTMLElement);
   readonly #sentence = find(".place-sentence", HTMLElement);
   readonly #list = find(".place-list", HTMLElement);
   readonly #uneven = find(".place-uneven", HTMLElement);
   #unevenOf = "";
   readonly #days = find(".place-days", HTMLElement);
-  readonly #season = find(".place-season", HTMLElement);
-  readonly #page = find(".place-page", HTMLElement);
   readonly #reset = find("[data-reset]", HTMLButtonElement);
-  readonly #details = find(".filters", HTMLDetailsElement);
-  readonly #summary = find(".filters > summary", HTMLElement);
-  readonly #form = find(".filter-fields", HTMLFormElement);
+  readonly #closing = find("[data-close]", HTMLButtonElement);
+  readonly #form = find(".filters", HTMLFormElement);
+  readonly #fields = find(".place-filters", HTMLElement);
+  readonly #announcement = find(".place-announcement", HTMLElement);
+  readonly #cantons = find(".cantons", HTMLElement);
+  readonly #say: (text: string) => void;
   readonly #years: Years;
-  readonly #pages: ReadonlySet<number>;
   #filters: Filters = NO_FILTERS;
 
-  constructor(years: Years, pages: number[], { filter, close }: Events) {
+  constructor(years: Years, { filter, close, say }: Events) {
     this.#years = years;
-    this.#pages = new Set(pages);
-    const wide = window.matchMedia("(min-width: 66.5em)");
-    const adapt = () => (this.#details.open = wide.matches);
-    wide.addEventListener("change", adapt);
-    adapt();
+    this.#say = say;
     this.#form.addEventListener("submit", (event) => event.preventDefault());
     this.#form.addEventListener("change", () => filter(this.#read()));
     this.#reset.addEventListener("click", () => {
       filter({ ...NO_FILTERS, dayType: this.#filters.dayType });
-      this.heading.focus({ preventScroll: true });
+      find("input[name=zeigen]", HTMLInputElement, this.#form).focus();
     });
-    find("[data-close]", HTMLButtonElement).addEventListener("click", close);
-    this.root.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") close();
-    });
+    this.#closing.addEventListener("click", close);
+  }
+
+  #radio(name: string): string {
+    return find(`input[name="${name}"]:checked`, HTMLInputElement, this.#form).value;
+  }
+
+  #check(name: string, value: string): void {
+    find(`input[name="${name}"][value="${value}"]`, HTMLInputElement, this.#form).checked = true;
   }
 
   #select(name: string): HTMLSelectElement {
@@ -83,14 +84,15 @@ export class PlacePanel {
 
   #read(): Filters {
     const value = (name: string) => this.#select(name).value || null;
+    const show = this.#radio("zeigen");
     return {
-      dayType: this.#filters.dayType,
+      dayType: DAY_TYPES.find((one) => one === this.#radio("tag")) ?? this.#filters.dayType,
       from: Number(this.#select("von").value),
       to: Number(this.#select("bis").value),
       stop: value("ab"),
       mode: value("mit"),
       line: value("linie"),
-      show: this.#select("zeigen").value as Show,
+      show: show === "gone" || show === "new" ? show : "all",
     };
   }
 
@@ -104,61 +106,80 @@ export class PlacePanel {
       }),
     );
     select.value = chosen ?? "";
-    find(`.filter-field:has(#${name})`, HTMLElement, this.#form).hidden = values.length < 2 && chosen === null;
+    select.hidden = values.length < 2 && chosen === null;
   }
 
-  opening({ bfs_nr, name, canton, stops }: MapMunicipality): void {
+  #fill(filters: Filters): void {
+    this.#filters = filters;
+    this.#check("tag", filters.dayType);
+    this.#check("zeigen", filters.show);
+    this.#select("von").value = String(filters.from);
+    this.#select("bis").value = String(filters.to);
+    this.#select("von").classList.toggle("set", filters.from !== NO_FILTERS.from);
+    this.#select("bis").classList.toggle("set", filters.to !== NO_FILTERS.to);
+    this.#select("ab").classList.toggle("set", filters.stop !== null);
+    this.#select("mit").classList.toggle("set", filters.mode !== null);
+    this.#select("linie").classList.toggle("set", filters.line !== null);
+  }
+
+  opening({ name, stops }: MapMunicipality): void {
     this.root.hidden = false;
+    this.#cantons.hidden = true;
+    this.#closing.hidden = false;
+    this.#fields.hidden = true;
     this.heading.textContent = `Direkt ab ${name}`;
-    this.#canton.textContent = CANTON[canton];
-    this.#sentence.textContent = stops === 0 ? "In dieser Gemeinde gibt es keine Haltestelle." : "Die Verbindungen werden geladen.";
-    this.#details.hidden = stops === 0;
-    this.#reset.hidden = true;
+    this.#sentence.textContent = "";
+    this.#announcement.textContent = "";
+    if (stops === 0) this.#tell("In dieser Gemeinde gibt es keine Haltestelle.");
     this.#list.replaceChildren();
     this.#days.textContent = "";
-    this.#season.hidden = true;
     this.#uneven.replaceChildren();
     this.#unevenOf = "";
-    if (this.#pages.has(bfs_nr)) {
-      const link = element("a", "", `Die ganze Seite von ${name}`);
-      link.href = `/g/${bfs_nr}/`;
-      this.#page.replaceChildren(link);
-    } else this.#page.textContent = `Die ganze Seite gibt es in dieser Vorschau erst für ${this.#pages.size} Gemeinden.`;
   }
 
-  close(): void {
+  #tell(text: string): void {
+    this.#sentence.textContent = text;
+    this.#say(text);
+  }
+
+  close(filters: Filters): void {
     this.root.hidden = true;
-    this.#details.hidden = true;
+    this.#cantons.hidden = false;
+    this.#closing.hidden = true;
+    this.#fields.hidden = true;
+    this.#announcement.textContent = "";
+    this.#fill(filters);
   }
 
   failed(): void {
-    this.#sentence.textContent = "Die Verbindungen sind nicht geladen. Prüfen Sie Ihre Verbindung und laden Sie die Seite neu.";
+    this.#tell("Die Verbindungen sind nicht geladen. Prüfen Sie Ihre Verbindung und laden Sie die Seite neu.");
   }
 
   show(place: Place, direct: Direct, filters: Filters, municipalityOf: (bfs: number) => string): void {
-    this.#filters = filters;
     const { stops, modes, lines } = place.choices(filters.dayType);
-    this.#details.hidden = false;
-    this.#select("von").value = String(filters.from);
-    this.#select("bis").value = String(filters.to);
-    this.#offer("ab", "alle", stops, filters.stop);
-    this.#offer("mit", "alle", modes, filters.mode, (mode) => MODE[mode as Mode]);
-    this.#offer("linie", "alle", lines, filters.line);
-    this.#select("zeigen").value = filters.show;
-    const active = (["stop", "mode", "line", "show"] as const).filter((name) => filters[name] !== NO_FILTERS[name]).length + Number(filters.from !== 0 || filters.to !== 24);
-    this.#summary.textContent = active === 0 ? "Filter" : `Filter, ${active} gewählt`;
-    this.#reset.hidden = active === 0;
+    this.#fields.hidden = false;
+    this.#offer("ab", "Alle Haltestellen", stops, filters.stop, (stop) => `ab ${stop}`);
+    this.#offer("mit", "Alle Verkehrsmittel", modes, filters.mode, (mode) => MODE[mode as Mode]);
+    this.#offer("linie", "Alle Linien", lines, filters.line, (line) => `Linie ${line}`);
+    this.#fill(filters);
+    const filtered = (["stop", "mode", "line", "show", "from", "to"] as const).some((name) => filters[name] !== NO_FILTERS[name]);
+    this.#reset.hidden = !filtered;
 
-    const nothing = direct.destinations.length === 0;
-    this.#sentence.textContent = !nothing
-      ? sentence(direct, this.#years, filters)
-      : active > 0
-        ? "Mit diesen Filtern gibt es keine direkte Verbindung."
-        : `${ON_DAY[filters.dayType].replace(/^./, (letter) => letter.toUpperCase())} gibt es hier keine direkte Verbindung.`;
+    if (direct.destinations.length > 0) {
+      const text = sentence(direct, this.#years, filters);
+      this.#sentence.textContent = text;
+      this.#announcement.textContent = `${this.heading.textContent}. ${text}`;
+    } else {
+      this.#announcement.textContent = "";
+      this.#tell(
+        filtered
+          ? "Mit diesen Filtern gibt es keine direkte Verbindung."
+          : `${ON_DAY[filters.dayType].replace(/^./, (letter) => letter.toUpperCase())} gibt es hier keine direkte Verbindung.`,
+      );
+    }
     this.#list.replaceChildren(...listed(place, direct, municipalityOf).map(({ group, stops: count, rows }) => this.#group(group, count, rows)));
     const days = place.file.days[filters.dayType];
     this.#days.textContent = `Gezeigt sind ${WEEKDAY[filters.dayType](days.old)}, und ${WEEKDAY[filters.dayType](days.new)}.`;
-    this.#season.hidden = false;
   }
 
   showUneven({ bfs_nr, uneven }: MapMunicipality, dayType: DayType, load: () => Promise<CantonStop[]>): void {
@@ -222,7 +243,7 @@ export class PlacePanel {
   }
 }
 
-function means([old, now]: [number, number]): string {
+export function means([old, now]: [number, number]): string {
   const [before, after] = [number(old), number(now)];
   return before === after ? `Im Jahresmittel in beiden Jahren ${after} Abfahrten pro Tag.` : `Im Jahresmittel ${after} statt ${before} Abfahrten pro Tag.`;
 }

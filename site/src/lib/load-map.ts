@@ -56,6 +56,7 @@ function checkStops(path: string, stops: StopColumns, map: MapFile): void {
   const columns = [
     ["y", stops.y],
     ["bfs", stops.bfs],
+    ["incomplete", stops.incomplete],
     ...(["old", "new", "moved", "uneven"] as const).flatMap((name) => DAY_TYPES.map((dayType) => [`${name}.${dayType}`, stops[name][dayType]] as const)),
   ] as const;
   for (const [name, column] of columns) demand(column.length === length, path, `die Spalte ${name} hat ${column.length} Werte, x hat ${length}`);
@@ -90,6 +91,7 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): Map<numbe
   const cantonOf = new Map(map.municipalities.map(({ bfs_nr, canton }) => [bfs_nr, canton]));
   const named = new Map<number, string>();
   const means = new Map<number, CantonFile["stops"][number]["year"]>();
+  const incomplete = new Set<number>();
   for (const { code } of map.cantons) {
     const path = join(root, "stops", `${code}.json`);
     for (const { i, name, lines, year } of read<CantonFile>(path, validators.canton).stops) {
@@ -98,6 +100,7 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): Map<numbe
       demand(!named.has(i), path, `${name}: die Haltestelle ${i} steht zweimal`);
       named.set(i, name);
       means.set(i, year);
+      if (lines.some((line) => line.incomplete !== undefined)) incomplete.add(i);
       for (const line of lines) {
         for (const move of [...(line.moved_to ?? []), ...(line.moved_from ?? [])]) {
           demand(move.i < stops.x.length, path, `${name}, ${line.name}: die Haltestelle ${move.i} fehlt in stops.json`);
@@ -108,6 +111,8 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): Map<numbe
   }
   const unnamed = stops.x.findIndex((_, index) => !named.has(index) && DAY_TYPES.some((dayType) => isMark(changeAt(stops, dayType, index))));
   demand(unnamed < 0, join(root, "stops"), `die Haltestelle ${unnamed} ändert sich und hat keinen Namen`);
+  const gap = stops.incomplete.findIndex((value, index) => (value === 1) !== incomplete.has(index));
+  demand(gap < 0, join(root, "stops"), `Haltestelle ${gap}: incomplete in stops.json passt nicht zu den Linien`);
   for (const dayType of DAY_TYPES) {
     const wrong = stops.uneven[dayType].findIndex((uneven, index) => (uneven === 1) !== (means.get(index)?.[dayType] !== undefined));
     demand(wrong < 0, join(root, "stops"), `Haltestelle ${wrong}, ${dayType}: Jahresmittel und uneven in stops.json passen nicht zusammen`);

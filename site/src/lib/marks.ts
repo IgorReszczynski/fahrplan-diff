@@ -33,7 +33,7 @@ export function isMark(change: number): boolean {
 }
 
 export function changesOn(stops: StopColumns, dayType: DayType): Changes {
-  const change = Int32Array.from(stops.x, (_, index) => changeAt(stops, dayType, index));
+  const change = Int32Array.from(stops.x, (_, index) => (stops.incomplete[index] === 1 ? 0 : changeAt(stops, dayType, index)));
   const marked = [...change.keys()].filter((index) => isMark(change[index]!));
   const order = Uint32Array.from(marked.sort((a, b) => Math.abs(change[b]!) - Math.abs(change[a]!) || change[a]! - change[b]! || a - b));
   return { order, change };

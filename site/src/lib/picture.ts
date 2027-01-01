@@ -67,7 +67,7 @@ export function picture({ map, stops, borders: topology }: MapData, css: string)
   };
   const groups = Map.groupBy(order, (index) => `${String(size(index)).padStart(5, "0")} ${change[index]! < 0 ? "ring" : "disc"}`);
   const sorted = [...groups].sort(([a], [b]) => b.localeCompare(a));
-  const [old, now] = [token(css, "old-text"), token(css, "new")];
+  const [old, now] = [token(css, "old"), token(css, "new")];
   const thickness = (radius: number) => Number((radius * (1 - HOLE)).toFixed(1));
   const marks = sorted.map(([key, indices]) => {
     const radius = Number(key.slice(0, 5));

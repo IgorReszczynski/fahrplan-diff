@@ -4,13 +4,16 @@ import type { Box, MapFile, StopColumns } from "../lib/map-types.ts";
 import { HOLE, discRadius, pointRadius, ringRadius, type Changes } from "../lib/marks.ts";
 import type { Borders, Line } from "../lib/topology.ts";
 
-const COLORS = ["paper", "ink", "ink-soft", "old-text", "new", "rule", "control", "lake"] as const;
+const COLORS = ["paper", "ink", "old", "new", "rule", "control", "lake", "stop"] as const;
 const MUNICIPALITIES_FROM = 5;
 const NAMES_FROM = 11;
 const SMALL_MAP = 1.5;
 const PLACE_SCALE = 42;
-const SMALLEST_PLACE_MARK = 3;
-const STATION = 2;
+const SMALLEST_PLACE_MARK = 2.5;
+const LARGEST_PLACE_MARK = 9;
+const PLACE_MARK_GROWTH = 0.1;
+const STATION = 1.5;
+const POINTED = 9;
 const DASH = [5, 3];
 
 export type Colors = Record<(typeof COLORS)[number], string>;
@@ -32,6 +35,11 @@ interface Paths {
   outline: Path2D;
   inner: Path2D;
   lakes: Path2D;
+}
+
+export interface Pointed {
+  number: number;
+  stop: number | null;
 }
 
 export interface Chosen {
@@ -183,7 +191,7 @@ export class Painter {
     const [west, south, east, north] = this.#visible(view, size, radius);
     const scale = view.scale / KILOMETRE;
     const [left, top] = [size.width / 2 - view.east * scale, size.height / 2 + view.north * scale];
-    context.fillStyle = chosen ? this.#colors.rule : this.#colors.control;
+    context.fillStyle = this.#colors.stop;
     const { x, y } = stops;
     for (let index = 0; index < x.length; index++) {
       const [e, n] = [x[index]!, y[index]!];
@@ -192,7 +200,7 @@ export class Painter {
     }
   }
 
-  #drawMarks(view: View, size: Size, { order, change }: Changes): void {
+  #drawMarks(view: View, size: Size, { order, change }: Changes, rings: boolean): void {
     const stops = this.#stops;
     if (!stops) return;
     const context = this.#context;
@@ -201,6 +209,10 @@ export class Painter {
     while (at < order.length) {
       const value = change[order[at]!]!;
       const ring = value < 0;
+      if (ring !== rings) {
+        at += 1;
+        continue;
+      }
       const outer = ring ? ringRadius(-value, view.scale) : discRadius(value, view.scale);
       const line = ring ? outer * (1 - HOLE) : 0;
       const radius = outer - line / 2;
@@ -218,7 +230,7 @@ export class Painter {
       }
       if (!any) continue;
       if (ring) {
-        context.strokeStyle = colors["old-text"];
+        context.strokeStyle = colors.old;
         context.lineWidth = line;
         context.stroke();
       } else {
@@ -260,7 +272,7 @@ export class Painter {
       open: [colors.control, 1.5, [2, 3]],
       both: [colors.ink, 1, []],
       new: [colors.new, 2.5, []],
-      gone: [colors["old-text"], 2.5, DASH],
+      gone: [colors.old, 2.5, DASH],
     };
     for (const kind of ["open", "both", "new", "gone"] as const) {
       const [color, width, dash] = style[kind];
@@ -284,11 +296,12 @@ export class Painter {
       context.fill();
     }
     const scale = Math.min(PLACE_SCALE, view.scale);
+    const largest = Math.min(LARGEST_PLACE_MARK, SMALLEST_PLACE_MARK + PLACE_MARK_GROWTH * view.scale);
     const marks = destinations.filter(({ kind }) => kind !== "same" && kind !== "open").sort((a, b) => Math.abs(b.new - b.old) - Math.abs(a.new - a.old));
     for (const { stop, old, new: now } of marks) {
       const [x, y] = at(stop);
       const amount = Math.abs(now - old);
-      const disc = Math.max(SMALLEST_PLACE_MARK, discRadius(amount, scale));
+      const disc = Math.min(largest, Math.max(SMALLEST_PLACE_MARK, discRadius(amount, scale)));
       context.beginPath();
       if (now > old) {
         context.arc(x, y, disc, 0, 2 * Math.PI);
@@ -303,13 +316,28 @@ export class Painter {
       context.fill();
       context.beginPath();
       context.arc(x, y, outer - line / 2, 0, 2 * Math.PI);
-      context.strokeStyle = colors["old-text"];
+      context.strokeStyle = colors.old;
       context.lineWidth = line;
       context.stroke();
     }
   }
 
-  draw(view: View, size: Size, changes: Changes, chosen: Chosen | null): void {
+  #drawPointed(view: View, size: Size, { number, stop }: Pointed): void {
+    const context = this.#context;
+    const own = this.#map?.municipalities.find(({ bfs_nr }) => bfs_nr === number);
+    const at = stop === null ? own?.at : this.#stops && ([this.#stops.x[stop]!, this.#stops.y[stop]!] as const);
+    if (!at) return;
+    const [x, y] = toScreen(view, size, at[0], at[1]);
+    for (const [color, width] of [[this.#colors.paper, 7], [this.#colors.ink, 3]] as const) {
+      context.beginPath();
+      context.arc(x, y, POINTED, 0, 2 * Math.PI);
+      context.strokeStyle = color;
+      context.lineWidth = width;
+      context.stroke();
+    }
+  }
+
+  draw(view: View, size: Size, changes: Changes, chosen: Chosen | null, pointed: Pointed | null): void {
     const context = this.#context;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
@@ -317,8 +345,11 @@ export class Painter {
     this.#drawBorders(view, size, chosen);
     if (!chosen) this.#drawNames(view, size);
     this.#drawPoints(view, size, changes, chosen !== null);
-    if (!chosen) this.#drawMarks(view, size, changes);
-    else if (chosen.place && chosen.direct) this.#drawPlace(view, size, chosen.place, chosen.direct);
+    if (!chosen) {
+      this.#drawMarks(view, size, changes, false);
+      this.#drawMarks(view, size, changes, true);
+    } else if (chosen.place && chosen.direct) this.#drawPlace(view, size, chosen.place, chosen.direct);
+    if (pointed) this.#drawPointed(view, size, pointed);
   }
 }
 
