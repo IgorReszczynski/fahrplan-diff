@@ -1,6 +1,7 @@
 import type { Place } from "../lib/direct.ts";
 import { number } from "../lib/format.ts";
 import { everyText, hoursOf, largestHour, movedFrom, perHour, rowsAt, spanText, togetherWith, type HourOfDay, type LineRow, type RowGroup } from "../lib/frequency.ts";
+import { onDemandText } from "../lib/left-out.ts";
 import type { Mode } from "../lib/map-types.ts";
 import type { DayType } from "../lib/types.ts";
 import { element } from "./files.ts";
@@ -29,6 +30,7 @@ export interface StopLines {
   expected: { old: number; new: number };
   leftOut: string[];
   nearest: ReadonlyMap<string, StillServed>;
+  onDemand: ReadonlyMap<string, number>;
   open: (stop: number) => void;
   choose: (line: { line: string; mode: Mode } | null) => void;
 }
@@ -87,7 +89,7 @@ export function leftOutGroup(texts: string[]): HTMLElement[] {
   return [element("section", "stop-group", element("h3", "", "Nicht mitgezählt"), element("ul", "", ...texts.map((text) => element("li", "left-out", text))))];
 }
 
-export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, leftOut, nearest, open, choose }: StopLines): Node[] {
+export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, leftOut, nearest, onDemand, open, choose }: StopLines): Node[] {
   const rows = rowsAt(place, stop, dayType, unsure);
   const moved = movedFrom(place, stop, dayType);
   if (rows.length + moved.length === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt"), ...leftOutGroup(leftOut)];
@@ -98,6 +100,8 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
   const goalOf = ({ goal }: LineRow) => goal.new ?? goal.old!;
   const headed = ({ line, mode }: LineRow, terminus: number) => `${mode} ${line} ${terminus}`;
   const alike = Map.groupBy(rows, (row) => headed(row, goalOf(row).terminus));
+  const loses = ({ group, times }: LineRow) => group === "gone" || (group === "changed" && times.new.length < times.old.length);
+  const withOnDemand = new Set([...onDemand.keys()].map((line) => rows.find((row) => row.line === line && loses(row))));
   let opened: HTMLButtonElement | null = null;
 
   const stopLink = (target: number, text: string) => {
@@ -149,8 +153,9 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
     const details: Node[] = [strip(perHour(row, hours), most, change !== 0 && group !== "open"), totals];
     if (peak && span !== "") details.push(element("p", "stop-span", span));
     if (together) details.push(element("p", "stop-together", `${together.lines.slice(0, -1).join(", ")} und ${together.lines.at(-1)} zusammen ${number(together.old)} → ${number(together.new)} am Tag`));
-    const near = group === "gone" || (group === "changed" && change < 0) ? nearest.get(line) : undefined;
+    const near = loses(row) ? nearest.get(line) : undefined;
     if (near) details.push(element("p", "stop-together", `hält ${years[1]} ${serves ? "auch" : "noch"}: `, stopLink(near.stop, shortName(near.name, municipality)), `, ${near.metres} m entfernt`));
+    if (withOnDemand.has(row)) details.push(element("p", "stop-together", onDemandText(onDemand.get(line)!, rows.some((one) => one.line === line && one.times.new.length > 0))));
     const always = group === "changed" || group === "gone";
     if (always) item.append(...details);
     else if (span !== "") item.append(element("p", "stop-span", span));

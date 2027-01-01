@@ -311,6 +311,8 @@ export function inventedMap(): Map<string, unknown> {
     fewer: total(-1),
     more: total(1),
     incomplete: perDay(() => 0),
+    not_compared: 0,
+    on_demand: 0,
     incomplete_operators: [],
     links_left_out: { old: 0, new: 0 },
     extent: [ORIGIN, ORIGIN, ORIGIN + COLUMNS * CELL, ORIGIN + ROWS * CELL],
@@ -329,6 +331,8 @@ export function inventedMap(): Map<string, unknown> {
         more: count(bfs_nr, 1),
         uneven: perDay((day) => HALTS.filter((halt) => halt.bfs === bfs_nr && uneven(halt, day)).length),
         incomplete: perDay(() => 0),
+        not_compared: 0,
+        on_demand: 0,
       };
     }),
   };
@@ -342,6 +346,8 @@ export function inventedMap(): Map<string, unknown> {
     moved: column((halt, day) => halt.moved?.[day] ?? 0),
     uneven: column(uneven),
     incomplete: HALTS.map(() => 0),
+    not_compared: HALTS.map(() => 0),
+    on_demand: HALTS.map(() => 0),
   };
   const search: SearchFile = HALTS.map(({ name }, index) => [name, index]);
   const files = new Map<string, unknown>([["map.json", map], ["stops.json", stops], ["search.json", search], ["borders.topojson", topology(GRID, true)]]);
@@ -402,7 +408,7 @@ export function withLeftOut(): Map<string, unknown> {
   } satisfies StopColumns);
   const map = files.get("map.json") as MapFile;
   const own: Record<number, Partial<MapFile["municipalities"][number]>> = { [bfs]: { stops: 2, not_compared: 1, on_demand: 1 }, [HALTS[mixed]!.bfs]: { not_compared: 1 } };
-  files.set("map.json", { ...map, not_compared: 2, on_demand: 1, municipalities: map.municipalities.map((one) => ({ ...one, not_compared: 0, on_demand: 0, ...own[one.bfs_nr] })) } satisfies MapFile);
+  files.set("map.json", { ...map, not_compared: 2, on_demand: 1, municipalities: map.municipalities.map((one) => ({ ...one, ...own[one.bfs_nr] })) } satisfies MapFile);
   files.set("search.json", [...(files.get("search.json") as SearchFile), ["Ohnehalt, Talstation", cable], ["Ohnehalt, Weiler", onDemand]] satisfies SearchFile);
   const canton = (code: Canton) => `stops/${code}.json`;
   const grisons = files.get(canton("GR")) as CantonFile;

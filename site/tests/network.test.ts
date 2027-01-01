@@ -149,6 +149,23 @@ test("sections keep the word of the data: straight, uneven, one day type", () =>
   assert.equal(strandsOn(file, "weekday", none)[straight]!.kind, "open");
 });
 
+test("a cable car is a thin grey line on every width of trips, because it is not compared", () => {
+  const file = structuredClone(sections("ZH"));
+  const position = file.sections.path.findIndex((path) => path[0] === SHARED_WAY.from[0]);
+  file.sections.kind[position] = "cable";
+  file.sections.old.weekday[position] = 700;
+  file.sections.new.weekday[position] = 90;
+  const strokes = strokesOf([strandsOn(file, "weekday", new Set())[position]!]);
+  assert.deepEqual(strokes.map((stroke) => [stroke.kind, strokeWidth(stroke, 200)]), [["open", 0.7]]);
+  assert.deepEqual(strokesOf(network().strandsOf([{ ...trips("Testwil, Post", "Testwil, Kirche", 700, 90), mode: "cable" }])).map(({ kind, level }) => [kind, level]), [["open", 0]]);
+  const own = new Network({ ZH: file.first, TG: sections("TG").first, rail: sections("rail").first });
+  own.useSections("ZH", file);
+  own.useSections("TG", sections("TG"));
+  own.useLinks(links("TG"));
+  own.useLinks(links("ZH"));
+  assert.deepEqual(shared(own.strandsOf([trips("Weitwil, Dorf", "Testwil, Post", 700, 90)])).map(({ kind, level }) => [kind, level]), [["open", 0]]);
+});
+
 test("a section at a stop from a gap in the file is not called more or fewer", () => {
   const incomplete = HALTS.map(({ name }) => Number(name === STRAIGHT_WAY[1]));
   const gaps = sectionsWithGaps(CANTONS.map(links), incomplete);

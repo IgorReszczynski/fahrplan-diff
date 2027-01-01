@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
 import { write } from "./invented.ts";
-import type { CantonFile, PlaceFile } from "../src/lib/map-types.ts";
+import type { CantonFile, MapFile, PlaceFile, StopColumns } from "../src/lib/map-types.ts";
 import { HALTS, withLeftOut } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
 
@@ -23,7 +23,12 @@ function files(): Map<string, unknown> {
   const canton = all.get("stops/ZH.json") as CantonFile;
   const day = (weekday: number) => ({ weekday, saturday: 0, sunday: 0 });
   const nine = { name: "9", operator: "Erfunden AG", old: day(1), new: day(0), nearby: [[indexOf("Weitwil, Badi"), 305, 4, 0, 0]] satisfies [number, number, number, number, number][] };
-  all.set("stops/ZH.json", { stops: canton.stops.map((stop) => (stop.name === "Weitwil, Dorf" ? { ...stop, lines: [...stop.lines, nine] } : stop)) } satisfies CantonFile);
+  all.set("stops/ZH.json", { stops: canton.stops.map((stop) => (stop.name === "Weitwil, Dorf" ? { ...stop, lines: [...stop.lines, nine], on_demand: [{ name: "9", operator: "Erfunden AG", old: null, new: day(5) }] } : stop)) } satisfies CantonFile);
+  const dorf = indexOf("Weitwil, Dorf");
+  const stops = all.get("stops.json") as StopColumns;
+  all.set("stops.json", { ...stops, on_demand: stops.on_demand.map((value, index) => (index === dorf ? 1 : value)) } satisfies StopColumns);
+  const map = all.get("map.json") as MapFile;
+  all.set("map.json", { ...map, on_demand: map.on_demand + 1, municipalities: map.municipalities.map((one) => (one.bfs_nr === HALTS[dorf]!.bfs ? { ...one, on_demand: 1 } : one)) } satisfies MapFile);
   return all;
 }
 
@@ -142,7 +147,7 @@ test("a stop with a cable car only is a grey dot, and the line at the pointer, t
   await page.locator(".region-name", { hasText: /^Talstation$/ }).waitFor();
   assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, noch nicht verglichen"]);
   await open(addressOf("Weitwil, Dorf"));
-  assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, noch nicht verglichen, nur 2027"]);
+  assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, noch nicht verglichen, nur 2027", "Rufbus 9, auf Bestellung, nicht mitgezählt, nur 2027"]);
 });
 
 test("a stop takes the place of the list, and the arrow brings the list back", async () => {
@@ -273,11 +278,11 @@ test("a moved line says how far its stop is now and leads there", async () => {
   assert.deepEqual(await lines(), ["781 Bahnhof alle 30 Min."].map((one) => one.replace("Bahnhof", "Übungen, Bahnhof")));
 });
 
-test("a line that is gone names the nearest stop where it still runs", async () => {
+test("a line that is gone names the nearest stop where it still runs and its trips on demand", async () => {
   await open(addressOf("Weitwil, Dorf"));
   await page.locator("li.gone").waitFor();
   const near = page.locator("li.gone .stop-together");
-  assert.equal(await near.textContent(), "hält 2027 noch: Badi, 305 m entfernt");
+  assert.deepEqual(await near.allTextContents(), ["hält 2027 noch: Badi, 305 m entfernt", "fährt neu auf Bestellung, 5 Fahrten möglich"]);
   await near.getByRole("button").click();
   await page.locator(".region-name", { hasText: "Badi" }).waitFor();
 });

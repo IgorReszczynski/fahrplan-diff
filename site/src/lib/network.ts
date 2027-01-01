@@ -99,7 +99,8 @@ export function strandWidth(level: number, scale: number): number {
   return Math.max(THINNEST, (level / LEVELS) * Math.min(THICKEST, WIDTH * scale ** WIDTH_GROWTH));
 }
 
-function strand(line: Line, old: number, now: number, unsure: boolean, straight: boolean): Strand {
+function strand(line: Line, old: number, now: number, unsure: boolean, straight: boolean, isCable: boolean): Strand {
+  if (isCable) return { line, kind: old + now === 0 ? "none" : "open", level: 0, change: 0, straight };
   const kind = strandKind(old, now, unsure);
   return { line, kind, level: levelOf(Math.max(old, now)), change: kind === "fewer" || kind === "more" ? levelOf(Math.abs(now - old)) : 0, straight };
 }
@@ -138,10 +139,10 @@ export function sectionsWithGaps(files: LinkFile[], incomplete: number[]): numbe
 }
 
 export function strandsOn({ first, sections }: SectionFile, dayType: DayType, gaps: ReadonlySet<number>): Strand[] {
-  const { path, straight, old, new: now, uneven } = sections;
+  const { path, kind, straight, old, new: now, uneven } = sections;
   return path.map((one, position) => {
     const [before, after] = [old[dayType][position]!, now[dayType][position]!];
-    return strand(trace(one), before, after, uneven[dayType][position] === 1 || gaps.has(first + position), straight[position] === 1);
+    return strand(trace(one), before, after, uneven[dayType][position] === 1 || gaps.has(first + position), straight[position] === 1, kind[position] === "cable");
   });
 }
 
@@ -191,7 +192,7 @@ export class Network {
       const way = this.#way(one);
       if (!way) {
         const [from, to] = one.ends;
-        strands.push(strand([...from.at, ...to.at], one.old, one.new, one.open, true));
+        strands.push(strand([...from.at, ...to.at], one.old, one.new, one.open, true, one.mode === "cable"));
         continue;
       }
       for (const section of way) {
@@ -204,7 +205,7 @@ export class Network {
       const file = this.#sections.get(name);
       if (!file) throw new Error(`Das Netz ${name} ist nicht geladen`);
       const at = section - file.first;
-      strands.push(strand(trace(file.sections.path[at]!), old, now, open, file.sections.straight[at] === 1));
+      strands.push(strand(trace(file.sections.path[at]!), old, now, open, file.sections.straight[at] === 1, file.sections.kind[at] === "cable"));
     }
     return strands;
   }

@@ -3,7 +3,7 @@ import { nearestServed } from "../lib/frequency.ts";
 import { DAY_NAME } from "../lib/labels.ts";
 import { Place } from "../lib/direct.ts";
 import type { CantonFile, MapFile, SearchFile, StopColumns } from "../lib/map-types.ts";
-import { leftOutTexts } from "../lib/left-out.ts";
+import { leftOutTexts, nowOnDemand } from "../lib/left-out.ts";
 import { changesOn, type Changes } from "../lib/marks.ts";
 import {
   COUNTRY,
@@ -267,6 +267,7 @@ async function linesAt(all: Loaded, index: number, years: [number, number]): Pro
   const data = await placeFile(owner.bfs_nr);
   return linesOf({
     nearest: new Map([...nearestServed(own?.lines ?? [], shownDay)].map(([line, [near, metres]]) => [line, { stop: near, metres, name: nameOf(near) }])),
+    onDemand: own ? nowOnDemand(own, shownDay) : new Map(),
     open: (target) => goTo({ level: "stop", id: target }),
     place: new Place(data, stops, map.near_m),
     stop: data.stops.findIndex(([global]) => global === index),

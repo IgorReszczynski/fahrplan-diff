@@ -3,7 +3,7 @@
   "$id": "urn:fahrplan-diff:site:map:1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "notice", "data_version", "comparison_id", "timetables", "boundaries", "sources", "checked_by_hand", "near_m", "days", "unusual", "extent", "fewer", "more", "uneven", "incomplete", "lines_differ", "no_normal_day", "incomplete_operators", "links_left_out", "cantons", "municipalities"],
+  "required": ["schema_version", "notice", "data_version", "comparison_id", "timetables", "boundaries", "sources", "checked_by_hand", "near_m", "days", "unusual", "extent", "fewer", "more", "uneven", "incomplete", "not_compared", "on_demand", "lines_differ", "no_normal_day", "incomplete_operators", "links_left_out", "cantons", "municipalities"],
   "properties": {
     "schema_version": {"const": "1"},
     "notice": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/notice"},
@@ -94,7 +94,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["bfs_nr", "name", "canton", "bbox", "at", "stops", "fewer", "more", "uneven", "incomplete"],
+        "required": ["bfs_nr", "name", "canton", "bbox", "at", "stops", "fewer", "more", "uneven", "incomplete", "not_compared", "on_demand"],
         "properties": {
           "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
           "name": {"type": "string", "minLength": 1},

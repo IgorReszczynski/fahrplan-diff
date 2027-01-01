@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DAY_TYPES } from "../src/lib/labels.ts";
-import type { MapFile, StopColumns } from "../src/lib/map-types.ts";
-import { leftOutTexts } from "../src/lib/left-out.ts";
+import type { CantonStop, MapFile, StopColumns } from "../src/lib/map-types.ts";
+import { leftOutTexts, nowOnDemand, onDemandText } from "../src/lib/left-out.ts";
 import { changesOn, countsByMunicipality } from "../src/lib/marks.ts";
 import { COUNTRY, average, difference, findRegions, gapText, isLeftOut, largest, leftOutLines, membersOf, regionName, share, stopNumbers, stopsInBar, summarise, type Region } from "../src/lib/regions.ts";
 import type { DayType } from "../src/lib/types.ts";
@@ -99,6 +99,22 @@ test("what is not counted at a stop is named with its mode or its line, and with
     "Rufbus 700, auf Bestellung, nicht mitgezählt, nur 2027",
   ]);
   assert.deepEqual(leftOutTexts(stop, [2026, 2027]), []);
+});
+
+test("a counted line that loses departures while its name now runs on demand says so, with the trips one can book", () => {
+  const day = (weekday: number) => ({ weekday, saturday: 0, sunday: 0 });
+  const line = (name: string, old: number, now: number, operator = "Erfunden AG") => ({ name, operator, old: day(old), new: day(now) });
+  const booked = (name: string, old: number | null, now: number | null) => ({ name, operator: "Erfunden AG", old: old === null ? null : day(old), new: now === null ? null : day(now) });
+  const stop: CantonStop = {
+    i: 0,
+    stop_number: 1,
+    name: "Probe",
+    lines: [line("41", 9, 0), line("42", 9, 7), line("43", 9, 9), line("44", 9, 0), line("45", 9, 0), line("46", 9, 0), line("47", 9, 0, "Andere AG")],
+    on_demand: [booked("41", null, 12), booked("42", 0, 1), booked("43", null, 5), booked("44", 3, 5), booked("45", 4, null), booked("47", null, 5), booked("48", null, 5)],
+  };
+  assert.deepEqual([...nowOnDemand(stop, "weekday")], [["41", 12], ["42", 1]]);
+  assert.deepEqual([...nowOnDemand(stop, "saturday")], []);
+  assert.deepEqual([onDemandText(1200, false), onDemandText(1, true)], ["fährt neu auf Bestellung, 1’200 Fahrten möglich", "fährt neu auch auf Bestellung, 1 Fahrt möglich"]);
 });
 
 test("both averages divide by the same stops, so a closed stop does not raise the new one", () => {

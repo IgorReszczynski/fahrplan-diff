@@ -112,6 +112,10 @@ const BROKEN: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
   "half a coordinate": [/rail\.json: ein Abschnitt hat eine halbe Koordinate/, (files) => files.get("network/rail.json").sections.path[0].pop()],
   "a bus among the railways": [/rail\.json: Bahn und Nahverkehr sind vermischt/, (files) => (files.get("network/rail.json").sections.kind[0] = "bus")],
   "a way from a stop that does not exist": [/links.TG\.json: die Haltestelle 99 oder \d+ fehlt in stops\.json/, (files) => (files.get("network/links/TG.json").links[0][0] = 99)],
+  "a network made for another list of stops": [/liegt \d+ m neben ihrer Strecke\. Das Netz und die Haltestellen gehören nicht zusammen/, (files) => {
+    const next = (stop: number | null) => (stop === null ? null : (stop + 1) % HALTS.length);
+    for (const [name, content] of files) if (name.startsWith("network/links/")) content.links = content.links.map(([from, to, ...others]: LinkRow) => [next(from), next(to), ...others]);
+  }],
   "a way over a section that does not exist": [/links.TG\.json: .*ein Abschnitt fehlt/, (files) => files.get("network/links/TG.json").links[0][3].push(-9999)],
   "a stop abroad without a name": [/links.rail\.json: .*ein Halt ohne Nummer hat keinen Namen/, (files) => files.get("network/links/rail.json").links.find((link: unknown[]) => link[0] === null || link[1] === null).pop()],
 };
@@ -127,12 +131,14 @@ for (const [name, [message, change]] of Object.entries(BROKEN)) {
 test("stops with a cable car or a bus on demand agree in all three kinds of files, or the build stops", () => {
   const { cable, onDemand } = LEFT_OUT_STOPS;
   const stopOf = (files: Map<string, any>, index: number) => files.get("stops/GR.json").stops.find(({ i }: { i: number }) => i === index);
-  assert.deepEqual(load(() => {}, withLeftOut).stops.not_compared!.filter((one) => one === 1).length, 2);
+  assert.deepEqual(load(() => {}, withLeftOut).stops.not_compared.filter((one) => one === 1).length, 2);
   const broken: [RegExp, (files: Map<string, any>) => void][] = [
     [/die Spalte on_demand hat 19 Werte, x hat 20/, (files) => files.get("stops.json").on_demand.pop()],
     [/not_compared ergibt über alle Haltestellen 2, map\.json nennt 3/, (files) => (files.get("map.json").not_compared = 3)],
     [/Ohnehalt: on_demand ergibt 1, map\.json nennt 0/, (files) => (files.get("map.json").municipalities.find(({ name }: { name: string }) => name === "Ohnehalt").on_demand = 0)],
-    [/not_compared ergibt undefined, map\.json nennt 0/, (files) => delete files.get("stops.json").not_compared],
+    [/stops\.json: verletzt das Schema/, (files) => delete files.get("stops.json").not_compared],
+    [/map\.json: verletzt das Schema/, (files) => delete files.get("map.json").on_demand],
+    [/map\.json: verletzt das Schema/, (files) => delete files.get("map.json").municipalities[0].not_compared],
     [new RegExp(`Haltestelle ${cable}: not_compared in stops\\.json passt nicht`), (files) => delete stopOf(files, cable).not_compared],
     [/Ohnehalt, Weiler: ein Eintrag in on_demand fährt in keinem Jahr/, (files) => Object.assign(stopOf(files, onDemand).on_demand[0], { old: null, new: null })],
     [/GR\.json: verletzt das Schema/, (files) => (stopOf(files, cable).not_compared[0].mode = "rakete")],

@@ -37,7 +37,7 @@ export const LEFT_OUT: LeftOut[] = ["not_compared", "on_demand"];
 
 export function leftOutAt(stops: StopColumns, dayType: DayType, index: number): LeftOut | null {
   if (stops.incomplete[index] === 1 || stops.uneven[dayType][index] === 1 || stops.old[dayType][index]! + stops.new[dayType][index]! > 0) return null;
-  return LEFT_OUT.find((kind) => stops[kind]?.[index] === 1) ?? null;
+  return LEFT_OUT.find((kind) => stops[kind][index] === 1) ?? null;
 }
 
 export function changesOn(stops: StopColumns, dayType: DayType): Changes {
@@ -63,7 +63,7 @@ export function countsByMunicipality(stops: StopColumns): Map<number, Counts> {
   stops.bfs.forEach((bfs, index) => {
     const count = counts.get(bfs) ?? { stops: 0, fewer: none(), more: none(), uneven: none(), incomplete: none(), not_compared: 0, on_demand: 0 };
     count.stops += 1;
-    for (const kind of LEFT_OUT) count[kind] += stops[kind]?.[index] ?? 0;
+    for (const kind of LEFT_OUT) count[kind] += stops[kind][index]!;
     for (const dayType of DAY_TYPES) {
       const change = changeAt(stops, dayType, index);
       const uneven = stops.uneven[dayType][index] === 1;

@@ -3,7 +3,7 @@
   "$id": "urn:fahrplan-diff:site:map-stops:1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["x", "y", "bfs", "old", "new", "moved", "uneven", "incomplete"],
+  "required": ["x", "y", "bfs", "old", "new", "moved", "uneven", "incomplete", "not_compared", "on_demand"],
   "properties": {
     "x": {"type": "array", "minItems": 1, "items": {"type": "integer"}},
     "y": {"type": "array", "minItems": 1, "items": {"type": "integer"}},
