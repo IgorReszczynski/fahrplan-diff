@@ -1,4 +1,5 @@
 import argparse
+import datetime as dt
 import gzip
 import json
 import math
@@ -659,8 +660,19 @@ def report(con, stops, lines, lines_of, totals, means, net, change, uneven, move
             print(f"{show(stop)} only in {'the old' if present[0] else 'the new'} timetable")
 
 
+def clock_changes(years):
+    ends = [dt.date(year, month, 31) for year in years for month in (3, 10)]
+    return [end - dt.timedelta(days=end.isoweekday() % 7) for end in ends]
+
+
+def is_clock_change(date):
+    return date.isoweekday() == 7 and date.month in (3, 10) and (date + dt.timedelta(days=7)).month != date.month
+
+
 def choose_dates(con):
     for feed in SIDES.values():
+        years = [year for year, in con.execute(f"SELECT DISTINCT year(date) FROM {feed}.day ORDER BY 1").fetchall()]
+        left_out = ", ".join(f"DATE '{date}'" for date in clock_changes(years))
         con.execute(
             f"""
             CREATE TABLE {feed}.off AS
@@ -678,7 +690,7 @@ def choose_dates(con):
             f"""
             CREATE TABLE {feed}.common_day AS
             SELECT date, any_value(day_type) AS day_type, any_value(place_in_year) AS place_in_year, sum(distance)::BIGINT AS distance
-            FROM {feed}.off GROUP BY date
+            FROM {feed}.off WHERE date NOT IN ({left_out}) GROUP BY date
             HAVING count(DISTINCT day_type) = 1 AND count(*) = (SELECT count(DISTINCT bfs) FROM on_map)
             """
         )
@@ -696,6 +708,9 @@ def choose_dates(con):
     )
     dates = defaultdict(dict)
     for day_type, best in con.execute("FROM date_pair").fetchall():
+        changed = [str(best[side]) for side in SIDES if is_clock_change(best[side])]
+        if changed:
+            raise SystemExit(f"{day_type}: the clocks change on the chosen date {changed}, the night has an hour more or less")
         dates[day_type] = {side: str(best[side]) for side in SIDES}
         print(f"{day_type}: {best['old']} and {best['new']}, {best['distance']} departures away from the normal days of all municipalities")
     if dates.keys() != set(pages.DAY_TYPES):
