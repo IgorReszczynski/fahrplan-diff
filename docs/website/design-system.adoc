@@ -93,7 +93,7 @@ One canvas with four levels, `Map.astro`, drawn by `scripts/canvas.ts`. Coordina
 |Mark |Look |Meaning
 |`fewer` |Filled `--old`, white minus, white halo of 1.5 px |Fewer departures
 |`more` |Filled `--new`, white plus, the same halo |More departures
-|`fewer_partly`, `more_partly` |White with a ring and a sign in `--old` or `--new`, the ring 0.22 of the radius wide, the same sizes and halo |The change does not hold all year
+|`fewer_partly`, `more_partly` |White with a ring and a sign in `--old` or `--new`, the ring 0.22 of the radius wide, the same sizes and halo |The change holds only from or until a date
 |`same` |White dot, line of 1 px in `--stop` |No change
 |`open` |Filled dot in `--stop` |Not classified: uneven, or trips are missing in a file
 |`end` |White, 4.5 px, line of 1.75 px in ink |A stop with `key` and without a change, it never gives way
@@ -132,7 +132,7 @@ The selects are native and carry their own name as the first option, so no label
 
 *Label of a stop:* name, departures of both years, lines that stay, go and come. It appears at the stop after 90 ms of rest, with a finger on touch, and goes away by itself. A line that may only have another name stands under "unklar".
 
-*Layout:* the map fills the window, `100dvh`. Key (12 px) and sources (11 px) lie at the bottom left. The key shows what is drawn: "weniger", "mehr" and "gleich" as a line with its core, in a municipality also as the mark of a stop, with "nicht eingestuft". If the data has changes that do not hold all year, a municipality also has the two rings with "nicht das ganze Jahr". On a phone a municipality has only the marks in its key, so that it stays one row. No card covers another one, except the sheet of the phone.
+*Layout:* the map fills the window, `100dvh`. Key (12 px) and sources (11 px) lie at the bottom left. The key shows what is drawn: "weniger", "mehr" and "gleich" as a line with its core, in a municipality also as the mark of a stop, with "nicht eingestuft". If the data has changes with a period, a municipality also has the two rings with "ab oder bis zu einem Datum". On a phone a municipality has only the marks in its key, so that it stays one row. No card covers another one, except the sheet of the phone.
 
 *Without a script and in print* the page shows `/karte.svg`, made by the build from the railway lines, the outline of the country, the borders of the cantons and the lakes, for Monday to Friday. It uses the widths of the country, so it shows the same lines as the canvas. The same picture stands there until the canvas is drawn, so nothing moves.
 

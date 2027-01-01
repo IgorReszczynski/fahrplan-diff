@@ -414,7 +414,11 @@ def build_network(links, planned, ways, ends, shapes, say):
     packed = packed_vectors(links, planned)
     numbers = []
     cache = {}
+    apart = {link for link, option in planned.items() if network_links.APART in option["operators"]}
     for group, canton in zip(groups, cantons):
+        if not apart.isdisjoint(group):
+            numbers.append(None)
+            continue
         if (group, canton) not in cache:
             counts = {side: counts_per_date(sum(packed[side].get(link, 0) for link in group), links["sides"][side]["days"]) for side in SIDES}
             cache[group, canton] = {
@@ -423,6 +427,7 @@ def build_network(links, planned, ways, ends, shapes, say):
         numbers.append(cache[group, canton])
     check_sums(ways, sections, groups, routes, lengths, packed)
     say("normal days of the sections")
+    print(f"{sum(found is None for found in numbers)} sections of cable cars without numbers, because they are not compared")
     report(planned, groups, link_facts(links)[0])
     return {"sections": sections, "groups": groups, "routes": routes, "outlines": outlines, "cantons": cantons, "numbers": numbers, "packed": packed}
 
@@ -450,8 +455,8 @@ def check_sums(ways, sections, groups, routes, lengths, packed):
 def check_stops(links):
     for side, data in links["sides"].items():
         sums = defaultdict(int)
-        for (a, b, kind, _), vector in data["vectors"].items():
-            if kind != "cable":
+        for (a, b, _, agency), vector in data["vectors"].items():
+            if agency != network_links.APART:
                 n = sum(array("H", vector))
                 sums[a] += n
                 sums[b] += n
@@ -477,8 +482,8 @@ def check_published_stops(links, published):
 def compare_departures(links, columns):
     for side, data in links["sides"].items():
         sums = defaultdict(int)
-        for (a, b, kind, _), vector in data["vectors"].items():
-            if kind != "cable":
+        for (a, b, _, agency), vector in data["vectors"].items():
+            if agency != network_links.APART:
                 packed = int.from_bytes(vector, "little")
                 sums[a] += packed
                 sums[b] += packed
@@ -604,8 +609,8 @@ def section_document(network, numbers, first, fixed):
             "path": [encode(routing.simplify(network["outlines"][number], TOLERANCE["rail" if kind == "rail" else "local"], fixed)) for number, kind in zip(numbers, kinds)],
             "kind": kinds,
             "straight": [int(network["groups"][number][0][3] == "straight") for number in numbers],
-            **{side: {day_type: [values[day_type][place][0] for values in chosen] for day_type in pages.DAY_TYPES} for place, side in enumerate(SIDES)},
-            "uneven": {day_type: [judge(*values[day_type]) for values in chosen] for day_type in pages.DAY_TYPES},
+            **{side: {day_type: [values and values[day_type][place][0] for values in chosen] for day_type in pages.DAY_TYPES} for place, side in enumerate(SIDES)},
+            "uneven": {day_type: [judge(*values[day_type]) if values else 0 for values in chosen] for day_type in pages.DAY_TYPES},
         },
     }
 

@@ -137,17 +137,17 @@ test("a stop with a cable car only is a grey dot, and the line at the pointer, t
     await page.mouse.move(5, 400);
     await page.locator(".stop-label").waitFor({ state: "hidden" });
   }
-  assert.deepEqual(said.sort(), ["Ohnehalt, Talstation Seilbahn, noch nicht verglichen", "Ohnehalt, Weiler Rufbus 700, auf Bestellung, nicht mitgezählt"]);
+  assert.deepEqual(said.sort(), ["Ohnehalt, Talstation Seilbahn, nicht verglichen. In einer der beiden Dateien fehlt sie 13 Wochen oder länger.", "Ohnehalt, Weiler Rufbus 700, auf Bestellung, nicht mitgezählt"]);
   await press("Liste");
   const groups = page.locator(".own-stops .kind");
-  assert.deepEqual(await groups.locator("summary").allInnerTexts(), ["Noch nicht verglichen: 1 Haltestelle", "Nur auf Bestellung, nicht mitgezählt: 1 Haltestelle"]);
+  assert.deepEqual(await groups.locator("summary").allInnerTexts(), ["Nicht verglichen: 1 Haltestelle", "Nur auf Bestellung, nicht mitgezählt: 1 Haltestelle"]);
   await groups.locator("summary").first().click();
-  assert.equal((await groups.first().locator("li").innerText()).replace(/\s+/g, " "), "Ohnehalt, Talstation Seilbahn, noch nicht verglichen");
+  assert.equal((await groups.first().locator("li").innerText()).replace(/\s+/g, " "), "Ohnehalt, Talstation Seilbahn, nicht verglichen. In einer der beiden Dateien fehlt sie 13 Wochen oder länger.");
   await page.locator(".own-stops .station-link", { hasText: "Talstation" }).click();
   await page.locator(".region-name", { hasText: /^Talstation$/ }).waitFor();
-  assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, noch nicht verglichen"]);
+  assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, nicht verglichen. In einer der beiden Dateien fehlt sie 13 Wochen oder länger."]);
   await open(addressOf("Weitwil, Dorf"));
-  assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, noch nicht verglichen, nur 2027", "Rufbus 9, auf Bestellung, nicht mitgezählt, nur 2027"]);
+  assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, nicht verglichen. Sie steht nur in der Datei für 2027.", "Rufbus 9, auf Bestellung, nicht mitgezählt, nur 2027"]);
 });
 
 test("a stop takes the place of the list, and the arrow brings the list back", async () => {
@@ -357,4 +357,11 @@ test("on a phone the chosen stop lies between the controls and the sheet", async
     assert.ok(ring.count >= 20, JSON.stringify(ring));
     assert.ok(ring.y > top && ring.y < bottom, `${name}: ${top} ${ring.y} ${bottom}`);
   }
+});
+
+test("a stop that swings and runs on neither of the two compared dates names the dates beside its mean of the year", async () => {
+  await page.goto(`${served.url}/${addressOf("Weitwil, Badi")}`);
+  await page.locator(".stop-lines .region-note").waitFor();
+  assert.deepEqual(await page.locator(".region-change").allTextContents(), ["schwankt übers Jahr"]);
+  assert.deepEqual(await page.locator(".stop-lines .region-note").allTextContents(), ["Am 10.3.2026 und 9.3.2027 keine Abfahrt"]);
 });

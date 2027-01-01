@@ -88,45 +88,58 @@ test("a change that does not hold all year is a ring on its day type, and a full
   }
   await open(addressOf("Weitwil, Dorf"));
   assert.deepEqual(await marks(8), { ring: false, disc: true });
+  await open("#9002");
+  assert.deepEqual(await marks(6), { ring: false, disc: true });
   await open(`${addressOf("Weitwil, Dorf")}&tag=samstag`);
   assert.deepEqual(await marks(8), { ring: true, disc: false });
 });
 
 test("the key, the box and the list name the changes that do not hold all year", async () => {
   await open("#9001");
-  assert.ok((await plain(".legend-country > span:visible")).includes("nicht das ganze Jahr"));
-  assert.deepEqual(await plain(".region-partly"), ["2 davon nicht das ganze Jahr"]);
+  assert.ok((await plain(".legend-country > span:visible")).includes("ab oder bis zu einem Datum"));
+  assert.deepEqual(await plain(".region-partly"), ["2 davon ab oder bis zu einem Datum"]);
   await page.locator(".region-stop").first().waitFor();
   assert.deepEqual(await plain(".region-stop .name"), ["Testwil, Post nicht das ganze Jahr", "Testwil, Kirche nicht das ganze Jahr"]);
   await page.getByRole("button", { name: "Liste", exact: true }).click();
   assert.deepEqual(await plain(".own-stops .row-name:visible"), [`Testwil, Post ${POST}`, "Testwil, Kirche schon seit 28.9.2026"]);
-  await open("#9050");
-  assert.equal(await page.locator(".region-partly").count(), 0);
+  for (const municipality of [9002, 9050]) {
+    await open(`#${municipality}`);
+    await page.locator(".region-stop").first().waitFor();
+    assert.deepEqual([await page.locator(".region-partly").count(), await plain(".region-stop .name i")], [0, []]);
+    await page.getByRole("button", { name: "Liste", exact: true }).click();
+    await page.locator(".own-stops .row-name:visible").first().waitFor();
+    assert.ok((await plain(".own-stops .row-name")).every((name) => !name.includes("Tagen")));
+  }
 });
 
 test("the comparison has a row for them, with the number of each region", async () => {
   await open("#9001&mit=9002,9050");
-  const row = page.locator(".region-table tbody", { hasText: "Änderungen, die nicht das ganze Jahr gelten" });
+  const row = page.locator(".region-table tbody", { hasText: "Änderungen ab oder bis zu einem Datum" });
   await row.waitFor();
-  assert.deepEqual((await row.locator("td").allInnerTexts()).map((one) => one.trim()), ["2", "1", "0", "3"]);
+  assert.deepEqual((await row.locator("td").allInnerTexts()).map((one) => one.trim()), ["2", "0", "0", "2"]);
 });
 
 test("the panel of a stop and the line at the pointer say from when to when", async () => {
-  for (const [name, text] of [["Testwil, Post", POST], ["Testwil, Kirche", "schon seit 28.9.2026"], ["Gleichwil, Ende", "an 160 von 250 Tagen"]] as const) {
+  for (const [name, text] of [["Testwil, Post", POST], ["Testwil, Kirche", "schon seit 28.9.2026"], ["Gleichwil, Ende", "an 160 von 250 Tagen"], ["Weitwil, Dorf", "an 200 von 250 Tagen"]] as const) {
     await open(addressOf(name));
+    await page.locator(".stop-period").waitFor();
     assert.deepEqual(await plain(".stop-period"), [text]);
+    assert.equal(await page.locator(".stop-period .region-key").count(), text.startsWith("an ") ? 0 : 1, name);
   }
+  await open(`${addressOf("Weitwil, Dorf")}&tag=samstag`);
+  await page.locator(".stop-period .region-key").waitFor();
+  assert.deepEqual(await plain(".stop-period"), ["erst ab 3.4.2027, vorher 2"]);
   await open("#9002");
-  const [mark, ...others] = (await found(6)).ring;
+  const [mark, ...others] = (await found(6)).disc;
   assert.ok(mark && others.every(({ x, y }) => Math.hypot(x - mark.x, y - mark.y) < 3));
   await page.mouse.move(mark.x, mark.y);
   await page.locator(".stop-label:not([hidden])").waitFor();
-  assert.deepEqual(await plain(".stop-label"), ["Gleichwil, Ende 12 → 0 an 160 von 250 Tagen"]);
+  assert.deepEqual(await plain(".stop-label"), ["Gleichwil, Ende 12 → 0"]);
 });
 
 test("the help page explains the ring and no longer says that the dates are missing", async () => {
   await page.goto(`${served.url}/hilfe/`);
   const text = await page.locator("main").innerText();
-  assert.match(text, /Ein Ring statt einer vollen Scheibe heisst: Die Änderung gilt nicht das ganze Jahr/);
-  assert.doesNotMatch(text, /zeigt die Karte noch nicht/);
+  assert.match(text, /Ein Ring statt einer vollen Scheibe heisst: Die Änderung gilt nur ab oder bis zu einem Datum/);
+  assert.doesNotMatch(text, /zeigt die Karte noch nicht|Seebach/);
 });

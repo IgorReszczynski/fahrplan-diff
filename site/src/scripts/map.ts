@@ -6,7 +6,7 @@ import { CANTON } from "../lib/labels.ts";
 import { leftOutTexts } from "../lib/left-out.ts";
 import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, MapStops, StopColumns, Topology } from "../lib/map-types.ts";
 import { changesOn, leftOutAt, type Changes } from "../lib/marks.ts";
-import { periodText } from "../lib/period.ts";
+import { isDated, periodText } from "../lib/period.ts";
 import { MOST_REGIONS, regionName, sameRegion, type Region as Measured } from "../lib/regions.ts";
 import { Network, type LinkFile, type NetworkIndex, type OwnTrips, type RoadFile, type SectionFile, type TrackFile } from "../lib/network.ts";
 import { Borders, contains } from "../lib/topology.ts";
@@ -880,7 +880,7 @@ function labelStop(index: number): void {
     if (!stop) throw new Error(`Haltestelle fehlt: ${index}`);
     const instead = leftOutAt(stops, day, index) ? { instead: leftOutTexts(stop, [years.old, years.new]).join(" · ") } : {};
     const period = stop.period?.[day];
-    return { name: stop.name, old: stops.old[day][index]!, new: stops.new[day][index]!, ...instead, ...(period ? { period: periodText(period, day, stops.old[day][index]!) } : {}) };
+    return { name: stop.name, old: stops.old[day][index]!, new: stops.new[day][index]!, ...instead, ...(isDated(period) ? { period: periodText(period, stops.old[day][index]!) } : {}) };
   });
 }
 

@@ -122,21 +122,30 @@
         "weekday": {
           "type": "array",
           "items": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0
           }
         },
         "saturday": {
           "type": "array",
           "items": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0
           }
         },
         "sunday": {
           "type": "array",
           "items": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0
           }
         }

@@ -95,12 +95,23 @@ async function open(spot: Spot | null | "denied", hash = "", hold = false): Prom
   await page.goto(`${served.url}/${hash}`);
 }
 
-test("the page asks once for a rough position and chooses the canton, and keeps the position to itself", async () => {
+test("opening the page never asks for the position, whatever the address says", async () => {
+  for (const hash of ["", "#tag=sonntag", "#ZH", "#9001&direkt=ja", "#XX"]) {
+    await open(spotIn("Testwil"), hash);
+    await page.waitForLoadState("networkidle");
+    await settle();
+    assert.deepEqual([await own("asked"), await own("chosen"), await status()], [[], [], ""], hash);
+    if (hash !== "#XX") await page.close();
+  }
+});
+
+test("the button asks once for a rough position and chooses the canton, and keeps the position to itself", async () => {
   const sent: string[] = [];
   const note = (request: { url: () => string; postData: () => string | null }) => void sent.push(`${request.url()} ${request.postData() ?? ""}`);
   browser.on("request", note);
   const spot = spotIn("Testwil");
   await open(spot);
+  await button().click();
   await page.waitForFunction(() => (window as unknown as Own).chosen.length > 0);
   await settle();
   browser.off("request", note);
@@ -111,21 +122,10 @@ test("the page asks once for a rough position and chooses the canton, and keeps 
   assert.deepEqual(kept, [0, 0, "", 0, 0, "", null]);
 });
 
-test("with a region in the address the page asks only after the button", async () => {
-  for (const hash of ["#ZH", "#9001", "#9001&direkt=ja", "#XX"]) {
-    await open(spotIn("Testwil"), hash);
-    await settle();
-    assert.deepEqual([await own("asked"), await own("chosen")], [[], []], hash);
-    if (hash !== "#XX") await page.close();
-  }
+test("the button also leads away from a region that is in the address", async () => {
+  await open(spotIn("Testwil"), "#ZH");
   await button().click();
-  await settle();
-  assert.deepEqual(await own("chosen"), [TG]);
-});
-
-test("a day in the address is no region", async () => {
-  await open(spotIn("Testwil"), "#tag=sonntag");
-  await settle();
+  await page.waitForFunction(() => (window as unknown as Own).chosen.length > 0);
   assert.deepEqual(await own("chosen"), [TG]);
 });
 
@@ -140,6 +140,7 @@ test("an answer after a click, a typed letter, a key on the map or a turn of the
   ];
   for (const [name, action] of actions) {
     await open(spotIn("Testwil"), "", true);
+    await button().click();
     await answered();
     await action();
     await release();
@@ -151,6 +152,7 @@ test("an answer after a click, a typed letter, a key on the map or a turn of the
 
 test("looking around without an action keeps the answer", async () => {
   await open(spotIn("Testwil"), "", true);
+  await button().click();
   await answered();
   await page.locator("canvas").hover();
   await page.keyboard.press("Tab");
@@ -161,6 +163,7 @@ test("looking around without an action keeps the answer", async () => {
 
 test("an answer after the address got a region moves nothing", async () => {
   await open(spotIn("Testwil"), "", true);
+  await button().click();
   await answered();
   await page.evaluate(() => void (location.hash = "#ZH"));
   await release();
@@ -185,11 +188,8 @@ const failures: [string, Spot | null | "denied", string][] = [
   ["outside", spotIn("Weitwil", 100, 5000), "Ausserhalb der Schweiz"],
 ];
 for (const [name, spot, text] of failures) {
-  test(`${name}: the country stays, and only the button says why`, async () => {
+  test(`${name}: the map stays where it is, and the button says why`, async () => {
     await open(spot);
-    await settle();
-    assert.equal((await own("asked")).length, 1);
-    assert.equal(await status(), "");
     await button().click();
     await page.waitForFunction(() => document.querySelector(".map-status")?.textContent !== "", undefined, LONGER_THAN_THE_PAGE_ASKS);
     assert.equal(await status(), text);

@@ -42,6 +42,26 @@ test("a name that with its municipality does not fit into the search field stops
   assert.throws(() => load(named(room + 1)), (error) => error instanceof DataError && /hat 101 Zeichen, die Suche nimmt 100/.test(error.message));
 });
 
+test("a section without numbers has none on any day and belongs to a cable car, or the build stops", () => {
+  const change = (kind: string, days: string[]) => (files: Map<string, any>) => {
+    const { sections } = files.get("network/local/TG.json");
+    sections.kind[0] = kind;
+    for (const side of ["old", "new"]) for (const day of days) sections[side][day][0] = null;
+  };
+  const days = ["weekday", "saturday", "sunday"];
+  load(change("cable", days));
+  for (const wrong of [change("bus", days), change("cable", ["weekday"])]) assert.throws(() => load(wrong), /ein Abschnitt hat nur einen Teil seiner Zahlen/);
+});
+
+test("a trip that goes on as another line says where, or the build stops", () => {
+  const change = (more: object) => (files: Map<string, any>) => void Object.assign(files.get("places/9001.json").patterns[0], more);
+  load(change({ linked_from: 1, line_at: [[0, 0], [1, 1]] }));
+  assert.throws(() => load(change({ linked_from: 1 })), /9001\.json: verletzt das Schema/);
+  assert.throws(() => load(change({ line_at: [[0, 0]] })), /9001\.json: verletzt das Schema/);
+  assert.throws(() => load(change({ linked_from: 1, line_at: [[0, 99]] })), /eine Linie fehlt/);
+  assert.throws(() => load(change({ linked_from: 1, line_at: [[99, 0]] })), /einen Halt, den es nicht gibt/);
+});
+
 const period = (files: Map<string, any>, name: string) => files.get("stops/TG.json").stops.find((stop: { name: string }) => stop.name === name).period;
 const WRONG_PERIODS: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
   "a period without a change": [/Testwil, Post, sunday: ein Zeitraum ohne Änderung/, (files) => (period(files, "Testwil, Post").sunday = { holds: [1, 50] })],
@@ -58,6 +78,9 @@ const WRONG_PERIODS: Record<string, [RegExp, (files: Map<string, any>) => void]>
   "a period that ends before it begins": [/2027-10-20 liegt nach 2027-10-19/, (files) => (period(files, "Testwil, Post").weekday.from = "2027-10-20")],
   "a number outside that is not near the old one": [/Testwil, Post, weekday: ausserhalb fahren 30, das passt nicht zu 40/, (files) => (period(files, "Testwil, Post").weekday.outside = 30)],
   "a number outside in the old year that is not near the new one": [/Testwil, Kirche, weekday: ausserhalb fahren 20, das passt nicht zu 30/, (files) => (period(files, "Testwil, Kirche").weekday.outside = 20)],
+  "a date before the period that lies in it": [/2027-03-15 liegt nicht vor 2027-03-15/, (files) => (period(files, "Testwil, Post").weekday.outside_until = "2027-03-15")],
+  "a date after the period that lies in it": [/2027-10-19 liegt nicht nach 2027-10-19/, (files) => (period(files, "Testwil, Post").weekday.outside_from = "2027-10-19")],
+  "a period without its first date outside": [/TG\.json: verletzt das Schema/, (files) => delete period(files, "Testwil, Kirche").weekday.outside_from],
   "a period without dates": [/TG\.json: verletzt das Schema/, (files) => (period(files, "Testwil, Kirche").weekday.to = null)],
   "a stop with an empty period": [/TG\.json: verletzt das Schema/, (files) => (files.get("stops/TG.json").stops[0].period = {})],
 };
@@ -142,10 +165,10 @@ const BROKEN: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
   "a place whose stop lies elsewhere": [/liegt in der Gemeinde 9001, nicht in 9002/, (files) => (files.get("places/9001.json").stops[0][2] = 9002)],
   "a pattern without a time for a call": [/4 Zeiten für 5 Halte/, (files) => first(files).minutes.pop()],
   "a pattern whose time runs back": [/die Zeiten laufen rückwärts/, (files) => (first(files).minutes[1] = 99)],
-  "a pattern with an unknown line": [/die Linie 9 fehlt/, (files) => (first(files).line = 9)],
+  "a pattern with an unknown line": [/eine Linie fehlt/, (files) => (first(files).line = 9)],
   "a pattern with an unknown stop": [/eine Haltestelle fehlt in stops/, (files) => (first(files).calls[1] = 99)],
   "boarding outside the municipality": [/ein Einstieg liegt ausserhalb der Gemeinde/, (files) => (first(files).board = [2])],
-  "a link at a call that does not exist": [/einen Halt, den es nicht gibt/, (files) => (first(files).linked_from = 9)],
+  "a link at a call that does not exist": [/einen Halt, den es nicht gibt/, (files) => Object.assign(first(files), { linked_from: 9, line_at: [[0, 0]] })],
   "a network file against the schema": [/rail\.json: verletzt das Schema/, (files) => (files.get("network/rail.json").sections.kind[0] = "rakete")],
   "a canton without its lines": [/local.TG\.json: fehlt/, (files) => files.delete("network/local/TG.json")],
   "a canton without its roads": [/roads.TG\.json: fehlt/, (files) => files.delete("network/roads/TG.json")],
@@ -184,6 +207,8 @@ test("stops with a cable car or a bus on demand agree in all three kinds of file
     [new RegExp(`Haltestelle ${cable}: not_compared in stops\\.json passt nicht`), (files) => delete stopOf(files, cable).not_compared],
     [/Ohnehalt, Weiler: ein Eintrag in on_demand fährt in keinem Jahr/, (files) => Object.assign(stopOf(files, onDemand).on_demand[0], { old: null, new: null })],
     [/GR\.json: verletzt das Schema/, (files) => (stopOf(files, cable).not_compared[0].mode = "rakete")],
+    [/GR\.json: verletzt das Schema/, (files) => delete stopOf(files, cable).not_compared[0].reasons],
+    [/Talstation: steht in beiden Dateien, der Grund nennt nur eine/, (files) => (stopOf(files, cable).not_compared[0].reasons = ["one_year"])],
   ];
   for (const [message, change] of broken) assert.throws(() => load(change, withLeftOut), message);
 });

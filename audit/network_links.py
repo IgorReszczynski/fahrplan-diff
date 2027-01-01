@@ -22,6 +22,7 @@ CASE
 END
 """
 PARTS = 12
+APART = "apart"
 TOTALS = ("link", "leaving", "no_boarding", "same_stop", "departure")
 
 
@@ -55,8 +56,8 @@ def leave_out_interval_lines(con):
         con.execute(
             f"""
             CREATE TABLE {feed}.counted_line AS
-            SELECT line, kind, CASE WHEN kind = 'rail' THEN n.agency_id ELSE '' END AS agency_id
-            FROM {feed}.line_kind JOIN {feed}.named n USING (line) ANTI JOIN interval_name USING (name, operator_id) WHERE n.mode <> 'on_demand'
+            SELECT line, kind, CASE WHEN kind = 'rail' THEN n.agency_id WHEN kind = 'cable' AND apart IS NOT NULL THEN '{APART}' ELSE '' END AS agency_id
+            FROM {feed}.line_kind JOIN {feed}.named n USING (line) WHERE apart IS NULL OR kind = 'cable'
             """
         )
 
@@ -136,8 +137,8 @@ def stop_totals(con, feed):
         FROM {feed}.service_date, (SELECT DISTINCT shift FROM {feed}.hop) WHERE date + shift BETWEEN DATE '{first}' AND DATE '{last}' GROUP BY ALL
         """
     )
-    counted = f"JOIN {feed}.trip USING (t) JOIN {feed}.counted_line USING (line) JOIN {feed}.runs ON runs.service_id = trip.service_id AND runs.shift = x.shift WHERE kind <> 'cable'"
-    repeated = f"FROM {feed}.hop_repeated WHERE kind <> 'cable'"
+    counted = f"JOIN {feed}.trip USING (t) JOIN {feed}.counted_line USING (line) JOIN {feed}.runs ON runs.service_id = trip.service_id AND runs.shift = x.shift WHERE counted_line.agency_id <> '{APART}'"
+    repeated = f"FROM {feed}.hop_repeated WHERE agency_id <> '{APART}'"
     rows = con.execute(
         f"""
         WITH leaving AS (
@@ -176,6 +177,7 @@ def load_timetables(con, arguments, spill, say):
         info = pages.load_feed(con, arguments.work, files, feed, spill)
         pages.load_days(con, feed, info)
         pages.load_calls(con, arguments.work, feed, "SELECT bfs FROM place")
+        pages.expand_cable_intervals(con, arguments.work, feed)
         say(f"{feed} calls")
         pages.load_departures(con, feed)
         pages.load_repeated(con, feed)

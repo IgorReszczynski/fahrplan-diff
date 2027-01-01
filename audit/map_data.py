@@ -12,6 +12,7 @@ import sys
 import time
 import zipfile
 from collections import Counter, defaultdict
+from itertools import count, groupby, product
 from pathlib import Path
 
 import duckdb
@@ -43,7 +44,8 @@ CANTON_CODE = re.compile(r"[A-Z]{2}")
 COUNTRY_BORDERS = {"interval": 250, "lake_m2": 1_000_000, "quantization": 10_000, "gzip": 150_000}
 CANTON_BORDERS = {"interval": 55, "lake_m2": 50_000, "quantization": 20_000, "gzip": 60_000}
 LAKE_POINTS = 100
-LEFT_OUT = ("cable", "on_demand")
+CONTINUOUS_S = 60
+SEASON_WEEKS = 13
 NEAR_M = 200
 MENTIONED_WITHIN_M = 500
 MENTIONED_STOPS = 3
@@ -63,7 +65,10 @@ PROVEN_SHARE = 0.9
 PAIRS_CHECKED = 200
 PAIRS_SEED = 2027
 CHANGE_TIME_FILES = ("OeV_Sammlung_CH_HRDF_5_40_41_2026_20250523_212417.zip", "OeV_Sammlung_CH_HRDF_5_40_41_2027_20261218_204413.zip")
+PAIR_BYTES = 330_000
 CHANGE_TIME_SOURCE = "https://www.tp-info.ch/sites/default/files/2023-03/datenmanagement_umsteigezeit_transfertzeit_ski_v.0.3_de.pdf"
+PAIR_ROW = re.compile(r"(\d{7}) (.{6}) (.{3}) (.{8}) ([HR*]) (.{6}) (.{3}) (.{8}) ([HR*]) (\d{3})[! ]")
+DIRECTIONS = {"H": "0", "R": "1"}
 MEASURED_M = (50, 100, 150, 200, 250, 300, 400, 600, 1000, 2000, 5000)
 NAMED_FROM = 50
 RENAME_ATTEMPTS = 30
@@ -71,23 +76,113 @@ LARGEST = 10
 COPIES_LISTED = 20
 
 
+def load_cable(con):
+    for feed in SIDES.values():
+        con.execute(
+            f"""
+            CREATE TABLE {feed}.cable_hop AS
+            SELECT DISTINCT line, service_id, stop_number AS a, next AS b, dep_s
+            FROM (
+              SELECT t, stop_number, dep_s, lead(stop_number) OVER (PARTITION BY t ORDER BY seq) AS next
+              FROM {feed}.call SEMI JOIN (SELECT t FROM {feed}.trip SEMI JOIN (FROM {feed}.line WHERE mode = 'cable') USING (line)) USING (t)
+            ) JOIN {feed}.trip USING (t) WHERE next IS NOT NULL AND next <> stop_number
+            """
+        )
+        con.execute(
+            f"""
+            CREATE TABLE {feed}.cable_gap AS
+            SELECT a, b, mode(gap) AS gap
+            FROM (
+              SELECT a, b, dep_s - lag(dep_s) OVER (PARTITION BY a, b, date ORDER BY dep_s) AS gap
+              FROM (SELECT DISTINCT a, b, date, dep_s FROM {feed}.cable_hop JOIN {feed}.service_date USING (service_id))
+            )
+            WHERE gap > 0 GROUP BY a, b
+            """
+        )
+
+
+def installations(pairs):
+    root = {}
+
+    def find(stop):
+        while root.setdefault(stop, stop) != stop:
+            stop = root[stop]
+        return stop
+
+    for a, b in pairs:
+        root[find(a)] = find(b)
+    return {stop: find(stop) for stop in list(root)}
+
+
+def longest_row(weeks):
+    return max((len(list(row)) for _, row in groupby(sorted(weeks), key=lambda week, count=count(): week - next(count))), default=0)
+
+
+def judge_cable(pairs, gaps, weeks):
+    if not all(pairs.values()):
+        return "one_year"
+    if any((gaps["old"].get(pair) == CONTINUOUS_S) != (gaps["new"].get(pair) == CONTINUOUS_S) for pair in pairs["old"] & pairs["new"]):
+        return "continuous"
+    if pairs["old"] != pairs["new"]:
+        return "stops"
+    if max(longest_row(weeks["new"] - weeks["old"]), longest_row(weeks["old"] - weeks["new"])) >= SEASON_WEEKS:
+        return "season"
+    return None
+
+
+def load_cable_apart(con, matched):
+    load_cable(con)
+    gaps = {side: {(a, b): gap for a, b, gap in con.execute(f"SELECT a, b, gap FROM {feed}.cable_gap").fetchall()} for side, feed in SIDES.items()}
+    hops = {side: con.execute(f"SELECT DISTINCT line, a, b FROM {feed}.cable_hop").fetchall() for side, feed in SIDES.items()}
+    of = installations((a, b) for found in hops.values() for _, a, b in found)
+    parts = {number: {"pairs": {side: set() for side in SIDES}, "weeks": {side: set() for side in SIDES}, "lines": {side: set() for side in SIDES}} for number in of.values()}
+    for side, feed in SIDES.items():
+        for line, a, b in hops[side]:
+            parts[of[a]]["pairs"][side].add((a, b))
+            parts[of[a]]["lines"][side].add(line)
+        for a, week in con.execute(
+            f"SELECT DISTINCT a, date_diff('day', (SELECT min(date) FROM {feed}.day), date) // 7 FROM (SELECT DISTINCT a, service_id FROM {feed}.cable_hop) JOIN {feed}.service_date USING (service_id)"
+        ).fetchall():
+            parts[of[a]]["weeks"][side].add(week)
+        con.execute(f"CREATE TABLE {feed}.cable_apart (line TEXT, reason TEXT)")
+    reasons, lines = Counter(), {side: {} for side in SIDES}
+    for part in parts.values():
+        reason = judge_cable(part["pairs"], gaps, part["weeks"])
+        reasons[reason or "compared"] += 1
+        for side in SIDES:
+            for line in part["lines"][side]:
+                if lines[side].setdefault(line, reason) != reason:
+                    raise SystemExit(f"{line} runs on a cable car that is compared and on one that is not")
+        if not reason and all(len(found) == 1 for found in part["lines"].values()):
+            matched["pairs"][next(iter(part["lines"]["old"]))] = next(iter(part["lines"]["new"]))
+    for side, feed in SIDES.items():
+        rows = [(line, reason) for line, reason in sorted(lines[side].items()) if reason]
+        if rows:
+            con.executemany(f"INSERT INTO {feed}.cable_apart VALUES (?, ?)", rows)
+    print(f"cable cars by the form of the two files: {dict(sorted(reasons.items()))}")
+
+
 def load_labels(con, matched):
+    load_cable_apart(con, matched)
     joined = pages.joined_operators(con, OLD, NEW)
     con.execute("CREATE TABLE joined (agency_id TEXT, new_id TEXT)")
     for pair in joined.items():
         con.execute("INSERT INTO joined VALUES (?, ?)", pair)
     for feed in SIDES.values():
         con.execute(
-            f"CREATE TABLE {feed}.named AS SELECT line, name, CASE WHEN on_demand THEN 'on_demand' ELSE mode END AS mode, agency_id, coalesce(new_id, agency_id) AS operator_id FROM {feed}.line LEFT JOIN joined USING (agency_id)"
+            f"CREATE TABLE {feed}.named AS SELECT line, name, mode, CASE WHEN on_demand THEN 'on_demand' ELSE reason END AS apart, agency_id, coalesce(new_id, agency_id) AS operator_id "
+            f"FROM {feed}.line LEFT JOIN joined USING (agency_id) LEFT JOIN {feed}.cable_apart USING (line)"
         )
     con.execute(
         "CREATE TABLE interval_name AS "
-        + " UNION ".join(f"SELECT name, operator_id FROM {feed}.named SEMI JOIN {feed}.interval_line USING (line)" for feed in SIDES.values())
+        + " UNION ".join(f"SELECT name, operator_id FROM {feed}.named SEMI JOIN {feed}.interval_line USING (line) WHERE mode <> 'cable'" for feed in SIDES.values())
     )
+    for feed in SIDES.values():
+        con.execute(f"UPDATE {feed}.named SET apart = 'interval' WHERE apart IS NULL AND mode <> 'cable' AND (name, operator_id) IN (FROM interval_name)")
     listed = {side: defaultdict(set) for side in SIDES}
     for side, feed in SIDES.items():
         for line, name, operator in con.execute(
-            f"SELECT line, name, operator_id FROM {feed}.named ANTI JOIN interval_name USING (name, operator_id) WHERE mode NOT IN {LEFT_OUT}"
+            f"SELECT line, name, operator_id FROM {feed}.named WHERE apart IS NULL"
         ).fetchall():
             listed[side][name, operator].add(line)
     renamed, uncertain = renamed_lines(listed, matched)
@@ -99,15 +194,15 @@ def load_labels(con, matched):
     con.execute("INSERT INTO label SELECT unnest(?), unnest(?), unnest(?), unnest(?), unnest(?), unnest(?)", [list(column) for column in zip(*rows)])
     for side, feed in SIDES.items():
         keys = "name_old = n.name AND operator_old = n.operator_id" if side == "old" else "label.name = n.name AND label.operator_id = n.operator_id"
-        con.execute(f"CREATE TABLE {feed}.line_label AS SELECT line, label, mode FROM {feed}.named n JOIN label ON {keys} WHERE mode NOT IN {LEFT_OUT}")
-        con.execute(f"CREATE TABLE {feed}.left_line AS SELECT line, name, operator_id, mode FROM {feed}.named ANTI JOIN {feed}.line_label USING (line)")
+        con.execute(f"CREATE TABLE {feed}.line_label AS SELECT line, label, mode FROM {feed}.named n JOIN label ON {keys} WHERE apart IS NULL")
+        con.execute(f"CREATE TABLE {feed}.left_line AS SELECT line, name, operator_id, mode, apart FROM {feed}.named WHERE apart IS NOT NULL")
     con.execute(
         "CREATE TABLE on_demand_name AS SELECT row_number() OVER (ORDER BY name, operator_id)::INT AS label, name, operator_id FROM ("
-        + " UNION ".join(f"SELECT name, operator_id FROM {feed}.left_line WHERE mode = 'on_demand'" for feed in SIDES.values())
+        + " UNION ".join(f"SELECT name, operator_id FROM {feed}.left_line WHERE apart = 'on_demand'" for feed in SIDES.values())
         + ")"
     )
     for feed in SIDES.values():
-        con.execute(f"CREATE TABLE {feed}.on_demand_label AS SELECT line, label FROM {feed}.left_line JOIN on_demand_name USING (name, operator_id) WHERE mode = 'on_demand'")
+        con.execute(f"CREATE TABLE {feed}.on_demand_label AS SELECT line, label FROM {feed}.left_line JOIN on_demand_name USING (name, operator_id) WHERE apart = 'on_demand'")
     print(f"{len(renamed)} lines have another name or operator number in the new year, {len(uncertain)} names exist in one year only and may be another line under a new name")
 
 
@@ -218,7 +313,7 @@ def load_platforms(con, work, feed):
         GROUP BY ALL
         """
     )
-    con.execute(f"CREATE TABLE {feed}.left_out AS SELECT DISTINCT stop_number, mode FROM {feed}.departure JOIN {feed}.left_line USING (line)")
+    con.execute(f"CREATE TABLE {feed}.left_out AS SELECT DISTINCT stop_number, mode, apart FROM {feed}.departure JOIN {feed}.left_line USING (line)")
     con.execute(
         f"""
         CREATE TABLE {feed}.left_platform AS
@@ -316,9 +411,11 @@ def stop_positions(con):
 def left_out(con, operators):
     not_compared, on_demand = defaultdict(dict), defaultdict(dict)
     for side, feed in SIDES.items():
-        for stop, mode in con.execute(f"SELECT stop_number, mode FROM {feed}.left_out WHERE mode <> 'on_demand'").fetchall():
-            not_compared[stop].setdefault(mode, {"mode": mode, "old": False, "new": False})[side] = True
-        for stop, name, operator in con.execute(f"SELECT DISTINCT stop_number, name, operator_id FROM {feed}.departure JOIN {feed}.left_line USING (line) WHERE mode = 'on_demand'").fetchall():
+        for stop, mode, reason in con.execute(f"SELECT stop_number, mode, apart FROM {feed}.left_out WHERE apart <> 'on_demand'").fetchall():
+            entry = not_compared[stop].setdefault(mode, {"mode": mode, "old": False, "new": False, "reasons": []})
+            entry[side] = True
+            entry["reasons"] = sorted({*entry["reasons"], reason})
+        for stop, name, operator in con.execute(f"SELECT DISTINCT stop_number, name, operator_id FROM {feed}.departure JOIN {feed}.left_line USING (line) WHERE apart = 'on_demand'").fetchall():
             entry = {"name": name, "operator": operators["new"].get(operator) or operators["old"].get(operator), "old": None, "new": None}
             on_demand[stop].setdefault((name, operator), entry)[side] = all_day_types({})
         rows = con.execute(f"SELECT stop_number, name, operator_id, day_type, normal FROM {feed}.on_demand_line_normal JOIN on_demand_name USING (label)").fetchall()
@@ -521,8 +618,24 @@ def find_period(days, dates, level, size):
     middle = lower_middle([n for part in outside for _, n in part])
     if 2 * abs(middle - level) >= abs(size):
         return None
-    first, last = (str(block[0][0]) if start else None), (str(block[-1][0]) if end < len(days) else None)
-    return {"from": first, "to": last, "outside": middle} if holds else {"pause": [first, last], "outside": middle}
+    as_outside = lambda part: [str(date) for date, n in part if 2 * abs(n - level) < abs(size)]
+    if not holds:
+        pause = as_outside(block)
+        return {"pause": [pause[0], pause[-1]], "holds_until": str(days[start - 1][0]), "holds_from": str(days[end][0]), "outside": middle}
+    earlier, later = as_outside(days[:start]), as_outside(days[end:])
+    if start and not earlier or end < len(days) and not later:
+        return None
+    return {
+        "from": str(block[0][0]) if start else None,
+        "to": str(block[-1][0]) if end < len(days) else None,
+        "outside_until": earlier[-1] if start else None,
+        "outside_from": later[0] if end < len(days) else None,
+        "outside": middle,
+    }
+
+
+def holds_nearly_always(held, dates):
+    return dates - held <= CONTRADICTING_SHARE * dates
 
 
 def change_period(old, new, before, after, net):
@@ -548,7 +661,7 @@ def change_periods(con, totals, net, change, lines_of):
     wanted = [(stop, day_type) for stop, found in change.items() if not any("incomplete" in line for line in lines_of[stop]) for day_type, n in found.items() if n]
     con.execute("CREATE TEMP TABLE stated (stop_number INT, day_type TEXT)")
     con.execute("INSERT INTO stated SELECT unnest(?), unnest(?)", [list(column) for column in zip(*wanted)] if wanted else [[], []])
-    periods = defaultdict(dict)
+    periods, unmentioned = defaultdict(dict), Counter()
     for canton, in con.execute("SELECT DISTINCT canton FROM on_map ORDER BY 1").fetchall():
         days = {side: defaultdict(list) for side in SIDES}
         counted = {side: defaultdict(dict) for side in SIDES}
@@ -567,12 +680,14 @@ def change_periods(con, totals, net, change, lines_of):
                 if lower_middle([n for _, n in values]) != normal:
                     raise SystemExit(f"{stop} {day_type}: the days of the {side} timetable do not have the median {normal}")
             found = change_period(old, new, before, after, net[stop][day_type])
-            if "side" in found or found["holds"][0] < found["holds"][1]:
+            if "side" in found or not holds_nearly_always(*found["holds"]):
                 periods[stop][day_type] = found
+            elif found["holds"][0] < found["holds"][1]:
+                unmentioned[day_type] += 1
     con.execute("DROP TABLE stated")
     for day_type in pages.DAY_TYPES:
         kinds = Counter((found[day_type].get("side", "no single period"), change[stop][day_type] < 0) for stop, found in periods.items() if day_type in found)
-        print(f"{day_type}: changes that do not hold all year: " + ", ".join(f"{side} {'fewer' if fewer else 'more'} {n}" for (side, fewer), n in sorted(kinds.items())))
+        print(f"{day_type}: changes that do not hold all year: " + ", ".join(f"{side} {'fewer' if fewer else 'more'} {n}" for (side, fewer), n in sorted(kinds.items())) + f", not mentioned because at most {CONTRADICTING_SHARE:.0%} of the dates differ {unmentioned[day_type]}")
     return periods
 
 
@@ -763,6 +878,9 @@ def check_stop_files(documents):
         found = pages.problems(validator, document) if name.startswith("stops/") else []
         if found:
             raise SystemExit(f"{name} does not follow its contract: {found[:5]}")
+        for stop in document["stops"] if name.startswith("stops/") else ():
+            if any("side" not in period and holds_nearly_always(*period["holds"]) for period in stop.get("period", {}).values()):
+                raise SystemExit(f"{name} does not follow its contract: {stop['name']} has a period for a change that holds on nearly all dates: {stop['period']}")
 
 
 def incomplete_operators(con, stops, lines_of, change):
@@ -790,8 +908,8 @@ def report(con, stops, lines, lines_of, totals, means, net, change, uneven, move
     idle = [stop for stop in stops if not any(totals[side].get(stop) for side in SIDES)]
     print(f"stops with a call but without a departure on a normal day in either year: {len(idle)}")
     for feed in SIDES.values():
-        left = con.execute(f"SELECT mode, count(*) FROM {feed}.left_line GROUP BY ALL ORDER BY ALL").fetchall()
-        intervals = con.execute(f"SELECT name, mode FROM {feed}.left_line WHERE mode NOT IN {LEFT_OUT} ORDER BY ALL").fetchall()
+        left = con.execute(f"SELECT apart, count(*) FROM {feed}.left_line GROUP BY ALL ORDER BY ALL").fetchall()
+        intervals = con.execute(f"SELECT name, mode FROM {feed}.left_line WHERE apart = 'interval' ORDER BY ALL").fetchall()
         alone = con.execute(f"SELECT count(DISTINCT stop_number) FROM {feed}.departure ANTI JOIN {feed}.platform USING (stop_number)").fetchone()[0]
         print(f"{feed} lines left out: {dict(left)}, of other modes because of interval service {intervals}, stops with such lines only {alone}")
     comparable = [stop for stop in stops if not any("incomplete" in line for line in lines_of[stop])]
@@ -831,12 +949,16 @@ def choose_dates(con):
         con.execute(
             f"""
             CREATE TABLE {feed}.off AS
-            WITH expected AS (SELECT bfs, day_type, sum(normal)::INT AS normal FROM {feed}.line_normal JOIN on_map USING (stop_number) GROUP BY ALL),
+            WITH cable AS (SELECT DISTINCT label FROM {feed}.line_label WHERE mode = 'cable'),
+            expected AS (
+              SELECT bfs, day_type, sum(normal)::INT AS normal, coalesce(sum(normal) FILTER (label IN (FROM cable)), 0)::INT AS cable_normal
+              FROM {feed}.line_normal JOIN on_map USING (stop_number) GROUP BY ALL
+            ),
             seen AS (
-              SELECT bfs, day_type, date, sum(abs(n - normal) - normal)::INT AS off
+              SELECT bfs, day_type, date, sum(abs(n - normal) - normal)::INT AS off, coalesce(sum(abs(n - normal) - normal) FILTER (label IN (FROM cable)), 0)::INT AS cable_off
               FROM {feed}.line_date JOIN {feed}.line_normal USING (stop_number, label, day_type) JOIN on_map USING (stop_number) GROUP BY ALL
             )
-            SELECT bfs, day_type, date, dayofyear(date) AS place_in_year, coalesce(normal, 0) + coalesce(off, 0) AS distance
+            SELECT bfs, day_type, date, dayofyear(date) AS place_in_year, coalesce(normal, 0) + coalesce(off, 0) AS distance, coalesce(cable_normal, 0) + coalesce(cable_off, 0) AS cable_distance
             FROM (SELECT DISTINCT bfs, canton FROM on_map) JOIN {feed}.day USING (canton)
             LEFT JOIN expected USING (bfs, day_type) LEFT JOIN seen USING (bfs, day_type, date)
             """
@@ -844,7 +966,7 @@ def choose_dates(con):
         con.execute(
             f"""
             CREATE TABLE {feed}.common_day AS
-            SELECT date, any_value(day_type) AS day_type, any_value(place_in_year) AS place_in_year, sum(distance)::BIGINT AS distance
+            SELECT date, any_value(day_type) AS day_type, any_value(place_in_year) AS place_in_year, sum(distance - cable_distance)::BIGINT AS distance
             FROM {feed}.off WHERE date NOT IN ({left_out}) GROUP BY date
             HAVING count(DISTINCT day_type) = 1 AND count(*) = (SELECT count(DISTINCT bfs) FROM on_map)
             """
@@ -867,7 +989,7 @@ def choose_dates(con):
         if changed:
             raise SystemExit(f"{day_type}: the clocks change on the chosen date {changed}, the night has an hour more or less")
         dates[day_type] = {side: str(best[side]) for side in SIDES}
-        print(f"{day_type}: {best['old']} and {best['new']}, {best['distance']} departures away from the normal days of all municipalities")
+        print(f"{day_type}: {best['old']} and {best['new']}, {best['distance']} departures away from the normal days of all municipalities, cable cars not counted")
     if dates.keys() != set(pages.DAY_TYPES):
         raise SystemExit(f"no pair of dates in one season for {set(pages.DAY_TYPES) - dates.keys()}")
     for side, feed in SIDES.items():
@@ -1033,32 +1155,33 @@ def finish(found, board, linked_from, closed):
     )
 
 
-def linked_paths(ride, first, trips, links, again):
+def linked_paths(ride, line, first, trips, links, again):
     bfs, t, shift, date = ride
     paths, seen = [], {t}
 
-    def follow(trip, calls, begin_s):
+    def follow(trip, calls, line_at, begin_s):
         following = [other for other in links.get((trip, date), ()) if other not in seen]
         if not following:
-            paths.append(calls)
+            paths.append((calls, line_at))
             return
         for other in following:
             if other in seen:
-                paths.append(calls)
+                paths.append((calls, line_at))
                 continue
             seen.add(other)
-            start_s, other_calls = trips[other]
+            start_s, other_line, other_calls = trips[other]
             limit = again.get((bfs, other, shift), math.inf)
             added = [(stop, start_s + arr - begin_s, alight, start_s + dep - begin_s) for seq, stop, arr, dep, _, alight in other_calls if seq < limit]
             if added and added[0][0] == calls[-1][0] and calls[-1][2] >= added[0][2]:
                 added = added[1:]
+            reached_on = line_at + [(len(calls), other_line)] if added else line_at
             if limit < math.inf:
-                paths.append(calls + added)
+                paths.append((calls + added, reached_on))
             else:
-                follow(other, calls + added, begin_s)
+                follow(other, calls + added, reached_on, begin_s)
 
     begin_s, found = first
-    follow(t, found, begin_s)
+    follow(t, found, [(0, line)], begin_s)
     return paths
 
 
@@ -1091,7 +1214,7 @@ def collect_patterns(con, side, feed, canton, shapes, home, result):
         for board, minutes in by_board.items():
             pattern = finish(found, board, None, ())
             if pattern:
-                result[bfs].add(side, line, pattern, day_type, minutes)
+                result[bfs].add(side, line, (*pattern, ()), day_type, minutes)
     rides = con.execute(
         f"SELECT bfs, t, seq, shift, day_type, date, shape, start_s, copy_from FROM {feed}.ride JOIN {feed}.shape_of USING (t) WHERE canton = ? AND goes_on ORDER BY ALL", [canton]
     ).fetchall()
@@ -1111,7 +1234,7 @@ def collect_patterns(con, side, feed, canton, shapes, home, result):
     for from_t, to_t, date in con.execute("SELECT from_t, to_t, date FROM reached ORDER BY ALL").fetchall():
         links[from_t, date].append(to_t)
     trips = {
-        t: (start_s, shapes[shape][1])
+        t: (start_s, *shapes[shape])
         for t, start_s, shape in con.execute(f"SELECT DISTINCT t, start_s, shape FROM reached JOIN {feed}.shape_of ON t = to_t").fetchall()
     }
     again = {
@@ -1123,12 +1246,13 @@ def collect_patterns(con, side, feed, canton, shapes, home, result):
         begin, found, board = part(calls, seq, shift, start_s, home[bfs], copy_from)
         minute = (start_s + begin - 86400 * shift) // 60
         reached = set()
-        for number, path in enumerate(linked_paths((bfs, t, shift, date), (start_s + begin, found), trips, links, again)):
+        for number, (path, line_at) in enumerate(linked_paths((bfs, t, shift, date), line, (start_s + begin, found), trips, links, again)):
             closed = {i for i, (stop, *_) in enumerate(path) if number and (i < len(found) or stop in reached)}
             reached |= {stop for i, (stop, _, alight, _) in enumerate(path) if i and alight}
             pattern = finish(path, board, len(found) - 1, closed)
             if pattern:
-                result[bfs].add(side, line, pattern, day_type, [minute])
+                numbers = tuple((position, result[bfs].number(reached_on)) for position, reached_on in line_at if position < len(pattern[0])) if pattern[4] is not None else ()
+                result[bfs].add(side, line, (*pattern, numbers), day_type, [minute])
 
 
 def arrival_part(calls, start_s, shift, copy_from):
@@ -1251,7 +1375,7 @@ def collect_arrivals(con, side, feed, canton, shapes, home, result):
 
 def destinations(patterns):
     found = defaultdict(set)
-    for (side, _, calls, _, board, no_alight, _, _), departures in patterns.found.items():
+    for (side, _, calls, _, board, no_alight, *_), departures in patterns.found.items():
         reached = {stop for position, stop in enumerate(calls) if position > board[0] and position not in no_alight}
         for day_type, minutes in departures.items():
             if minutes:
@@ -1361,12 +1485,12 @@ def departures_sorted(departures):
 def place_document(bfs, days, unusual, patterns, stops, elsewhere, names, other, moved):
     used = {}
     listed = []
-    for (side, line, calls, minutes, board, no_alight, linked_from, wait), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:6], item[0][6] or 0, item[0][7])):
+    for (side, line, calls, minutes, board, no_alight, linked_from, wait, line_at), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:6], item[0][6] or 0, item[0][7:])):
         checked_times(bfs, names[list(patterns.lines)[line][0]], calls, minutes, wait)
         entry = {"side": side, "line": line, "calls": [used.setdefault(stop, len(used)) for stop in calls], "minutes": minutes, "board": board}
         entry |= {"no_alight": no_alight} if no_alight else {}
         entry |= {"wait": wait} if wait else {}
-        entry |= {"linked_from": linked_from} if linked_from is not None else {}
+        entry |= {"linked_from": linked_from, "line_at": line_at} if linked_from is not None else {}
         listed.append({**entry, **departures_sorted(departures)})
     lines = [{**names[label], "mode": mode} for label, mode in patterns.lines]
     other_dates = [[used[stop], day_type, old, new] for stop, day_type, old, new in other]
@@ -1586,7 +1710,112 @@ def load_change_times(con, files, spill):
             raise SystemExit(f"{feed}: several times to change between the same stops: {several}")
 
 
-def change_document(con, default, stops, elsewhere, met):
+def pair_rows(files, name):
+    with zipfile.ZipFile(files[name]["path"]) as archive:
+        members = {member.rsplit("/", 1)[-1]: member for member in archive.namelist()}
+        lines, pairs = (archive.read(member).decode("utf-8").splitlines() for member in checked_members(archive, [members["LINIE"], members["UMSTEIGL"]], PAIR_BYTES))
+        names = {f"#{row[:7]}": row[12:].strip() for row in lines if row[8:12] == "N T "}
+    rows = []
+    for number, text in enumerate(pairs):
+        found = PAIR_ROW.match(text)
+        if not found:
+            raise SystemExit(f"{name}: UMSTEIGL has a row of another form: {text}")
+        stop, *sides, minutes = (value.strip() for value in found.groups())
+        for side, (operator, category, line, direction) in zip(("from", "to"), (sides[:4], sides[4:])):
+            rows.append((number, int(stop), side, operator, category, None if line == "*" else names.get(line, line), DIRECTIONS.get(direction), int(minutes) * 60))
+    return rows
+
+
+def load_pair_times(con, work, files):
+    con.execute("CREATE TABLE pair_row (file TEXT, number INT, stop_number INT, side TEXT, operator TEXT, category TEXT, name TEXT, direction TEXT, seconds INT)")
+    for side, name in zip(SIDES, CHANGE_TIME_FILES):
+        con.executemany("INSERT INTO pair_row VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [(side, *row) for row in pair_rows(files, name)])
+    for feed in SIDES.values():
+        base = quoted(work / feed)
+        con.execute(
+            f"""
+            CREATE TABLE {feed}.line_at_stop AS
+            WITH wanted AS (SELECT DISTINCT stop_number FROM pair_row SEMI JOIN on_map USING (stop_number)),
+            passing AS (
+              SELECT t, stop_number, lag(stop_number) OVER trip AS before, lead(stop_number) OVER trip AS after
+              FROM {feed}.call SEMI JOIN (SELECT DISTINCT t FROM {feed}.call SEMI JOIN wanted USING (stop_number)) USING (t) WINDOW trip AS (PARTITION BY t ORDER BY seq)
+            )
+            SELECT stop_number, label, lpad(r.agency_id, 6, '0') AS operator, route_desc AS category, route_short_name AS name, direction_id::TEXT AS direction,
+                   list(DISTINCT before) FILTER (before IS NOT NULL) AS before, list(DISTINCT after) FILTER (after IS NOT NULL) AS after
+            FROM passing SEMI JOIN wanted USING (stop_number) JOIN {feed}.trip USING (t) JOIN {feed}.line_label USING (line)
+            JOIN '{base}/trips.parquet' USING (trip_id) JOIN '{base}/routes.parquet' r ON r.route_id = trip.route_id GROUP BY ALL
+            """
+        )
+
+
+def pair_times(con, file, feed):
+    found = defaultdict(list)
+    for number, side, stop, label, whole, direction, seconds, before, after in con.execute(
+        f"""
+        SELECT number, side, p.stop_number, label, p.name IS NULL, p.direction, seconds, flatten(list(before)), flatten(list(after))
+        FROM pair_row p JOIN {feed}.line_at_stop l ON l.stop_number = p.stop_number AND l.operator = p.operator AND l.category = p.category
+          AND (p.name IS NULL OR l.name IN (p.name, p.category || p.name)) AND (p.direction IS NULL OR l.direction = p.direction)
+        WHERE file = ? GROUP BY ALL ORDER BY ALL
+        """,
+        [file],
+    ).fetchall():
+        beside = None if direction is None else tuple(sorted(set((before if side == "from" else after) or ())))
+        if beside != ():
+            found[number, side].append((stop, label, beside, whole, seconds))
+    rows = con.execute("SELECT DISTINCT number, stop_number FROM pair_row SEMI JOIN on_map USING (stop_number) WHERE file = ? ORDER BY ALL", [file]).fetchall()
+    times = defaultdict(list)
+    for number, stop in rows:
+        for (_, one, coming, whole_one, seconds), (_, other, going, whole_other, _) in product(found[number, "from"], found[number, "to"]):
+            times[stop, one, other, coming, going].append((whole_one + whole_other, seconds))
+    for key, values in times.items():
+        nearest = {seconds for rank, seconds in values if rank == min(values)[0]}
+        if len(nearest) > 1:
+            raise SystemExit(f"{feed}: several times to change for the same lines: {key} {sorted(nearest)}")
+        times[key] = nearest.pop()
+    both = defaultdict(set)
+    for stop, one, other, *sides in times:
+        both[stop, one, other].add(tuple(sides))
+    mixed = [key for key, forms in both.items() if len({(coming is None, going is None) for coming, going in forms}) > 1]
+    if mixed:
+        raise SystemExit(f"{feed}: times to change for the same lines with and without a direction: {mixed[:5]}")
+    for (stop, one, other), forms in both.items():
+        taken = Counter(beside for coming, going in forms for beside in product(coming or (None,), going or (None,)))
+        if max(taken.values()) > 1:
+            raise SystemExit(f"{feed}: the stops before and after do not tell the directions apart: {stop} {one} {other}")
+    unused = sum(not (found[number, "from"] and found[number, "to"]) for number, _ in rows)
+    print(f"{feed}: {len(rows)} rows of the {file} file with a time to change between two lines at a stop of the map, {unused} of them for lines that do not call there, {len(times)} pairs of lines")
+    return times
+
+
+def line_pairs(con, names, place, own, default):
+    times = {"old": pair_times(con, "old", OLD), "new": pair_times(con, "new", NEW)}
+    known = {key[:3] for key in times["old"]}
+    assumed = {key: seconds for key, seconds in pair_times(con, "new", OLD).items() if key[:3] not in known}
+    times["old"] |= assumed
+    calling = defaultdict(lambda: defaultdict(set))
+    for feed in SIDES.values():
+        for stop, label in con.execute(f"SELECT DISTINCT stop_number, label FROM {feed}.line_at_stop").fetchall():
+            calling[stop][names[label]["name"], names[label]["operator"]].add(label)
+    lines, rows = {}, []
+    for key in sorted(times["old"].keys() | times["new"].keys(), key=lambda key: (place[key[0]], *key[1:3], key[3] or (), key[4] or ())):
+        stop, *labels, coming, going = key
+        seconds = {side: found.get(key) for side, found in times.items()}
+        if all(value in (None, usual) for value, usual in zip(seconds.values(), own.get(stop, (default, default)))):
+            continue
+        ends = [(names[label]["name"], names[label]["operator"]) for label in labels]
+        if any(len(calling[stop][end]) > 1 for end in ends):
+            raise SystemExit(f"two lines with the same name and operator stop at {stop}: {ends}")
+        beside = {word: sorted(place[other] for other in found if other in place) for word, found in (("coming_from", coming), ("going_to", going)) if found is not None}
+        if all(beside.values()):
+            rows.append({"stop": place[stop], "from": lines.setdefault(ends[0], len(lines)), "to": lines.setdefault(ends[1], len(lines)), **seconds, **beside, **({"assumed": "old"} if key in assumed else {})})
+    print(
+        f"time to change between two lines: {len(rows)} pairs at {len({row['stop'] for row in rows})} stops, {sum('assumed' in row for row in rows)} of them with the time of the new file for both years, "
+        f"{sum(row['old'] is not None and row['new'] is None for row in rows)} only in the old and {sum(row['new'] is not None and row['old'] is None for row in rows)} only in the new year"
+    )
+    return [list(line) for line in lines], rows
+
+
+def change_document(con, default, stops, elsewhere, met, names):
     abroad = []
     place = {number: stop["index"] for number, stop in stops.items()}
     for number in sorted(met - stops.keys()):
@@ -1606,7 +1835,9 @@ def change_document(con, default, stops, elsewhere, met):
         f"time to change: {default} s where the file has no value, {len(own)} stops with another value, {sum(old != new for _, old, new in own)} of them not the same in both years, "
         f"{len(walks)} walks, {sum(old is None for *_, old, new in walks)} only in the new and {sum(new is None for *_, old, new in walks)} only in the old file"
     )
-    return {"default": default, "default_source": CHANGE_TIME_SOURCE, "elsewhere": abroad, "stops": own, "walks": walks}
+    numbers = {index: number for number, index in place.items()}
+    lines, pairs = line_pairs(con, names, place, {numbers[index]: seconds for index, *seconds in own}, default)
+    return {"default": default, "default_source": CHANGE_TIME_SOURCE, "elsewhere": abroad, "stops": own, "walks": walks, "pair_lines": lines, "line_pairs": pairs}
 
 
 def feature(properties, shapes):
@@ -1777,6 +2008,7 @@ def run(arguments):
         pages.load_days(con, feed, infos[feed])
         pages.check_holidays(con, arguments.work, feed, infos[feed], codes)
         pages.load_calls(con, arguments.work, feed, "SELECT bfs FROM place")
+        pages.expand_cable_intervals(con, arguments.work, feed)
         pages.load_departures(con, feed)
         pages.load_repeated(con, feed)
         say(f"{feed} loaded")
@@ -1822,9 +2054,10 @@ def run(arguments):
         print("no borders, because --borders is not given")
     default = default_change_time(files)
     load_change_times(con, files, spill)
+    load_pair_times(con, arguments.work, files)
     elsewhere = {stop["stop_number"]: stop for stop in abroad + nowhere}
     met = write_places(con, staging, stops, elsewhere, municipalities, checked, days, unusual, moves_of_lines(moves), say)
-    pages.write(staging / "changes.json", change_document(con, default, stops, elsewhere, met))
+    pages.write(staging / "changes.json", change_document(con, default, stops, elsewhere, met, line_names(con, pages.operator_names(con, OLD, NEW))))
     con.close()
     replace_folder(arguments.target, staging)
     shutil.rmtree(spill)

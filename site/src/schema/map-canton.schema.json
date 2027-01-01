@@ -35,8 +35,8 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["mode", "old", "new"],
-              "properties": {"mode": {"enum": ["rail", "tram", "bus", "ship", "cable", "other"]}, "old": {"type": "boolean"}, "new": {"type": "boolean"}}
+              "required": ["mode", "old", "new", "reasons"],
+              "properties": {"mode": {"enum": ["rail", "tram", "bus", "ship", "cable", "other"]}, "old": {"type": "boolean"}, "new": {"type": "boolean"}, "reasons": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["one_year", "season", "stops", "continuous", "interval"]}}}
             }
           },
           "on_demand": {
@@ -97,12 +97,41 @@
         "from": {"$ref": "#/$defs/date_or_none"},
         "to": {"$ref": "#/$defs/date_or_none"},
         "pause": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}},
+        "outside_until": {"$ref": "#/$defs/date_or_none"},
+        "outside_from": {"$ref": "#/$defs/date_or_none"},
+        "holds_until": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"},
+        "holds_from": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"},
         "outside": {"type": "integer", "minimum": 0}
       },
       "oneOf": [
-        {"required": ["side", "from", "to", "outside"], "not": {"required": ["pause"]}, "anyOf": [{"properties": {"from": {"type": "string"}}}, {"properties": {"to": {"type": "string"}}}]},
-        {"required": ["side", "pause", "outside"], "not": {"anyOf": [{"required": ["from"]}, {"required": ["to"]}]}},
-        {"not": {"anyOf": [{"required": ["side"]}, {"required": ["from"]}, {"required": ["to"]}, {"required": ["pause"]}, {"required": ["outside"]}]}}
+        {
+          "required": ["side", "from", "to", "outside_until", "outside_from", "outside"],
+          "not": {"anyOf": [{"required": ["pause"]}, {"required": ["holds_until"]}, {"required": ["holds_from"]}]},
+          "allOf": [
+            {"anyOf": [{"properties": {"from": {"type": "string"}, "outside_until": {"type": "string"}}}, {"properties": {"from": {"type": "null"}, "outside_until": {"type": "null"}}}]},
+            {"anyOf": [{"properties": {"to": {"type": "string"}, "outside_from": {"type": "string"}}}, {"properties": {"to": {"type": "null"}, "outside_from": {"type": "null"}}}]},
+            {"anyOf": [{"properties": {"from": {"type": "string"}}}, {"properties": {"to": {"type": "string"}}}]}
+          ]
+        },
+        {
+          "required": ["side", "pause", "holds_until", "holds_from", "outside"],
+          "not": {"anyOf": [{"required": ["from"]}, {"required": ["to"]}, {"required": ["outside_until"]}, {"required": ["outside_from"]}]}
+        },
+        {
+          "not": {
+            "anyOf": [
+              {"required": ["side"]},
+              {"required": ["from"]},
+              {"required": ["to"]},
+              {"required": ["pause"]},
+              {"required": ["outside"]},
+              {"required": ["outside_until"]},
+              {"required": ["outside_from"]},
+              {"required": ["holds_until"]},
+              {"required": ["holds_from"]}
+            ]
+          }
+        }
       ]
     },
     "date_or_none": {"anyOf": [{"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"}, {"type": "null"}]},

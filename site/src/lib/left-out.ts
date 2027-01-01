@@ -1,12 +1,23 @@
 import { MODE } from "./labels.ts";
 import { number } from "./format.ts";
-import type { CantonStop, LeftOutSides } from "./map-types.ts";
+import type { CantonStop, LeftOutSides, Reason } from "./map-types.ts";
 import type { DayType } from "./types.ts";
+
+function reasonText(reason: Reason, year: number): string {
+  const texts: Record<Reason, string> = {
+    one_year: `Sie steht nur in der Datei für ${year}.`,
+    season: "In einer der beiden Dateien fehlt sie 13 Wochen oder länger.",
+    stops: "Die beiden Dateien nennen andere Halte oder Richtungen.",
+    continuous: "Nur eine der beiden Dateien nennt jede Minute eine Fahrt.",
+    interval: "Die Datei nennt einen Takt statt der Zeiten.",
+  };
+  return texts[reason];
+}
 
 export function leftOutTexts({ not_compared = [], on_demand = [] }: CantonStop, years: readonly [number, number]): string[] {
   const only = ({ old, new: now }: LeftOutSides) => (old && now ? "" : `, nur ${old ? years[0] : years[1]}`);
   return [
-    ...not_compared.map((one) => `${one.mode === "other" ? "Anderes Verkehrsmittel" : MODE[one.mode]}, noch nicht verglichen${only(one)}`),
+    ...not_compared.map(({ mode, reasons, old }) => [`${mode === "other" ? "Anderes Verkehrsmittel" : MODE[mode]}, nicht verglichen.`, ...reasons.map((reason) => reasonText(reason, old ? years[0] : years[1]))].join(" ")),
     ...on_demand.map((one) => `Rufbus ${one.name}, auf Bestellung, nicht mitgezählt${only({ old: one.old !== null, new: one.new !== null })}`),
   ];
 }

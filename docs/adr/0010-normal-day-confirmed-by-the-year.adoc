@@ -32,6 +32,7 @@ Measured on the final timetables of 2026 and 2027, 24,866 stops with departures 
 * The number shown for a day type is the median over its dates. Dates without a departure count as zero.
 * A change is stated only if the mean over all dates moves in the same direction by at least half of the change of the median. Departures moved to a neighbouring stop are taken off both first.
 * If the year does not confirm the change, or if only the mean moves by one or more, the stop is uneven. It is not called a loss or a gain. Both means are shown.
+* The same rule holds for every sum of stops: a municipality, a canton, the country. The change of the sum of the medians is stated only if the sum with the yearly means of the uneven stops, in place of their medians, confirms it. Otherwise the sum is uneven, and both yearly sums are shown. Lenk falls from 2,527 to 1,625 departures a weekday by the medians, because one cable car runs for about half of the year. By the yearly sums it goes from 2,099.8 to 2,074.4, so no loss is stated.
 * The number of uneven stops is published with every comparison.
 * The mean is the plain one: all departures divided by the number of dates. Tables keep the total and the number of dates, and get the median.
 * A change that does not hold on all dates says so. It gets the number of dates on which it holds, and the dates from and to if one period describes it. See below.
@@ -48,7 +49,11 @@ A period is stated if all three limits are kept:
 
 If the new year has no such period, the same test is made on the old year against the new normal day. A stop that got its buses in September of the old year is not new. Its period has the dates of the old year.
 
-If neither year has a period, only the number of dates is given. The median outside is always shown with a period, because it can differ from the old number. No cause is given: the timetable does not tell a closure from a season.
+If neither year has a period, only the number of dates is given, and only if the change misses more than 2 % of them. A change on 249 of 250 dates holds, and nothing is said about the one date.
+
+Each edge of a period is given as two dates: the last one on one side and the first one on the other. Both are dates of that day type in the timetable, with the number that is stated. They need not be next to each other. A public holiday is never an edge. A date in the school holidays with fewer trips in both years is not named as a date with the number outside.
+
+The median outside is always shown with a period, because it can differ from the old number. No cause is given: the timetable does not tell a closure from a season.
 
 Length of the part outside in days, for the cases that one period describes with at most 2 % contradicting dates and the old number outside. Measured on the final timetables of 2026 and 2027, 15,984 of 16,607 stated changes:
 
@@ -66,13 +71,63 @@ Length of the part outside in days, for the cases that one period describes with
 
 Of the 51 weekday gains with 29 to 42 days, 50 have their gap in the school holidays of July and August. From 43 days on, one is left.
 
+=== What is counted
+
+*A day starts at 04:29.* A departure at 00:15 belongs to the day before. The cut was taken as the emptiest minute at the stops of BE, SG, TG and ZH in the timetable for 2026. Over all Swiss stops 04:12 is emptier: 43 departures a date against 62 at 04:29 in 2026, 44 against 57 in 2027. The cut stays, because it is the same in both years and every page uses it.
+
+*Day types.* Monday to Friday, Saturday, Sunday. A public holiday from Monday to Saturday belongs to none of them and is left out, in the canton of the stop. A holiday on a Sunday stays a Sunday. 24 and 31 December stay in.
+
+*Source of the holidays.* The list per canton is written by hand in `audit/preview_pages.py`. It was not compared with an official list. It says on which dates the timetable runs like on a Sunday, and that can differ from the law: Good Friday is not in the list of Ticino and Valais. Each run tests the list against the file, for every canton and both years. A date from Monday to Friday must be in the list exactly if its departures lie nearer to the Sundays than to the weekdays of the 21 days around it. Otherwise the run stops. Three days after the end of the season in Obwalden are the only exception, in both years.
+
+*Departures.* A stop counts a call if passengers may get on and may get off at a later call of the same trip. The last call of a trip is an arrival. If the vehicle turns and goes back as the next trip of the line, the stop has one departure, that of the next trip.
+
+*Rides over such a link.* If the file says that passengers can stay seated, the ride goes on. Stops already reached are not listed a second time, and the ride ends where the vehicle comes back to the municipality it was boarded in. So nobody is told to ride to the terminus and back.
+
+*Identical trips count once.* Two trips of a line name are the same chance to leave if, from a stop on, they have the same stops, times and rights to get on and off on the same date. Per date, 630 departures in 2026 and 1,952 in 2027 are such copies. 1,141 of those in 2027 are line 217 of PostAuto. If one copy lets passengers get on and the other does not, the right counts for both, but only if the copy runs on all dates of the other. At five calls in each year it does not, and they stay apart.
+
+*Same last stops from different starts.* Two buses of line 311, 342, 621, 411 or 613 come from different places and run the last stops at the same minute. Each of these stops counts one departure, and the stops before count both. For a passenger at that stop it is one chance to leave. The price: two vehicles with more seats look like one, and if one of them is cut, the shared stops show no loss. The rule is the same in both years.
+
+*Left out.* Buses on demand (route type 715) run only when ordered. Their stops show them apart, without a comparison. Taxis (route type 1500, six lines in each year) have fixed times in the file and are counted. Lines with intervals instead of times are not compared, except for cable cars.
+
+=== Cable cars
+
+The file for 2026 lists every departure of a cable car as a trip. The file for 2027 writes most of them as an interval: first departure, last departure, seconds between them. Both say the same. The intervals are written out as trips, and the end of an interval is a departure. That was measured: for 993 of the 1,707 intervals the 2026 file has departures with the same start and the same interval between the same two stops. In 882 cases its last departure is at the end of the 2027 interval, in 5 it is one interval earlier.
+
+An installation is a group of stops joined by trips of cable cars, whoever the operator is. It is compared if the form of the two files allows it. The size of the change plays no part. It is not compared in four cases:
+
+[cols="1,4,1"]
+|===
+|Reason |Form |Installations
+
+|one_year |Only one file has it. Operators joined or left the collection, so this is no proof that it opened or closed. |13
+|continuous |One file has a departure every minute, the other a timetable, between the same two stops. |2
+|stops |The two files do not name the same connections between two stops, for example because one leaves out a stop on the way or a direction. |9
+|season |For 13 weeks in a row or longer only one file has departures. The timetable does not tell a closure from a season that was not delivered. |12
+|===
+
+254 installations are compared. 13 weeks is a trial limit. It is the 90 days that other operators get above.
+
+The example dates are chosen without the departures of cable cars. Some installations have more than 1,000 departures a day and would decide alone which date is usual. The price: the dates fall into the weeks in spring in which some installations are serviced.
+
+The counts in the sections above and under "What would change it" were measured without cable cars.
+
+=== The time to change
+
+* The file gives a time per stop. Where it has none, 2 minutes count, the https://www.tp-info.ch/sites/default/files/2023-03/datenmanagement_umsteigezeit_transfertzeit_ski_v.0.3_de.pdf[documented standard].
+* Some pairs of lines have a time of their own at a stop, longer or shorter. It goes before the time of the stop. A row for one line goes before a row for all lines of an operator.
+* GTFS cannot express that rule. It lists only single pairs of trips that are affected, in 2027 only. So the rows come from `UMSTEIGL` in the HRDF file of each year.
+* The HRDF file for 2026 is dated 23 May 2025, before the final timetable. Where only the file for 2027 has a time for two lines, it counts for 2026 too. This is an assumption. Without it, a row that was added to the file would look like a lost connection.
+* Times per pair of operators (`UMSTEIGV`) and guaranteed connections are not used.
+
 == Consequences
 
 * 214 of 2,270 losses and 291 of 4,825 gains on weekdays are not stated any more. 1,285 stops (5.2 %) are uneven.
+* With cable cars, the change of 121 municipalities and of 4 cantons is not confirmed by the year on weekdays. In 78 more municipalities the medians add up to the same number, but the yearly sums differ by one or more. The change of the country is stated on all three day types.
 * A bus that runs on Wednesday and Friday only has a median of 0. If it is cut, the stop is uneven and not a loss.
 * A closure on less than half of the dates still shows as uneven, without its dates. They come only with the day groups of link:0004-compare-the-whole-year.adoc[0004].
-* 442 changes at 226 stops have a period in the new year, 371 changes have one in the old year.
-* 129 weekday changes of 5 or more departures do not hold on dates that span 43 days or more, and have no single period. They show the number of dates only.
+* With cable cars, 473 changes at 252 stops have a period in the new year, and 393 changes at 222 stops have one in the old year. Without them it is 442 and 371.
+* 1,146 changes are not mentioned as incomplete, because they miss at most 2 % of the dates: 751 on weekdays, 171 on Saturdays, 224 on Sundays.
+* Without cable cars, 129 weekday changes of 5 or more departures do not hold on dates that span 43 days or more, and have no single period. They show the number of dates only.
 
 == What would change it
 

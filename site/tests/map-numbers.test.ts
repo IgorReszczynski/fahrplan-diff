@@ -72,12 +72,15 @@ test("the map tells the box its region once, also for an address with a stop", a
   assert.deepEqual(await told(), [{ level: "stop", id: post, dayType: "weekday", compared: null, focus: false }]);
 });
 
-test("without periods in the data no ring is in the key, and the help page says that the dates of a closure are missing", async () => {
+test("without periods in the data no ring is in the key, and the help page does not explain one", async () => {
   await open("#9001");
   assert.equal(await page.locator(".legend-country .mark.mark-fewer").count(), 1);
   assert.equal(await page.locator(".legend-country .mark-fewer_partly, .region-partly").count(), 0);
   await page.goto(`${served.url}/hilfe/`);
-  assert.match(await page.locator("main").innerText(), /die Daten der Sperre zeigt die Karte noch nicht/);
+  const help = await page.locator("main").innerText();
+  assert.doesNotMatch(help, /Ein Ring/);
+  assert.match(help, /Sonst heisst es "schwankt übers Jahr", bei einer Haltestelle und bei der Summe einer Gemeinde/);
+  assert.doesNotMatch(help, /Beispiel/);
 });
 
 test("a stop that does not exist leaves the box with its municipality", async () => {

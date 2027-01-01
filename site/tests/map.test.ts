@@ -6,7 +6,7 @@ import { after, afterEach, before, test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
 import sharp from "sharp";
 import { date } from "../src/lib/format.ts";
-import type { MapFile } from "../src/lib/map-types.ts";
+import type { MapFile, MapStops } from "../src/lib/map-types.ts";
 import { unpack } from "../src/lib/pack.ts";
 import { write } from "./invented.ts";
 import { HALTS, inventedMap } from "./invented-map.ts";
@@ -395,6 +395,25 @@ test("on a phone the first tap leads to a canton, the second to a municipality, 
   }
 });
 
+test("a filter by line or by kind of transport brings no percentage back to a total that a season moves", async () => {
+  await page.route(`${served.url}/karte/stops.json`, async (route) => {
+    const stops = (await (await route.fetch()).json()) as MapStops;
+    const post = HALTS.findIndex(({ name }) => name === "Testwil, Post");
+    stops.old.weekday[post] = 400;
+    stops.uneven.weekday[post] = 1;
+    stops.yearly.weekday.old.unshift(210.5);
+    stops.yearly.weekday.new.unshift(208.5);
+    await route.fulfill({ json: stops });
+  });
+  for (const filter of ["", "&linie=9", "&verkehrsmittel=bus"]) {
+    await openWays(9001, filter);
+    await page.locator(".region-name", { hasText: /^Testwil$/ }).waitFor({ state: "attached" });
+    assert.ok(hash().includes(filter), hash());
+    assert.equal(await page.locator(".region-tab-change").textContent(), "schwankt übers Jahr", filter);
+    assert.equal(await page.locator(".region-body .region-change:is(.fewer, .more)").count(), 0, filter);
+  }
+});
+
 test("on a phone the filters open in the sheet, all of them at once, and the button keeps a mark", async () => {
   await open("#9001&direkt=ja", 390, 844);
   await page.locator(".place-filters").waitFor();
@@ -526,10 +545,10 @@ test("no window scrolls sideways at 320 px or at text of 200 %", async () => {
   }
 });
 
-test("the files of the map are published unchanged, the stops with one more column, and the places packed without a loss", () => {
+test("the files of the map are published unchanged, the stops with the rings and the yearly means beside them, and the places packed without a loss", () => {
   for (const name of inventedMap().keys()) {
     const [published, given] = [readFileSync(join(out, "karte", name)), readFileSync(join(root, "map", name))];
-    if (name === "stops.json") assert.deepEqual(JSON.parse(published.toString()), { ...JSON.parse(given.toString()), partly: { weekday: HALTS.map(() => 0), saturday: HALTS.map(() => 0), sunday: HALTS.map(() => 0) } });
+    if (name === "stops.json") assert.deepEqual(JSON.parse(published.toString()), { ...JSON.parse(given.toString()), partly: { weekday: HALTS.map(() => 0), saturday: HALTS.map(() => 0), sunday: HALTS.map(() => 0) }, yearly: { weekday: { old: [7.1], new: [6.6] }, saturday: { old: [], new: [] }, sunday: { old: [], new: [] } } });
     else if (!name.startsWith("places/")) assert.deepEqual(published, given, name);
     else assert.deepEqual(unpack(JSON.parse(published.toString())), JSON.parse(given.toString()), name);
   }

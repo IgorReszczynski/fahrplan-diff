@@ -2,7 +2,7 @@ import { number } from "../lib/format.ts";
 import type { CantonStop, StopColumns } from "../lib/map-types.ts";
 import { leftOutTexts } from "../lib/left-out.ts";
 import { changeAt, leftOutAt } from "../lib/marks.ts";
-import { periodText } from "../lib/period.ts";
+import { isDated, periodText } from "../lib/period.ts";
 import type { DayType } from "../lib/types.ts";
 import { element, find } from "./files.ts";
 import { means } from "./place-panel.ts";
@@ -50,7 +50,7 @@ export class StopList {
     };
     const size = ({ i }: CantonStop) => Math.abs(changeAt(stops, dayType, i));
     const groups = Map.groupBy([...own].sort((a, b) => size(b) - size(a) || a.name.localeCompare(b.name, "de")), kind);
-    const titles = { fewer: "Weniger Abfahrten", more: "Mehr Abfahrten", same: "Gleich viele Abfahrten", open: "Nicht eingestuft", not_compared: "Noch nicht verglichen", on_demand: "Nur auf Bestellung, nicht mitgezählt" } as const;
+    const titles = { fewer: "Weniger Abfahrten", more: "Mehr Abfahrten", same: "Gleich viele Abfahrten", open: "Nicht eingestuft", not_compared: "Nicht verglichen", on_demand: "Nur auf Bestellung, nicht mitgezählt" } as const;
     this.#content.replaceChildren(
       ...(["fewer", "more", "same", "open", "not_compared", "on_demand"] as const).flatMap((name) => {
         const rows = groups.get(name) ?? [];
@@ -77,7 +77,7 @@ export class StopList {
     const half = (side: "old" | "new") =>
       element("p", `half ${side}`, element("span", "hidden", `${this.#years[side]}: `), element("span", "row-value", number(stops[side][dayType][i]!)));
     const mean = year?.[dayType];
-    const notes = [...(dated ? [periodText(dated, dayType, stops.old[dayType][i]!)] : []), ...(mean ? [means(mean)] : []), ...(stops.incomplete[i] === 1 ? ["In der Datei fehlen Fahrten."] : []), ...leftOutTexts(stop, [this.#years.old, this.#years.new])];
+    const notes = [...(isDated(dated) ? [periodText(dated, stops.old[dayType][i]!)] : []), ...(mean ? [means(mean)] : []), ...(stops.incomplete[i] === 1 ? ["In der Datei fehlen Fahrten."] : []), ...leftOutTexts(stop, [this.#years.old, this.#years.new])];
     const button = element("button", "station-link", name);
     button.type = "button";
     button.addEventListener("click", () => this.#choose(i));

@@ -112,6 +112,14 @@ test("every page has noindex, the map says that it is a preview and names its so
   for (const [path, parts] of Object.entries(told)) for (const part of parts) assert.ok(visibleText(path).includes(part), `${path}: ${part}`);
 });
 
+test("the help page names one mail address and a private project, and no other published file has the address", () => {
+  const mail = [...readFileSync(join(out, "hilfe", "index.html"), "utf8").matchAll(/href="mailto:([^"]+)"/g)].map(([, address]) => address!);
+  assert.equal(mail.length, 1);
+  assert.match(visibleText("/hilfe/"), /Das ist ein privates Projekt und keines der Universität Zürich\./);
+  const others = readdirSync(out, { recursive: true, encoding: "utf8" }).filter((name) => /\.\w+$/.test(name) && name !== join("hilfe", "index.html"));
+  assert.deepEqual(others.filter((name) => readFileSync(join(out, name)).includes(mail[0]!)), []);
+});
+
 test("no «ß» and no alarm word anywhere", () => {
   for (const path of PAGES) {
     assert.doesNotMatch(visibleText(path), /ß|kahlschlag|gestrichen|verliert|abbau/i, path);
