@@ -112,7 +112,7 @@ The button "Vergleichen" in the box. A second and a third region can be searched
 [#locate]
 === Where the visitor is
 
-Decided by the owner on 1 January 2027: the map opens on the canton of the visitor. The browser asks for permission. The position is compared with the borders inside the browser, it is not stored, not sent and not written into the address. An address with a region wins. Without permission, outside Switzerland, or if the visitor has already moved the map, the whole country stays. A button "Mein Standort" beside the zoom buttons does the same later. No lookup by IP address, because that needs an outside service.
+Decided by the owner on 1 January 2027: the page never asks for the position by itself. Only the button "Mein Standort" beside the zoom buttons does, and then the browser asks for permission. The map goes to the canton of the visitor. The position is compared with the borders inside the browser, it is not stored, not sent and not written into the address. Without permission or outside Switzerland the map stays where it is, and one line says why. It also stays if the visitor does something else before the answer comes. No lookup by IP address, because that needs an outside service.
 
 [#station]
 === When a stop is chosen
