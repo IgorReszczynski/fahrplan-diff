@@ -563,9 +563,9 @@ test("the figures on «So funktioniert es» stand in the audit", () => {
   }
 });
 
-test("images are only the drawings and the page icon", () => {
+test("images are only the drawings, the page icon and the picture for shared links", () => {
   const images = readdirSync(out, { recursive: true, encoding: "utf8" }).filter((name) => /\.(png|jpe?g|gif|webp|avif|svg|ico|pdf)$/.test(name));
-  assert.deepEqual(images.sort(), ["icon.svg", "karte.svg"]);
+  assert.deepEqual(images.sort(), ["icon.svg", "karte.svg", "vorschau.png"]);
   for (const path of PAGES.slice(0, -1).filter((name) => name !== "/gibt-es-nicht/")) {
     const html = readFileSync(join(out, path, "index.html"), "utf8");
     const map = path === "/" ? ["canvas", "img"] : [];

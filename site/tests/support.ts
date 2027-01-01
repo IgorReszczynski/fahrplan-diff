@@ -71,10 +71,10 @@ export interface Folders {
   map?: string;
 }
 
-export function build({ data, map }: Folders, out: string, example: string): Promise<{ code: number | null; output: string }> {
+export function build({ data, map }: Folders, out: string, example: string, more: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; output: string }> {
   const env: NodeJS.ProcessEnv = { ...process.env, FAHRPLAN_OUT: out, FAHRPLAN_EXAMPLE: example, ASTRO_TELEMETRY_DISABLED: "1" };
-  delete env["FAHRPLAN_DATA"];
-  delete env["FAHRPLAN_MAP"];
+  for (const name of ["FAHRPLAN_DATA", "FAHRPLAN_MAP", "FAHRPLAN_PUBLIC", "FAHRPLAN_ADDRESS"]) delete env[name];
+  Object.assign(env, more);
   if (data) env["FAHRPLAN_DATA"] = data;
   if (map) env["FAHRPLAN_MAP"] = map;
   return new Promise((done, fail) => {

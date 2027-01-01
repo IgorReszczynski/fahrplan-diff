@@ -3,7 +3,7 @@ import Base from "../layouts/Base.astro";
 import { date, number } from "../lib/format.ts";
 import { gapText } from "../lib/gaps.ts";
 import { LARGE_FROM, MIDDLE_FROM } from "../lib/marks.ts";
-import { AUDIT, country } from "../lib/site.ts";
+import { AUDIT, ISSUES, country } from "../lib/site.ts";
 
 const { map } = country;
 const { old, new: now } = map.timetables;
@@ -25,6 +25,7 @@ const { old, new: now } = map.timetables;
     <p>Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Saisonale Fahrten und Feiertage können fehlen. Ein Unterschied zählt erst ab einer Abfahrt pro Tag.</p>
     <p>{number(map.uneven.weekday)} Haltestellen fahren von Montag bis Freitag nicht an allen Tagen gleich. Sie sind graue Punkte.</p>
     {map.incomplete_operators.length > 0 && <p>{gapText(map, map.incomplete_operators)} Haltestellen dieser Linien sind graue Punkte.</p>}
+    <p>Seilbahnen und Standseilbahnen sind noch nicht verglichen. Rufbusse, die nur auf Bestellung fahren, zählen nicht mit. Ist eine Strecke wegen Bauarbeiten gesperrt, kann das wie ein Abbau aussehen, denn die Daten der Sperre zeigt die Karte noch nicht.</p>
     <p>Nennt nur ein Fahrplan, dass eine Fahrt ohne Umsteigen weitergeht, wissen wir nicht, ob sich wirklich etwas ändert. Solche Verbindungen bleiben grau.</p>
     <p>Warum ein Fahrplan ändert, steht nicht in den Daten. Auch Verspätungen und Ausfälle sind nicht enthalten.</p>
     <p>Diese Karte ist eine Vorschau. Fehler sind möglich. <a href={AUDIT}>Die Prüfung der Daten</a> (auf Englisch, bei GitHub)</p>
@@ -48,8 +49,8 @@ const { old, new: now } = map.timetables;
   <section class="text">
     <h2>Das Projekt</h2>
     <p>{map.notice}</p>
-    <p>Es gibt keine Konten und kein Tracking. Die Website speichert nichts auf Ihrem Gerät und lädt nichts von anderen Servern.</p>
+    <p>Herausgeber: Projekt Fahrplan-Diff. Fehler melden: <a href={ISSUES}>GitHub</a>. Datenstand {map.data_version}.</p>
+    <p>Es gibt keine Konten und kein Tracking. Die Website speichert nichts auf Ihrem Gerät und lädt nichts von anderen Servern. Die Website liegt bei Vercel. Wie jeder Webserver sieht Vercel dabei Ihre IP-Adresse.</p>
     <p>Ihren Standort bestimmt der Browser. Je nach Browser fragt er dafür den Ortungsdienst seines Herstellers. Fahrplan-Diff sucht daraus in Ihrem Browser den Kanton. Den Standort selbst speichern und senden wir nicht. Der Kanton steht danach in der Adresse, und seine Daten werden geladen, wie wenn Sie ihn anklicken.</p>
-    <p>Angaben zum Herausgeber folgen vor der Veröffentlichung. Datenstand {map.data_version}.</p>
   </section>
 </Base>

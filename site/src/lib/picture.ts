@@ -17,7 +17,7 @@ export function pictureSize(extent: Box): { width: number; height: number } {
   return { width: Math.ceil((east - west) / METRES_PER_UNIT), height: Math.ceil((north - south) / METRES_PER_UNIT) };
 }
 
-function token(css: string, name: string): string {
+export function token(css: string, name: string): string {
   const [, value] = new RegExp(`--${name}:\\s*(#[0-9a-f]{6});`).exec(css) ?? [];
   if (!value) throw new Error(`tokens.css: --${name} fehlt`);
   return value;
