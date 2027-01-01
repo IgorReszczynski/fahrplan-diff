@@ -109,3 +109,20 @@ def test_simplifying_keeps_the_ends_the_corners_and_shared_points():
     points = [(0, 0), (500, 4), (1000, 0), (1500, 200), (2000, 0)]
     assert routing.simplify(points, 15) == [(0, 0), (1000, 0), (1500, 200), (2000, 0)]
     assert routing.simplify(points, 15, {(500, 4)}) == points
+
+
+def option(cost, snap=0):
+    return {"cost": cost, "snap": (snap, 0), "pieces": [1], "length": 1000, "straight_m": 1000, "seconds": 120}
+
+
+def test_a_cheaper_way_on_a_track_far_from_the_station_does_not_win():
+    link = (1, 2, "rail", "sbb")
+    found = {"normal": {"ways": {link: option(3000)}}, "narrow": {"ways": {link: option(1000, snap=500)}}}
+    assert network.choose_networks(found, {link: 1}, network.LIMITS) == {link: "normal"}
+
+
+@pytest.mark.parametrize("extra, chosen", [(299, "narrow"), (301, "normal")])
+def test_an_operator_stays_on_its_gauge_if_the_other_one_is_only_a_little_shorter(extra, chosen):
+    usual, close = (1, 2, "rail", "rhb"), (2, 3, "rail", "rhb")
+    found = {"normal": {"ways": {close: option(1000)}}, "narrow": {"ways": {usual: option(1000), close: option(1000 + extra)}}}
+    assert network.choose_networks(found, {usual: 9, close: 1}, network.LIMITS)[close] == chosen
