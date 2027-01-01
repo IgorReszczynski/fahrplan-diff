@@ -1,5 +1,5 @@
 import { DAY_TYPES } from "./labels.ts";
-import type { CantonStop, DatedPeriod, MapStops, PerDay, Period, StopColumns } from "./map-types.ts";
+import type { CantonStop, DatedPeriod, PerDay, Period, StopColumns } from "./map-types.ts";
 import { number } from "./format.ts";
 
 function shortDate(iso: string, withYear = true): string {
@@ -26,10 +26,10 @@ export function periodText(period: Period, old: number): string {
   return period.side === "old" ? `schon seit ${shortDate(after!)}` : `nur bis ${shortDate(to!)}, danach ${outside}`;
 }
 
-export function withPeriods(stops: StopColumns, named: Iterable<CantonStop>): MapStops {
+export function partlyColumns(stops: StopColumns, named: CantonStop[]): PerDay<number[]> {
   const partly = Object.fromEntries(DAY_TYPES.map((dayType) => [dayType, stops.x.map(() => 0)])) as PerDay<number[]>;
   for (const { i, period = {} } of named) for (const dayType of DAY_TYPES) if (isDated(period[dayType])) partly[dayType][i] = 1;
-  return { ...stops, partly };
+  return partly;
 }
 
 export function partlyText(amount: number): string {

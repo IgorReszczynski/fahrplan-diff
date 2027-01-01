@@ -153,6 +153,7 @@
 }
 
 .region-change.none {
+  color: var(--ink-soft);
   font-size: 1.125rem;
   font-weight: var(--bold);
 }
@@ -292,7 +293,9 @@
   padding-bottom: 0.5rem;
 }
 
-.region-stop i {
+.region-stop i,
+.region-averages i,
+.region-table i {
   display: inline-block;
   color: var(--ink-soft);
   font-size: 0.75rem;

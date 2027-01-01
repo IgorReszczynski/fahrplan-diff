@@ -67,6 +67,7 @@ export interface StopColumns {
 
 export interface MapStops extends StopColumns {
   partly: PerDay<number[]>;
+  yearly: PerDay<{ old: number[]; new: number[] }>;
 }
 
 interface Dated {

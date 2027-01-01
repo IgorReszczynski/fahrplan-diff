@@ -3,10 +3,14 @@ import Base from "../layouts/Base.astro";
 import { date, number } from "../lib/format.ts";
 import { gapText } from "../lib/gaps.ts";
 import { LARGE_FROM, MIDDLE_FROM } from "../lib/marks.ts";
+import { seasonExample } from "../lib/regions.ts";
+import { SWINGS, YEARLY } from "../lib/yearly.ts";
 import { AUDIT, ISSUES, country } from "../lib/site.ts";
 
 const { map, cableCars } = country;
 const { old, new: now } = map.timetables;
+const LENK = 792;
+const example = seasonExample(map, country.stops, LENK);
 const partly = Object.values(country.stops.partly).some((column) => column.includes(1));
 ---
 
@@ -26,6 +30,7 @@ const partly = Object.values(country.stops.partly).some((column) => column.inclu
     <h2>So zählen wir</h2>
     <p>Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Saisonale Fahrten und Feiertage können fehlen. Ein Unterschied zählt erst ab einer Abfahrt pro Tag.</p>
     <p>{number(map.uneven.weekday)} Haltestellen fahren von Montag bis Freitag nicht an allen Tagen gleich. Sie sind graue Punkte.</p>
+    <p>Eine Änderung steht nur da, wenn sie im {YEARLY} in dieselbe Richtung geht und mindestens halb so gross ist. Sonst heisst es "{SWINGS}", bei einer Haltestelle und bei der Summe einer Gemeinde, eines Kantons oder der Schweiz.{example && ` Beispiel ${example.name}: an einem normalen Tag von Montag bis Freitag ${number(example.medians.new)} statt ${number(example.medians.old)} Abfahrten, im ${YEARLY} ${number(example.yearly.new)} statt ${number(example.yearly.old)}.`}</p>
     {map.incomplete_operators.length > 0 && <p>{gapText(map, map.incomplete_operators)} Haltestellen dieser Linien sind graue Punkte.</p>}
     <p>Seilbahnen und Standseilbahnen: {number(cableCars.compared)} sind verglichen, {number(cableCars.not_compared)} nicht, weil die beiden Dateien sie verschieden beschreiben. Den Grund nennt die Haltestelle. Rufbusse, die nur auf Bestellung fahren, zählen nicht mit. Eine Haltestelle, an der sonst nichts fährt, ist ein grauer Punkt.</p>
     <p>Nennt nur ein Fahrplan, dass eine Fahrt ohne Umsteigen weitergeht, wissen wir nicht, ob sich wirklich etwas ändert. Solche Verbindungen bleiben grau.</p>

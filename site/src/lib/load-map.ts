@@ -15,10 +15,11 @@ import { DAY_TYPES } from "./labels.ts";
 import type { Box, CantonFile, CantonStop, Geometry, MapFile, MapStops, PlaceFile, SearchFile, StopColumns, Topology } from "./map-types.ts";
 import { LEFT_OUT, countsByMunicipality, isMark, changeAt } from "./marks.ts";
 import { cableCars, sectionOf, sectionsWithGaps, type LinkFile, type NetworkIndex, type RoadFile, type SectionFile, type TrackFile } from "./network.ts";
-import { isDated, withPeriods } from "./period.ts";
+import { isDated } from "./period.ts";
 import { DataError, ajv, demand, read } from "./read.ts";
 import { MOST_LETTERS } from "./search.ts";
 import { arcsOf, type Line } from "./topology.ts";
+import { mapStops } from "./yearly.ts";
 
 export interface MapData {
   root: string;
@@ -137,10 +138,10 @@ function checkPeriods(path: string, { i, name, period = {} }: CantonStop, stops:
   }
 }
 
-function checkCantons(root: string, map: MapFile, stops: StopColumns): { names: Map<number, string>; withPeriod: CantonStop[] } {
+function checkCantons(root: string, map: MapFile, stops: StopColumns): { names: Map<number, string>; special: CantonStop[] } {
   const cantonOf = new Map(map.municipalities.map(({ bfs_nr, canton }) => [bfs_nr, canton]));
   const named = new Map<number, string>();
-  const withPeriod: CantonStop[] = [];
+  const special: CantonStop[] = [];
   const means = new Map<number, CantonFile["stops"][number]["year"]>();
   const incomplete = new Set<number>();
   const leftOut = { not_compared: new Set<number>(), on_demand: new Set<number>() };
@@ -153,7 +154,7 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): { names: 
       demand(!named.has(i), path, `${name}: die Haltestelle ${i} steht zweimal`);
       named.set(i, name);
       checkPeriods(path, stop, stops);
-      if (stop.period) withPeriod.push(stop);
+      if (stop.period || year) special.push(stop);
       means.set(i, year);
       if (lines.some((line) => line.incomplete !== undefined)) incomplete.add(i);
       for (const kind of LEFT_OUT) {
@@ -181,7 +182,7 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): { names: 
     const wrong = stops.uneven[dayType].findIndex((uneven, index) => (uneven === 1) !== (means.get(index)?.[dayType] !== undefined));
     demand(wrong < 0, join(root, "stops"), `Haltestelle ${wrong}, ${dayType}: Jahresmittel und uneven in stops.json passen nicht zusammen`);
   }
-  return { names: named, withPeriod };
+  return { names: named, special };
 }
 
 function checkBorders(path: string, topology: Topology, map: MapFile, canton: string | null): void {
@@ -311,7 +312,7 @@ export function loadMap(folder: string | undefined): MapData {
   checkMap(at("map.json"), map);
   const stops = read<StopColumns>(at("stops.json"), validators.stops);
   checkStops(at("stops.json"), stops, map);
-  const { names, withPeriod } = checkCantons(root, map, stops);
+  const { names, special } = checkCantons(root, map, stops);
   const places = new Map(map.municipalities.map(({ bfs_nr, name }) => [bfs_nr, name]));
   for (const [name, index] of read<SearchFile>(at("search.json"), validators.search)) {
     demand(names.get(index) === name, at("search.json"), `${name}: die Haltestelle ${index} heisst ${names.get(index) ?? "nirgends so"}`);
@@ -328,5 +329,5 @@ export function loadMap(folder: string | undefined): MapData {
     const path = at(`places/${bfs_nr}.json`);
     if (count > 0) checkPlace(path, bfs_nr, stops, read<PlaceFile>(path, validators.place));
   }
-  return { root, files, map, stops: withPeriods(stops, withPeriod), borders, ...checkNetwork(root, map, stops) };
+  return { root, files, map, stops: mapStops(stops, special), borders, ...checkNetwork(root, map, stops) };
 }

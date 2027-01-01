@@ -358,3 +358,10 @@ test("on a phone the chosen stop lies between the controls and the sheet", async
     assert.ok(ring.y > top && ring.y < bottom, `${name}: ${top} ${ring.y} ${bottom}`);
   }
 });
+
+test("a stop that swings and runs on neither of the two compared dates names the dates beside its mean of the year", async () => {
+  await page.goto(`${served.url}/${addressOf("Weitwil, Badi")}`);
+  await page.locator(".stop-lines .region-note").waitFor();
+  assert.deepEqual(await page.locator(".region-change").allTextContents(), ["schwankt übers Jahr"]);
+  assert.deepEqual(await page.locator(".stop-lines .region-note").allTextContents(), ["Am 10.3.2026 und 9.3.2027 keine Abfahrt"]);
+});

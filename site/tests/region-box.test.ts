@@ -5,9 +5,9 @@ import { join, relative } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { build as bundle } from "astro";
 import type { BrowserContext, Page } from "playwright-core";
-import type { MapFile, PlaceFile, StopColumns } from "../src/lib/map-types.ts";
+import type { CantonFile, CantonStop, MapFile, PlaceFile, StopColumns } from "../src/lib/map-types.ts";
 import { pack } from "../src/lib/pack.ts";
-import { withPeriods } from "../src/lib/period.ts";
+import { mapStops } from "../src/lib/yearly.ts";
 import { write } from "./invented.ts";
 import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
 import { BUILDS, SITE, openBrowser, serve, type Served } from "./support.ts";
@@ -36,8 +36,11 @@ import RegionBox from "${source}/components/RegionBox.astro";
 </html>
 `;
 
-const delivered = (name: string, content: unknown) => (name.startsWith("places/") ? pack(content as PlaceFile) : name === "stops.json" ? withPeriods(content as StopColumns, []) : content);
-const packed = (files: Map<string, unknown>) => new Map([...files].map(([name, content]) => [name, delivered(name, content)]));
+const delivered = (name: string, content: unknown, named: CantonStop[]) => (name.startsWith("places/") ? pack(content as PlaceFile) : name === "stops.json" ? mapStops(content as StopColumns, named) : content);
+const packed = (files: Map<string, unknown>) => {
+  const named = [...files].filter(([name]) => name.startsWith("stops/")).flatMap(([, content]) => (content as CantonFile).stops);
+  return new Map([...files].map(([name, content]) => [name, delivered(name, content, named)]));
+};
 
 interface Region {
   level: string;
@@ -118,14 +121,19 @@ async function accessible(): Promise<void> {
 test("the box starts with the country: change, both years, bar, averages and the largest changes", async () => {
   await open();
   await title("Schweiz");
-  assert.deepEqual(await text(".region-change"), ["−2.0 % weniger"]);
-  assert.deepEqual(await text(".region-pair > div"), ["2026 397", "2027 389"]);
+  assert.deepEqual(await text(".region-change"), ["schwankt übers Jahr"]);
+  assert.deepEqual(await text(".region-pair > div"), ["2026 390.1", "2027 395.6"]);
   assert.deepEqual(await text(".region-legend li"), ["weniger 2", "gleich 12", "mehr 2", "nicht eingestuft 2"]);
-  assert.deepEqual(await text(".region-averages tbody tr"), ["Schweiz 23.4 22.9"]);
+  assert.deepEqual(await text(".region-averages tbody tr"), ["Schweiz Mittel des Jahres 22.9 23.3"]);
   await shownRows("Grösste Rückgänge").first().waitFor();
   assert.deepEqual(await text(".region-stop"), ["Testwil, Post , 2026: 40 , 2027: 20", "Gleichwil, Ende , 2026: 12 , 2027: 0", "Testwil, Kirche , 2026: 10 , 2027: 30", "Weitwil, Dorf , 2026: 0 , 2027: 18"]);
   assert.ok((await text(".region-note")).includes("Lücke in der Datei 2026: 1 Haltestelle nicht gezählt"));
   assert.deepEqual(await text(".region-columns"), ["Grösste Rückgänge 2026 2027", "Grösste Zunahmen 2026 2027"]);
+  assert.ok((await text("h3")).includes("Abfahrten an allen gezählten Haltestellen pro Tag, Mittel des Jahres"));
+  await show("country", null, "saturday");
+  await page.locator(".region-day", { hasText: "Samstag" }).waitFor();
+  assert.deepEqual(await text(".region-change"), ["+25.8 % mehr"]);
+  assert.deepEqual(await text(".region-pair > div"), ["2026 194", "2027 244"]);
   assert.ok((await text("h3")).includes("Abfahrten an allen gezählten Haltestellen pro Tag"));
   assert.deepEqual(problems, []);
 });
@@ -150,7 +158,7 @@ test("a place with a cable car only never reads as 0 stops without departures", 
   assert.equal((await text(".region-tab-change"))[0] ?? (await page.locator(".region-tab-change").textContent()), "nicht verglichen");
   const body = (await text(".region-body")).join(" ");
   assert.doesNotMatch(body, /keine|0 Haltestellen|2027 0/);
-  assert.deepEqual(await text(".region-averages tbody tr"), ["Ohnehalt – –", "Schweiz 23.2 22.7"]);
+  assert.deepEqual(await text(".region-averages tbody tr"), ["Ohnehalt – –", "Schweiz Mittel des Jahres 22.8 23.1"]);
   await accessible();
   const { cable, onDemand, mixed } = LEFT_OUT_STOPS;
   for (const [stop, name, day, row] of [
@@ -201,10 +209,41 @@ test("a single stop: own numbers, moved departures, the mean of an uneven stop, 
   assert.deepEqual([...(await text(".stop-total")), ...(await text(".region-note"))], ["Gleich viele Abfahrten am Tag 121 → 121", "121 der Abfahrten 2026 hielten an der Haltestelle daneben"]);
   await show("stop", index("Weitwil, Badi"));
   await title("Badi");
-  assert.deepEqual([...(await text(".region-change")), ...(await text(".region-pair > div"))], ["nicht eingestuft", "2026 7.1", "2027 6.6"]);
+  assert.deepEqual([...(await text(".region-change")), ...(await text(".region-pair > div"))], ["schwankt übers Jahr", "2026 7.1", "2027 6.6"]);
+  assert.ok((await text("h3")).includes("Abfahrten pro Tag, Mittel des Jahres"));
+  assert.equal(await page.locator(".region-tab-change").textContent(), "schwankt übers Jahr");
   await show("stop", index(GAP));
   await title("Dorf");
   assert.deepEqual(await text(".region-change"), ["nicht vergleichbar"]);
+});
+
+test("a total that a season moves has no percentage and no colour, and every number of it is named as the mean of the year", async () => {
+  const files = inventedMap();
+  const stops = files.get("stops.json") as StopColumns;
+  const dorf = index("Weitwil, Badi");
+  const old = stops.old.weekday.map((value, at) => (at === dorf ? 400 : value));
+  const cantons = [...files].map(([name, content]): [string, unknown] => (name.startsWith("stops/") ? [name, { stops: (content as CantonFile).stops.map((stop) => (stop.i === dorf ? { ...stop, year: { weekday: [200.4, 190.6] } } : stop)) }] : [name, content]));
+  const season = packed(new Map([...cantons, ["stops.json", { ...stops, old: { ...stops.old, weekday: old } }]]));
+  await page.route(`${served.url}/karte/stops.json`, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(season.get("stops.json")) }));
+  await open();
+  await show("municipality", 9050);
+  await title("Weitwil");
+  const grey = await page.evaluate(() => getComputedStyle(document.querySelector(".region-pair .old")!).color);
+  assert.deepEqual(await text(".region-change"), ["schwankt übers Jahr"]);
+  assert.equal(await page.locator(".region-change").evaluate((one) => getComputedStyle(one).color), grey);
+  assert.equal(await page.locator(".region-tab-change").textContent(), "schwankt übers Jahr");
+  assert.deepEqual(await text(".region-pair > div"), ["2026 200.4", "2027 208.6"]);
+  assert.ok((await text("h3")).includes("Abfahrten an allen Haltestellen pro Tag, Mittel des Jahres"));
+  assert.equal((await text(".region-averages tbody tr"))[0], "Weitwil Mittel des Jahres 100.2 104.3");
+  assert.ok((await text(".region-note")).includes("Nicht eingestuft: schwankt übers Jahr"));
+  await accessible();
+  await emit("gebiet", { level: "municipality", id: 9050, dayType: "weekday", compared: [place(9050), place(9002)], focus: false });
+  await title("Vergleich");
+  assert.deepEqual(await text(".region-table .region-change"), ["schwankt übers Jahr", "−12 weniger", "schwankt übers Jahr"]);
+  assert.equal((await text(".region-table tbody:nth-of-type(2) td"))[0], "2026: 100.2 2027: 104.3 Mittel des Jahres");
+  assert.deepEqual((await text(".region-table tbody:nth-of-type(4) td")).slice(0, 2), ["2026: 200.4 2027: 208.6 Mittel des Jahres", "2026: 52 2027: 40"]);
+  await accessible();
+  assert.deepEqual(problems, []);
 });
 
 test("a click on a row asks the map to go there", async () => {
@@ -239,7 +278,7 @@ test("the comparison takes regions from the search and from the map, three at mo
   const first = await page.locator(".region-table tbody").first().innerText();
   assert.match(first, /Veränderung/);
   assert.deepEqual(await text(".region-table tbody:nth-of-type(6)"), ["Haltestellen nicht gezählt, Lücke in der Datei 2026 0 0 0 1"]);
-  assert.deepEqual(await text(".region-table tbody:nth-of-type(2) td"), ["2026: 42.8 2027: 42.8", "2026: 7.0 2027: 9.0", "2026: 17.3 2027: 13.3", "2026: 23.4 2027: 22.9"]);
+  assert.deepEqual(await text(".region-table tbody:nth-of-type(2) td"), ["2026: 42.8 2027: 42.8", "2026: 7.0 2027: 9.0", "2026: 17.3 2027: 13.3", "2026: 22.9 2027: 23.3 Mittel des Jahres"]);
   const widths = await page.locator(".region-table .region-bar").evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().width)));
   assert.equal(new Set(widths).size, 1);
   assert.deepEqual(problems, []);
@@ -278,10 +317,12 @@ test("a name that is not in the list is said aloud", async () => {
 
 test("one visible button folds the numbers away and one brings them back", async () => {
   await open();
+  await show("country", null, "saturday");
+  await page.locator(".region-day", { hasText: "Samstag" }).waitFor();
   await page.getByRole("button", { name: "Zahlen ausblenden" }).click();
   const tab = page.locator(".region-tab");
   assert.ok(await tab.evaluate((one) => one === document.activeElement));
-  assert.deepEqual(await text(".region-tab"), ["Schweiz −2.0 %"]);
+  assert.deepEqual(await text(".region-tab"), ["Schweiz +25.8 %"]);
   assert.ok(!(await page.locator(".region-panel").isVisible()));
   await page.keyboard.press("Enter");
   assert.ok(await page.locator(".region-close").evaluate((one) => one === document.activeElement));

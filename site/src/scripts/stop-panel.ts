@@ -91,9 +91,12 @@ export function leftOutGroup(texts: string[]): HTMLElement[] {
   return [element("section", "stop-group", element("h3", "", "Nicht mitgezählt"), element("ul", "", ...texts.map((text) => element("li", "left-out", text))))];
 }
 
-export function datesText({ days }: Pick<PlaceFile, "days">, dayType: DayType): string {
-  const day = (iso: string) => iso.split("-").reverse().map(Number).join(".");
-  return `Zeiten vom ${day(days[dayType].old)} und ${day(days[dayType].new)}.`;
+function comparedDates({ days }: Pick<PlaceFile, "days">, dayType: DayType): string {
+  return [days[dayType].old, days[dayType].new].map((iso) => iso.split("-").reverse().map(Number).join(".")).join(" und ");
+}
+
+export function datesText(file: Pick<PlaceFile, "days">, dayType: DayType): string {
+  return `Zeiten vom ${comparedDates(file, dayType)}.`;
 }
 
 export function unusualText({ unusual }: Pick<PlaceFile, "unusual">, dayType: DayType): string {
@@ -120,7 +123,7 @@ export function besideGroup(beside: StopBeside[], municipality: string, open: St
 export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, leftOut, beside, nearest, onDemand, open, choose }: StopLines): Node[] {
   const rows = rowsAt(place, stop, dayType, unsure);
   const moved = movedFrom(place, stop, dayType);
-  if (rows.length + moved.length === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt"), ...leftOutGroup(leftOut), ...beside];
+  if (rows.length + moved.length === 0) return [element("p", "region-note", `Am ${comparedDates(place.file, dayType)} keine Abfahrt`), ...leftOutGroup(leftOut), ...beside];
   const hours = hoursOf(rows);
   const most = Math.max(...rows.flatMap((row) => perHour(row, hours).flatMap(({ old, new: now }) => [old, now])));
   const name = (at: number) => shortName(place.name(at), municipality);

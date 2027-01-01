@@ -1,9 +1,10 @@
 import { number } from "./format.ts";
 import { CANTON } from "./labels.ts";
 import type { MapFile, MapStops, StopColumns } from "./map-types.ts";
-import { isMark, leftOutAt, type Changes, type LeftOut } from "./marks.ts";
+import { changesOn, isMark, leftOutAt, type Changes, type LeftOut } from "./marks.ts";
 import { search, searchIndex, type SearchIndex } from "./search.ts";
 import type { Canton, DayType, Side } from "./types.ts";
+import { SWINGS, swings, tenths, yearlyMeans, type Totals } from "./yearly.ts";
 
 export type Level = "country" | "canton" | "municipality" | "stop";
 
@@ -18,6 +19,7 @@ export type Kind = "fewer" | "same" | "more" | "open";
 export interface Summary {
   old: number;
   new: number;
+  yearly: Totals;
   counted: number;
   kinds: Record<Kind, number>;
   uneven: number;
@@ -95,7 +97,8 @@ export function membersOf(map: MapFile, stops: StopColumns, { level, id }: Regio
 }
 
 export function summarise(stops: MapStops, { change }: Changes, dayType: DayType, belongs: Belongs): Summary {
-  const sum: Summary = { old: 0, new: 0, counted: 0, kinds: { fewer: 0, same: 0, more: 0, open: 0 }, uneven: 0, missing: 0, silent: 0, not_compared: 0, on_demand: 0, moved: 0, partly: 0 };
+  const sum: Summary = { old: 0, new: 0, yearly: { old: 0, new: 0 }, counted: 0, kinds: { fewer: 0, same: 0, more: 0, open: 0 }, uneven: 0, missing: 0, silent: 0, not_compared: 0, on_demand: 0, moved: 0, partly: 0 };
+  const means = yearlyMeans(stops, dayType);
   stops.x.forEach((_, index) => {
     if (!belongs(index)) return;
     const [old, now, own] = [stops.old[dayType][index]!, stops.new[dayType][index]!, change[index]!];
@@ -116,7 +119,11 @@ export function summarise(stops: MapStops, { change }: Changes, dayType: DayType
     sum.counted += 1;
     sum.old += old;
     sum.new += now;
+    const overYear = means.get(index) ?? { old, new: now };
+    sum.yearly.old += overYear.old;
+    sum.yearly.new += overYear.new;
   });
+  sum.yearly = { old: tenths(sum.yearly.old), new: tenths(sum.yearly.new) };
   return sum;
 }
 
@@ -172,6 +179,24 @@ export function difference(old: number, change: number): Difference {
   if (old < PERCENT_FROM) return { direction, value: `${sign}${number(Math.abs(change))}`, word };
   const percent = (Math.abs(change) / old) * 100;
   return { direction, value: percent < SMALLEST_SHOWN ? "unter 0.1\u00a0%" : `${sign}${oneDecimal(percent)}\u00a0%`, word };
+}
+
+export function shownTotals(summary: Summary): Totals & { overYear: boolean } {
+  const overYear = swings(summary, summary.yearly);
+  const { old, new: now } = overYear ? summary.yearly : summary;
+  return { old, new: now, overYear };
+}
+
+export function changeOf(summary: Summary): Difference | string {
+  if (summary.counted === 0) return stateText(summary);
+  return shownTotals(summary).overYear ? SWINGS : difference(summary.old, summary.new - summary.old);
+}
+
+export function seasonExample(map: MapFile, stops: MapStops, bfs_nr: number): { name: string; medians: Totals; yearly: Totals } | null {
+  const found = map.municipalities.find((one) => one.bfs_nr === bfs_nr);
+  if (!found) return null;
+  const { yearly, ...medians } = summarise(stops, changesOn(stops, "weekday"), "weekday", membersOf(map, stops, { level: "municipality", id: bfs_nr }));
+  return swings(medians, yearly) ? { name: found.name, medians, yearly } : null;
 }
 
 export function share(part: number, whole: number): string {

@@ -15,8 +15,8 @@ NOTE: This is an independent project. It is not an official service of the Confe
 The map is a preview. Errors are possible, and every one you https://github.com/IgorReszczynski/fahrplan-diff/issues[report] helps.
 
 * A second program, written without looking at the first one, counted the departures again from the source files. What it found is listed in https://github.com/IgorReszczynski/fahrplan-diff/issues/78[issue 78], repaired or still open.
-* Cable cars and funiculars are not compared yet. Buses on demand are not counted.
-* A line closed for construction can look like a loss. The map does not show the dates of a closure yet.
+* Some cable cars and funiculars are not compared, because the two timetables describe them in different ways. Buses on demand are not counted.
+* A line closed for construction can look like a loss. The map gives the dates if one period describes the change, but never the cause.
 * The numbers of the map come from the scripts in `audit/`. The parts described below are designed and have contracts with tests, but are not built yet.
 
 Planned next: read the draft timetable during the national consultation, so that people can write their own factual comment to their canton. The link:docs/data-audit-results.adoc[data audit] shows why this needs care: for 2027, 31 of 80 municipalities with a clear loss in the draft had none in the final timetable. A loss in a draft must therefore be confirmed by the operator or the canton before it is published.
