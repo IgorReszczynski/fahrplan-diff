@@ -122,7 +122,7 @@ test("the bar is drawn in the colours of the map, and its parts are as long as t
   await open();
   const parts = await page.locator(".region-bar span").evaluateAll((all) => all.map((one) => ({ kind: one.className, width: one.getBoundingClientRect().width, color: getComputedStyle(one).backgroundColor })));
   assert.deepEqual(parts.map(({ kind }) => kind), ["fewer", "same", "more", "open"]);
-  assert.deepEqual(parts.slice(0, 3).map(({ color }) => color), ["rgb(217, 72, 15)", "rgb(169, 175, 184)", "rgb(21, 96, 212)"]);
+  assert.deepEqual(parts.slice(0, 3).map(({ color }) => color), ["rgb(227, 82, 5)", "rgb(255, 255, 255)", "rgb(23, 78, 166)"]);
   assert.ok(Math.abs(parts[1]!.width / parts[0]!.width - 6) < 0.1);
 });
 
