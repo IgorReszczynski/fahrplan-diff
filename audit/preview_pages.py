@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 sys.path.insert(0, str(Path(__file__).parent))
-from draft_coverage import LINE_KEY, MODE, lines as load_line_names, repeated_trips
+from draft_coverage import LINE_KEY, MODE
 
 CONTRACTS = Path(__file__).parents[1] / "contracts" / "publish"
 NOTICE = "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen."
@@ -53,6 +53,7 @@ DATA_VERSION = "preview-2026-12-31"
 STATUS_DATE = "2026-01-01"
 
 DAY_CUT_S = 4 * 3600 + 29 * 60
+ON_DEMAND = 715
 MIN_DATE_SHARE = 0.6
 MIN_LINE_OVERLAP = 0.5
 MIN_LINE_MARGIN = 0.1
@@ -169,7 +170,7 @@ def load_feed(con, work, files, feed, spill):
     con.execute(
         f"""
         CREATE TABLE {feed}.line AS
-        SELECT {LINE_KEY} AS line, min(route_id) AS route_id, min(route_short_name) AS name, min(agency_id) AS agency_id, min(agency_name) AS operator, min({MODE}) AS mode
+        SELECT {LINE_KEY} AS line, min(route_id) AS route_id, min(route_short_name) AS name, min(agency_id) AS agency_id, min(agency_name) AS operator, min({MODE}) AS mode, bool_and(route_type = {ON_DEMAND}) AS on_demand
         FROM '{base}/routes.parquet' JOIN '{base}/agency.parquet' USING (agency_id)
         WHERE {LINE_KEY} IN (SELECT line FROM {feed}.trip)
         GROUP BY 1
@@ -446,35 +447,59 @@ def load_departures(con, feed):
     )
 
 
-def load_repeated(con, feed, twins):
+def load_repeated(con, feed):
     first, days = con.execute(f"SELECT min(date), date_diff('day', min(date), max(date)) FROM {feed}.service_date").fetchone()
     con.execute(
         f"""
-        CREATE TABLE {feed}.copied AS
-        WITH runs AS (
-          SELECT service_id, bitstring_agg(date_diff('day', DATE '{first}', date), 0, {days}) AS dates FROM {feed}.service_date GROUP BY 1
-        ),
-        twice AS (
-          SELECT kept_id FROM {twins} JOIN runs USING (service_id) GROUP BY 1 HAVING sum(bit_count(dates)) > bit_count(bit_or(dates))
+        CREATE TEMP TABLE same_way AS
+        WITH ahead AS (
+          SELECT t, seq, stop_number, dep_s, sum(hash(stop_number, arr_s)) OVER following AS content, count(*) OVER following AS calls
+          FROM {feed}.call WINDOW following AS (PARTITION BY t ORDER BY seq ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
         )
-        SELECT t, trip_id, kept_id, date
-        FROM {twins} SEMI JOIN twice USING (kept_id) JOIN {feed}.trip USING (trip_id, service_id) JOIN {feed}.service_date USING (service_id)
+        SELECT t, seq, hash(name, stop_number, dep_s, content, calls) AS way
+        FROM ahead JOIN {feed}.trip USING (t) JOIN {feed}.line USING (line) WHERE calls > 0
+        QUALIFY count(*) OVER (PARTITION BY way) > 1
         """
     )
+    con.execute(
+        f"""
+        CREATE TEMP TABLE same_time AS
+        WITH runs AS (
+          SELECT service_id, bitstring_agg(date_diff('day', DATE '{first}', date), 0, {days}) AS dates FROM {feed}.service_date GROUP BY 1
+        )
+        SELECT way FROM same_way JOIN {feed}.trip USING (t) JOIN runs USING (service_id) GROUP BY way HAVING sum(bit_count(dates)) > bit_count(bit_or(dates))
+        """
+    )
+    con.execute(
+        f"""
+        CREATE TABLE {feed}.copied AS
+        WITH ranked AS (
+          SELECT t, row_number() OVER (ORDER BY goes_on DESC, calls DESC, t) AS place
+          FROM (SELECT t, count(*) AS calls FROM {feed}.call GROUP BY t) JOIN (SELECT t, t IN (SELECT from_t FROM {feed}.link) AS goes_on FROM {feed}.trip) USING (t)
+        )
+        SELECT t, date, min(seq) AS from_seq
+        FROM (
+          SELECT t, date, seq FROM same_way SEMI JOIN same_time USING (way) JOIN ranked USING (t) JOIN {feed}.trip USING (t) JOIN {feed}.service_date USING (service_id)
+          QUALIFY row_number() OVER (PARTITION BY way, date ORDER BY place) > 1
+        )
+        GROUP BY t, date
+        """
+    )
+    con.execute("DROP TABLE same_way")
+    con.execute("DROP TABLE same_time")
     con.execute(
         f"""
         CREATE TABLE {feed}.repeated AS
         SELECT bfs, canton, t, seq, stop_number, line, date + shift AS date
-        FROM {feed}.departure JOIN {feed}.copied USING (t)
-        QUALIFY dense_rank() OVER (PARTITION BY kept_id, stop_number, dep_s, date ORDER BY trip_id) > 1
+        FROM {feed}.departure JOIN {feed}.copied USING (t) WHERE seq >= from_seq
         """
     )
 
 
-def load_municipalities(con, work, feed, wanted, twins):
+def load_municipalities(con, work, feed, wanted):
     load_calls(con, work, feed, wanted)
     load_departures(con, feed)
-    load_repeated(con, feed, twins)
+    load_repeated(con, feed)
     con.execute(
         f"""
         CREATE TABLE {feed}.line_day AS
@@ -570,7 +595,7 @@ def load_linked(con, feed):
     )
 
 
-def load_destinations(con, feed, chosen, twins):
+def load_destinations(con, feed, chosen):
     load_entries(con, feed, chosen)
     load_linked(con, feed)
     con.execute(
@@ -624,42 +649,30 @@ def load_destinations(con, feed, chosen, twins):
         GROUP BY ALL
         """
     )
-    load_direct_trips(con, feed, twins)
+    load_direct_trips(con, feed)
 
 
-def load_direct_trips(con, feed, twins):
+def load_direct_trips(con, feed):
     con.execute(
         f"""
         CREATE TABLE {feed}.direct_trips AS
-        WITH single AS (
-          SELECT bfs, canton, place_id, service_id, shift, count(*) AS n
-          FROM {feed}.direct JOIN {feed}.trip USING (t, service_id) ANTI JOIN {twins} USING (trip_id)
+        WITH ride AS (
+          SELECT bfs, place_id, day_type, count(*) AS n, false AS linked
+          FROM {feed}.direct x JOIN {feed}.service_date s USING (service_id) JOIN {feed}.day d ON d.canton = x.canton AND d.date = s.date + shift
           GROUP BY ALL
-        ),
-        reached AS (
-          SELECT bfs, place_id, day_type, d.date, shift, kept_id AS ride_id, false AS linked
-          FROM {feed}.direct x
-          JOIN {feed}.trip USING (t, service_id)
-          JOIN {twins} w USING (trip_id)
-          JOIN {feed}.service_date s ON s.service_id = x.service_id
-          JOIN {feed}.day d ON d.canton = x.canton AND d.date = s.date + x.shift
           UNION ALL
-          SELECT bfs, place_id, day_type, date, shift, coalesce(kept_id, trip_id), true
-          FROM (FROM {feed}.through ANTI JOIN {feed}.direct USING (bfs, place_id, t, shift))
-          JOIN {feed}.trip USING (t)
-          LEFT JOIN {twins} w USING (trip_id)
-        ),
-        ride AS (
-          SELECT bfs, place_id, day_type, date, shift, ride_id, bool_and(linked) AS linked FROM reached GROUP BY ALL
+          SELECT bfs, place_id, day_type, -count(*), false
+          FROM {feed}.direct x JOIN {feed}.copied c ON c.t = x.t AND c.from_seq <= x.seq JOIN {feed}.day d ON d.canton = x.canton AND d.date = c.date + shift
+          GROUP BY ALL
+          UNION ALL
+          SELECT bfs, place_id, day_type, count(*), true
+          FROM (SELECT DISTINCT bfs, place_id, t, shift, seq, day_type, date FROM {feed}.through) x
+          ANTI JOIN {feed}.direct USING (bfs, place_id, t, shift)
+          ANTI JOIN {feed}.copied c ON c.t = x.t AND c.from_seq <= x.seq AND c.date = x.date - x.shift
+          GROUP BY ALL
         )
         SELECT bfs, place_id, day_type, sum(n)::BIGINT AS trips, coalesce(sum(n) FILTER (linked), 0)::BIGINT AS linked_trips
-        FROM (
-          SELECT bfs, place_id, day_type, n, false AS linked
-          FROM single JOIN {feed}.service_date s USING (service_id) JOIN {feed}.day d ON d.canton = single.canton AND d.date = s.date + shift
-          UNION ALL
-          SELECT bfs, place_id, day_type, 1, linked FROM ride
-        )
-        GROUP BY ALL
+        FROM ride GROUP BY ALL HAVING sum(n) > 0
         """
     )
 
@@ -1241,16 +1254,12 @@ def run(arguments):
     cantons = sorted({canton for _, canton in names.values()})
     infos, excluded = {}, {}
     sides = {"final2026": "old", "draft2027": "draft", "final2027": "final"}
-    bases = {side: (arguments.work / feed).as_posix() for feed, side in sides.items()}
-    load_line_names(con, bases)
-    repeated_trips(con, bases)
-    print(f"repeated trips found after {time.perf_counter() - started:.0f} s", flush=True)
     for feed in FILES:
         infos[feed] = load_feed(con, arguments.work, files, feed, spill)
         excluded[feed] = load_days(con, feed, infos[feed])
         if feed.startswith("final"):
             check_holidays(con, arguments.work, feed, infos[feed], cantons)
-        load_municipalities(con, arguments.work, feed, ", ".join(map(str, candidates)), f"{sides[feed]}_twin")
+        load_municipalities(con, arguments.work, feed, ", ".join(map(str, candidates)))
         print(f"{feed} loaded after {time.perf_counter() - started:.0f} s", flush=True)
     for feed in ("final2026", "final2027"):
         print(feed, "excluded dates:", {canton: [str(date) for date in excluded[feed][canton]] for canton in cantons})
@@ -1271,7 +1280,7 @@ def run(arguments):
             raise SystemExit(f"no municipality in {arguments.quiet} keeps its lines")
         chosen.append(quiet)
     for feed in FILES:
-        load_destinations(con, feed, ", ".join(map(str, chosen)), f"{sides[feed]}_twin")
+        load_destinations(con, feed, ", ".join(map(str, chosen)))
         missing = con.execute(
             f"SELECT stop_number, any_value(stop_name) FROM {feed}.call SEMI JOIN {feed}.entry USING (t) ANTI JOIN place USING (stop_number) GROUP BY 1 ORDER BY 1"
         ).fetchall()
