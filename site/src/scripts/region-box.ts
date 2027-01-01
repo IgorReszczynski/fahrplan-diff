@@ -457,6 +457,9 @@ document.addEventListener("gebiet", (event) => {
   dayType = next;
   redraw();
 });
+document.addEventListener("vergleich-beenden", () => {
+  if (compared) endComparison();
+});
 document.addEventListener("gebiet-dazu", (event) => {
   if (!compared || !loaded) return;
   add((event as CustomEvent<Region>).detail);

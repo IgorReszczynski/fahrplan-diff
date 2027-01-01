@@ -1,8 +1,8 @@
 .region-box {
-  --fewer: #d9480f;
+  --fewer: var(--old);
   --fewer-text: #b93a08;
-  --more: #1560d4;
-  --same: #a9afb8;
+  --more: var(--new);
+  --same: var(--stop);
   --region-edge: 0.75rem;
 
   position: absolute;
@@ -549,6 +549,18 @@
     width: var(--target);
     height: var(--target);
     padding: 0;
+  }
+}
+
+@media (min-width: 48em) and (pointer: coarse) {
+  .region-panel {
+    max-height: calc(100dvh - 10.5rem);
+  }
+}
+
+@media (scripting: none) {
+  .region-box {
+    display: none;
   }
 }
 

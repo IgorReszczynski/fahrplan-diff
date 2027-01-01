@@ -1221,6 +1221,7 @@ h1.statement + .sentence {
 
 .map-bar,
 .map-buttons,
+.map-frames,
 .list-close {
   display: none;
 }
@@ -1412,6 +1413,7 @@ h1.statement + .sentence {
   }
 
   .map {
+    --numbers: 0rem;
     position: relative;
     overflow: hidden;
     font-size: var(--text-s);
@@ -1455,7 +1457,7 @@ h1.statement + .sentence {
     left: var(--edge);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    width: min(23rem, calc(100% - 2 * var(--edge)));
+    width: min(23rem, calc(100% - 2 * var(--edge) - var(--numbers)));
     border: var(--line) solid var(--control);
     background: var(--paper);
   }
@@ -1677,6 +1679,49 @@ h1.statement + .sentence {
     outline-offset: calc(-1 * var(--focus-width));
   }
 
+  [data-level="frames"] .map-buttons {
+    visibility: hidden;
+  }
+
+  .map-frames {
+    position: absolute;
+    display: block;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .map-frames > div {
+    position: absolute;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 0.4rem 0.6rem;
+    border: var(--line) solid var(--rule);
+  }
+
+  .map-frames b {
+    min-width: 0;
+    padding-inline: 0.2rem;
+    background: var(--paper);
+    font-size: var(--text-m);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .frame-scale {
+    flex: none;
+    padding-inline: 0.2rem;
+    background: var(--paper);
+    text-align: right;
+  }
+
+  .frame-bar {
+    display: block;
+    margin: 0.3rem 0 0 auto;
+    border-top: 2px solid var(--ink);
+  }
+
   .map-buttons {
     position: absolute;
     z-index: 1;
@@ -1747,11 +1792,11 @@ h1.statement + .sentence {
     column-gap: 0.75em;
   }
 
-  .stop-numbers .old {
+  .stop-numbers .fewer {
     color: var(--old-text);
   }
 
-  .stop-numbers .new {
+  .stop-numbers .more {
     color: var(--new);
   }
 
@@ -1827,46 +1872,75 @@ h1.statement + .sentence {
 
 @media screen and (scripting: enabled) and (max-width: 47.99em) {
   .listed .map-buttons,
-  .listed .map-edge {
+  .listed .map-edge,
+  .listed .region-box {
     display: none;
   }
 
+  .map-edge {
+    bottom: 3.4rem;
+  }
+
   .map-buttons {
-    bottom: 3.5rem;
+    bottom: 6.5rem;
   }
 }
 
 @media screen and (scripting: enabled) and (min-width: 48em) {
+  .map:has(.region-box.open) {
+    --numbers: 19.5rem;
+  }
+
+  .map:has(.region-box.open.comparing) {
+    --numbers: 38.25rem;
+  }
+
   .list-panel {
     inset: 9.5rem auto 3.75rem var(--edge);
-    width: 23rem;
+    width: min(23rem, calc(100% - 2 * var(--edge) - var(--numbers)));
     height: auto;
     border: var(--line) solid var(--control);
   }
 
   [data-level="direct"] .map-bar {
     width: auto;
-    max-width: calc(100% - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge) - var(--numbers));
   }
 }
 
 @media screen and (scripting: enabled) and (min-width: 75em) {
-  .map-bar,
-  [data-level="direct"] .map-bar {
+  .map-bar {
     grid-template-columns: 22.5rem minmax(0, auto);
     width: auto;
-    max-width: calc(100% - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge) - var(--numbers));
   }
 
-  .strip {
+  .map:not([data-level="direct"]) .strip {
     grid-row: 1;
     grid-column: 2;
     border-top: 0;
     border-left: var(--line) solid var(--rule);
   }
 
+  [data-level="direct"] .map-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .list-panel {
     top: 7rem;
+  }
+}
+
+@media screen and (scripting: enabled) and (min-width: 90em) {
+  [data-level="direct"] .map-bar {
+    grid-template-columns: 22.5rem minmax(0, auto);
+  }
+
+  [data-level="direct"] .strip {
+    grid-row: 1;
+    grid-column: 2;
+    border-top: 0;
+    border-left: var(--line) solid var(--rule);
   }
 }
 

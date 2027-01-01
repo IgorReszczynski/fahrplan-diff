@@ -12,7 +12,7 @@ const { old, new: now } = map.timetables;
   <h1 class="page-title">So ist die Karte gemacht</h1>
   <section class="text">
     <h2>So lesen Sie die Karte</h2>
-    <p>Jeder Punkt ist eine Haltestelle. Ein Ring heisst: {now.timetable_year} fahren dort weniger Abfahrten als {old.timetable_year}. Eine Scheibe heisst: Es sind mehr. Je grösser das Zeichen, desto mehr Abfahrten pro Tag.</p>
+    <p>Jeder Punkt ist eine Haltestelle. Ein Ring heisst: {now.timetable_year} fahren dort weniger Abfahrten als {old.timetable_year}. Eine Scheibe heisst: Es sind mehr. Je grösser das Zeichen, desto grösser der Unterschied. Ab einer gewissen Grösse wächst es nicht weiter.</p>
     <p>Wenn Sie eine Gemeinde wählen, zeigt die Karte die direkten Verbindungen von dort. Gestrichelt ist, was es nur {old.timetable_year} gab. Dick ist, was es nur {now.timetable_year} gibt. Dünn ist, was bleibt. Gepunktet ist, was wir nicht sicher vergleichen können.</p>
     <p>Verbindungen mit Umsteigen sind nicht enthalten.</p>
   </section>

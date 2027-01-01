@@ -1,4 +1,5 @@
 import type { MapFile, SearchFile, StopColumns } from "../lib/map-types.ts";
+import { onlyIn } from "../lib/marks.ts";
 import { search, searchIndex, type Kind, type Result, type SearchIndex } from "../lib/search.ts";
 import { element, file, find } from "./files.ts";
 
@@ -25,6 +26,7 @@ const status = find(".search-status", HTMLElement);
 const count = find(".search-count", HTMLElement);
 
 let index: SearchIndex | null = null;
+let onlyYear: (stop: number) => number | null = () => null;
 let loading = false;
 let failed = false;
 let results: Result[] = [];
@@ -125,7 +127,8 @@ function named({ shown, bold }: Result): HTMLElement {
 }
 
 function option(result: Result, position: number): HTMLElement {
-  const where = element("span", "search-where", element("span", "hidden", `${KIND[result.kind]}, `), result.where);
+  const year = result.stop === null ? null : onlyYear(result.stop);
+  const where = element("span", "search-where", element("span", "hidden", `${KIND[result.kind]}, `), year === null ? result.where : `${result.where}, nur ${year}`);
   const created = element("li", "", sign(result.kind), named(result), " ", where);
   created.id = `vorschlag-${position}`;
   created.setAttribute("role", "option");
@@ -167,6 +170,10 @@ async function load(): Promise<void> {
   try {
     const [map, stops, names] = await Promise.all([file<MapFile>("map.json"), file<StopColumns>("stops.json"), file<SearchFile>("search.json")]);
     index = searchIndex(map.municipalities, stops, names);
+    onlyYear = (stop) => {
+      const side = onlyIn(stops, stop);
+      return side && map.timetables[side].timetable_year;
+    };
   } catch (error) {
     failed = true;
     throw error;

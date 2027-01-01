@@ -1,6 +1,7 @@
 import type { Destination } from "../lib/direct.ts";
 import { number, natural } from "../lib/format.ts";
 import type { CantonStop, StopColumns, StopLine } from "../lib/map-types.ts";
+import { changeAt } from "../lib/marks.ts";
 import type { DayType } from "../lib/types.ts";
 import type { Size } from "../lib/viewport.ts";
 import { element, find } from "./files.ts";
@@ -17,13 +18,18 @@ interface Years {
   new: number;
 }
 
-function numbers(old: number, now: number, years: Years, unit: string): HTMLElement {
+function difference(change: number): HTMLElement {
+  return element("b", change < 0 ? "fewer" : "more", `${change < 0 ? "−" : "+"}${number(Math.abs(change))}`);
+}
+
+function numbers(old: number, now: number, change: number | null, years: Years, unit: string): HTMLElement {
   return element(
     "p",
     "stop-numbers",
-    element("span", "old", `${years.old}: `, element("b", "", number(old))),
-    element("span", "new", `${years.new}: `, element("b", "", number(now))),
+    element("span", "", `${years.old}: `, element("b", "", number(old))),
+    element("span", "", `${years.new}: `, element("b", "", number(now))),
     element("span", "", unit),
+    ...(change ? [difference(change)] : []),
   );
 }
 
@@ -35,8 +41,8 @@ function running(lines: string[]): HTMLElement[] {
   return named(lines.length === 1 ? "Linie" : "Linien", lines);
 }
 
-export function destinationLabel(name: string, { old, new: now, lines }: Destination, years: Years): Content {
-  return [element("p", "stop-name", name), numbers(old, now, years, now === 1 ? "direkte Fahrt" : "direkte Fahrten"), ...running(lines)];
+export function destinationLabel(name: string, { kind, old, new: now, lines }: Destination, years: Years): Content {
+  return [element("p", "stop-name", name), numbers(old, now, kind === "open" ? null : now - old, years, now === 1 ? "direkte Fahrt" : "direkte Fahrten"), ...running(lines)];
 }
 
 export function stopLabel({ i, name, year, lines }: CantonStop, stops: StopColumns, dayType: DayType, years: Years): Content {
@@ -55,7 +61,7 @@ export function stopLabel({ i, name, year, lines }: CantonStop, stops: StopColum
   const mean = year?.[dayType];
   return [
     element("p", "stop-name", name),
-    numbers(stops.old[dayType][i]!, stops.new[dayType][i]!, years, "Abfahrten"),
+    numbers(stops.old[dayType][i]!, stops.new[dayType][i]!, stops.incomplete[i] === 1 ? null : changeAt(stops, dayType, i), years, "Abfahrten"),
     ...running(only((group) => !oneSided(group))),
     ...named("weg", only((group) => group.now === 0 && !group.unclear)),
     ...named("neu", only((group) => group.old === 0 && !group.unclear)),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HOLE, changeAt, changesOn, countsByMunicipality, discRadius, pointRadius, ringRadius, unevenText } from "../src/lib/marks.ts";
+import { HOLE, LARGEST_MARK, changeAt, changesOn, countsByMunicipality, discRadius, onlyIn, pointRadius, ringRadius, unevenText } from "../src/lib/marks.ts";
 import type { StopColumns } from "../src/lib/map-types.ts";
 import { Borders, contains } from "../src/lib/topology.ts";
 import { around, fit, keepInside, moveBy, toGround, toScreen, zoomAt } from "../src/lib/viewport.ts";
@@ -19,7 +19,7 @@ test("the change is new minus old without what moved to a neighbouring stop", ()
 test("only stops with a change are marks, the large ones first, so a small one lies on top", () => {
   const { order } = changesOn(stops, "weekday");
   assert.deepEqual([...order].map((position) => HALTS[position]!.name), ["Testwil, Post", "Testwil, Kirche", "Weitwil, Dorf", "Gleichwil, Ende"]);
-  const one = { x: [0, 0, 0], y: [0, 0, 0], bfs: [1, 1, 1], old: { weekday: [5, 5, 5] }, new: { weekday: [6, 5, 4] }, moved: { weekday: [0, 0, 0] }, uneven: { weekday: [0, 0, 0] } } as unknown as StopColumns;
+  const one = { x: [0, 0, 0], y: [0, 0, 0], bfs: [1, 1, 1], old: { weekday: [5, 5, 5] }, new: { weekday: [6, 5, 4] }, moved: { weekday: [0, 0, 0] }, uneven: { weekday: [0, 0, 0] }, incomplete: [0, 0, 0] } as unknown as StopColumns;
   assert.deepEqual([...changesOn(one, "weekday").order], [2, 0]);
   assert.deepEqual([...changesOn(stops, "saturday").order].map((position) => HALTS[position]!.name), ["Weitwil, Dorf"]);
 });
@@ -54,9 +54,23 @@ test("marks are small at country scale, grow with the zoom and never fall below 
   for (const scale of [0.9, 3, 30, 200]) assert.ok(discRadius(1, scale) > pointRadius(scale));
 });
 
+test("a mark stops growing, so that neighbours stay visible", () => {
+  assert.equal(discRadius(5000, 60), LARGEST_MARK);
+  assert.ok(discRadius(100, 60) < LARGEST_MARK);
+});
+
+test("a stop runs in one year only when no day type has departures in the other and the year confirms it", () => {
+  const at = (name: string, from = stops) => onlyIn(from, index(name));
+  assert.deepEqual([at("Gleichwil, Ende"), at("Weitwil, Dorf"), at("Testwil, Post"), at("Weitwil, Badi")], ["old", "new", null, null]);
+  const gap = { ...stops, incomplete: HALTS.map(({ name }) => Number(name === "Weitwil, Dorf")) };
+  assert.equal(at("Weitwil, Dorf", gap), null);
+  const sunday = { ...stops, new: { ...stops.new, sunday: HALTS.map(() => 1) } };
+  assert.equal(at("Gleichwil, Ende", sunday), null);
+});
+
 test("the view turns places into pixels and back, and north is up", () => {
   const size = { width: 300, height: 200 };
-  const view = fit([0, 0, 30000, 10000], size, 0);
+  const view = fit([0, 0, 30000, 10000], size);
   assert.equal(view.scale, 10);
   assert.deepEqual(toScreen(view, size, 0, 10000), [0, 50]);
   assert.deepEqual(toGround(view, size, 0, 50), [0, 10000]);
@@ -65,13 +79,14 @@ test("the view turns places into pixels and back, and north is up", () => {
   assert.deepEqual(toScreen(moveBy(view, 12, -5), size, ...toGround(view, size, 100, 100)).map(Math.round), [112, 95]);
 });
 
-test("the map never leaves the country and never shows less than all of it", () => {
+test("the whole country cannot be moved, and closer its corner never passes the middle of the window", () => {
   const size = { width: 300, height: 200 };
   const extent = [0, 0, 30000, 20000] as [number, number, number, number];
   const whole = fit(extent, size);
   assert.deepEqual(keepInside(moveBy(zoomAt(whole, size, 150, 100, 0.2), 500, 500), size, whole, extent), whole);
   const corner = keepInside(moveBy(zoomAt(whole, size, 150, 100, 4), 9999, 9999), size, whole, extent);
-  assert.deepEqual(toGround(corner, size, 0, 0).map(Math.round), [0, 20000]);
+  const [left, top] = toScreen(corner, size, 0, 20000);
+  assert.ok(left > 0 && left < 150 && top > 0 && top < 100, `${left}, ${top}`);
   assert.deepEqual(around([0, 0, 500, 9000]), [-1000, 0, 1500, 9000]);
 });
 
