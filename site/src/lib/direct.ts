@@ -13,6 +13,9 @@ export interface Move {
   line: string;
   mode: Mode;
   metres: number;
+  trips: number;
+  boardings: number;
+  all: boolean;
 }
 
 export interface Destination {
@@ -46,8 +49,26 @@ export interface Choices {
   lines: string[];
 }
 
+export interface RunningPattern extends Pattern {
+  real: number[];
+}
+
+interface Candidate {
+  key: string;
+  from: number;
+  to: number;
+  metres: number;
+}
+
+interface Trip {
+  pattern: Pattern;
+  departure: number;
+  moved: Map<number, number>;
+  replaces: Set<number>;
+}
+
 export interface Day {
-  patterns: Pattern[];
+  patterns: RunningPattern[];
   moves: Move[];
   otherDates: Record<Side, ReadonlySet<number>>;
 }
@@ -76,6 +97,60 @@ export function leavingMinutes({ minutes, wait = [] }: Pick<Pattern, "minutes" |
 export function inHours(minute: number, from: number, to: number): boolean {
   const hour = Math.floor(minute / MINUTES) % HOURS;
   return from < to ? hour >= from && hour < to : hour >= from || hour < to;
+}
+
+function tripsOf(patterns: Pattern[], dayType: DayType): Trip[] {
+  return patterns.flatMap((pattern) => pattern.departures[dayType].map((departure) => ({ pattern, departure, moved: new Map(), replaces: new Set() })));
+}
+
+function patternsOf(trips: Trip[], dayType: DayType): RunningPattern[] {
+  return [...Map.groupBy(trips, ({ pattern }) => pattern)].flatMap(([pattern, own]) =>
+    [...Map.groupBy(own, ({ moved }) => [...moved].sort(([a], [b]) => a - b).join("|")).values()].map((same) => {
+      const { moved } = same[0]!;
+      const departures = { ...pattern.departures, [dayType]: same.map(({ departure }) => departure) };
+      return { ...pattern, departures, calls: pattern.calls.map((stop) => moved.get(stop) ?? stop), real: pattern.calls };
+    }),
+  );
+}
+
+function sameDirection(before: number[], from: number, after: number[], to: number): boolean {
+  const [leave, arrive] = [before.indexOf(from), after.indexOf(to)];
+  const shared = before.filter((stop) => after.includes(stop));
+  return shared.length === 0 || shared.some((stop) => before.indexOf(stop) < leave === after.indexOf(stop) < arrive);
+}
+
+function matched(before: Trip[], after: Trip[], from: number, to: number, most: number): Trip[] {
+  const minute = ({ pattern, departure }: Trip, stop: number) => departure + pattern.minutes[pattern.calls.indexOf(stop)]!;
+  const open = new Set(before);
+  const joined: Trip[] = [];
+  const fits = new Map<string, boolean>();
+  const numbers = new Map<Pattern, number>();
+  const numberOf = (pattern: Pattern) => {
+    const number = numbers.get(pattern) ?? numbers.size;
+    numbers.set(pattern, number);
+    return number;
+  };
+  const isFit = (one: Pattern, other: Pattern) => {
+    const key = `${numberOf(one)} ${numberOf(other)}`;
+    const fit = fits.get(key) ?? sameDirection(one.calls, from, other.calls, to);
+    fits.set(key, fit);
+    return fit;
+  };
+  for (const trip of after.toSorted((a, b) => minute(a, to) - minute(b, to))) {
+    if (joined.length >= most) break;
+    let best: Trip | null = null;
+    let apart = Number.POSITIVE_INFINITY;
+    for (const one of open) {
+      const distance = Math.abs(minute(one, from) - minute(trip, to));
+      if (distance < apart && isFit(one.pattern, trip.pattern)) [best, apart] = [one, distance];
+    }
+    if (!best) continue;
+    open.delete(best);
+    best.moved.set(from, to);
+    trip.replaces.add(from);
+    joined.push(best);
+  }
+  return joined;
 }
 
 function modesOf({ lines, patterns }: PlaceFile): Mode[] {
@@ -120,7 +195,7 @@ export class Place {
     return this.#modes[line]!;
   }
 
-  #findMoves(patterns: Pattern[], dayType: DayType): Map<string, Move> {
+  #mayMove(patterns: Pattern[], dayType: DayType): Candidate[] {
     const calls = { old: new Map<string, Set<number>>(), new: new Map<string, Set<number>>() };
     for (const { side, line, calls: stops } of patterns) {
       const key = this.#lineKeys[line]!;
@@ -128,31 +203,39 @@ export class Place {
       for (const stop of stops) known.add(stop);
       calls[side].set(key, known);
     }
-    const moves = new Map<string, Move>();
-    for (const [key, before] of calls.old) {
-      const after = calls.new.get(key);
-      if (!after) continue;
-      const added = [...after].filter((stop) => !before.has(stop));
-      for (const from of before) {
-        if (after.has(from)) continue;
-        const near = added
-          .map((to) => ({ to, metres: Math.round(Math.hypot(this.positions[to]![0] - this.positions[from]![0], this.positions[to]![1] - this.positions[from]![1])) }))
-          .filter(({ metres }) => metres <= this.#nearMetres)
-          .sort((a, b) => a.metres - b.metres || a.to - b.to)[0];
-        if (near) moves.set(`${key} ${from}`, { from, to: near.to, metres: near.metres, ...this.#lineOf(key) });
-      }
+    const hasLeft = (key: string, stop: number) => calls.old.get(key)?.has(stop) === true && calls.new.get(key)?.has(stop) === false;
+    const listed = this.file.moved
+      .map(([from, to, lines, metres, ...trips]) => ({ from, to, metres, lines, trips: trips[DAY_TYPES.indexOf(dayType)]! }))
+      .filter(({ trips }) => trips > 0)
+      .sort((a, b) => b.trips - a.trips)
+      .flatMap(({ from, to, metres, lines }) => [...new Set(lines.map((line) => this.#lineKeys[line]!))].filter((key) => hasLeft(key, from)).map((key) => ({ key, from, to, metres })));
+    const known = new Set(listed.map(({ key, from }) => `${key} ${from}`));
+    const close = [...calls.old].flatMap(([key, before]) => {
+      const added = [...(calls.new.get(key) ?? [])].filter((stop) => !before.has(stop));
+      return [...before].flatMap((from): Candidate[] => {
+        if (!hasLeft(key, from) || known.has(`${key} ${from}`)) return [];
+        return added
+          .map((to) => ({ key, from, to, metres: Math.round(Math.hypot(this.positions[to]![0] - this.positions[from]![0], this.positions[to]![1] - this.positions[from]![1])) }))
+          .filter(({ metres }) => metres <= this.#nearMetres);
+      });
+    });
+    return [...listed, ...close.sort((a, b) => a.metres - b.metres || a.from - b.from || a.to - b.to)];
+  }
+
+  #join(patterns: Pattern[], dayType: DayType): Pick<Day, "patterns" | "moves"> {
+    const byLine = Map.groupBy(tripsOf(patterns, dayType), ({ pattern }) => this.#lineKeys[pattern.line]!);
+    const moves: Move[] = [];
+    for (const { key, from, to, metres } of this.#mayMove(patterns, dayType)) {
+      const { old = [], new: now = [] } = Object.groupBy(byLine.get(key)!, ({ pattern }) => pattern.side);
+      const before = old.filter(({ pattern }) => pattern.calls.includes(from));
+      const gained = now.filter(({ pattern }) => pattern.calls.includes(to)).length - old.filter(({ pattern, moved }) => pattern.calls.includes(to) || [...moved.values()].includes(to)).length;
+      const free = before.filter(({ pattern, moved }) => !moved.has(from) && !pattern.calls.includes(to) && ![...moved.values()].includes(to));
+      const joined = matched(free, now.filter(({ pattern, replaces }) => pattern.calls.includes(to) && !replaces.has(from)), from, to, gained);
+      if (joined.length === 0) continue;
+      const boardings = joined.reduce((sum, { pattern: { board, calls } }) => sum + board.filter((at) => calls[at] === from).length, 0);
+      moves.push({ from, to, metres, boardings, trips: joined.length, all: before.every(({ moved }) => moved.has(from)), ...this.#lineOf(key) });
     }
-    const most = new Map<string, number>();
-    for (const [from, to, lines, metres, ...trips] of this.file.moved) {
-      const count = trips[DAY_TYPES.indexOf(dayType)]!;
-      for (const key of new Set(lines.map((line) => this.#lineKeys[line]!))) {
-        const name = `${key} ${from}`;
-        if (count <= (most.get(name) ?? 0) || !calls.old.get(key)?.has(from) || calls.new.get(key)?.has(from) !== false) continue;
-        most.set(name, count);
-        moves.set(name, { from, to, metres, ...this.#lineOf(key) });
-      }
-    }
-    return moves;
+    return { patterns: [...byLine.values()].flatMap((trips) => patternsOf(trips, dayType)), moves };
   }
 
   #lineOf(key: string): Pick<Move, "line" | "mode"> {
@@ -164,17 +247,12 @@ export class Place {
     const known = this.#days.get(dayType);
     if (known) return known;
     const running = this.file.patterns.filter(({ departures }) => departures[dayType].length > 0);
-    const moves = this.#findMoves(running, dayType);
-    const patterns = running.map((pattern) => {
-      if (pattern.side === "new") return pattern;
-      const moved = (stop: number) => moves.get(`${this.#lineKeys[pattern.line]} ${stop}`)?.to ?? stop;
-      return { ...pattern, calls: pattern.calls.map((stop) => (pattern.calls.includes(moved(stop)) ? stop : moved(stop))) };
-    });
+    const { patterns, moves } = this.#join(running, dayType);
     const none = { old: new Set<number>(), new: new Set<number>() };
     const { trips } = this.#count(patterns, { ...NO_FILTERS, dayType }, none);
     const flagged = this.file.other_dates.filter(([, one]) => one === dayType).map(([stop]) => stop);
     const onlyOn = (side: Side, other: Side) => new Set(flagged.filter((stop) => trips[side][stop]! > 0 && trips[other][stop] === 0));
-    const day = { patterns, moves: [...moves.values()], otherDates: { old: onlyOn("old", "new"), new: onlyOn("new", "old") } };
+    const day = { patterns, moves, otherDates: { old: onlyOn("old", "new"), new: onlyOn("new", "old") } };
     this.#days.set(dayType, day);
     return day;
   }

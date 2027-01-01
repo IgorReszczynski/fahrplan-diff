@@ -62,7 +62,7 @@ Decided by the owner on 1 January 2027 after the first look: too much text, and 
 [#search]
 === Search
 
-* Municipalities and stops in one field. A result has one line: the matching part in bold, the canton or the municipality in grey, and a small sign that tells a place from a stop.
+* Municipalities and stops in one field. A result has one line: the matching part in bold, the canton or the municipality in grey, and a small sign that tells a place from a stop. It does not say "nur 2026": no departures on a normal day do not mean none in the year.
 * Order: exact name, then beginning of the name, then beginning of a word in it, then anywhere. Within a group the place before the stop and the one with more departures first, so that "zür" gives Zürich and not a hamlet.
 * "zuerich", "zurich" and "Zürich" are the same. One wrong letter still finds the name, but stands below every correct match.
 * The arrow keys, Enter, Escape and a click work as in any search field. "/" jumps into it.
@@ -126,7 +126,7 @@ A click on a stop or a search for it opens the stop in the panel, and the map sh
 * *One row per line and direction,* in three groups: "Anders als 2026", "Wie 2026", "Fällt weg". Inside a group the line with the most departures a day comes first, in the year that has more, with both directions together. "Wie 2026" means at most one trip a day more or less and the same frequency. A line with a gap in a file stands under "Nicht eingestuft".
 * *A changed row* has a strip with one column per hour. All strips of a stop have the same scale. An hour is coloured only if the trips of the day differ. The hour with the largest change stands beside the strip.
 * *A click on a row* opens its departure times, old and new, and the map shows only this line. One row is open at a time.
-* *A line whose stop has moved* stands under "Verlegt": "hält jetzt 11 m weiter", with the new stop as a link. It counts as moved only if the line does not call at the old stop any more.
+* *A line whose stop has moved* stands under "Verlegt": "hält jetzt 11 m weiter", with the new stop as a link. It counts as moved only if the line does not call at the old stop any more, and only for as many trips as the new stop gains: "3 Fahrten halten jetzt 98 m weiter". The other trips of the line keep their old stop, on the map and in every list. "bisher" always gives the real name of the former terminus.
 * *A line that is gone or has fewer trips* names the nearest stop within 500 m where it has departures on that day in the new year, if the data has one. If not, nothing is said.
 * *A line that is gone or has fewer trips while the same line of the same operator now runs on demand* says "fährt neu auf Bestellung, 12 Fahrten möglich". It stands once per line, at the first direction that lost trips. These trips are not in any sum.
 * *Lines that share the next stop and the terminus* are added up under the row, for example "4 und 5 zusammen 191 → 190 am Tag". Otherwise a line that only hands over its trips to another one would look like a loss.

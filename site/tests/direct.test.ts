@@ -174,6 +174,31 @@ test("a move named in the file applies beyond the distance, unless the line stil
   assert.deepEqual(to(saturday, ENDE, { dayType: "saturday" }), ["gone", 1, 0]);
 });
 
+test("a move joins two stops only for as many trips as the new stop gains, the others are gone from the old one", () => {
+  const many = Array.from({ length: 10 }, (_, position) => 360 + position * 60);
+  const one = place([pattern("old", [POST, MITTE, ENDE], { at: many }), pattern("new", [POST, MITTE, WEIT], { at: many.slice(0, 8) }), pattern("new", [POST, MITTE, NEUES_ENDE], { at: many.slice(8) })]);
+  assert.deepEqual([to(one, ENDE), to(one, NEUES_ENDE), to(one, WEIT), to(one, MITTE)], [["gone", 8, 0], ["same", 2, 2], ["new", 0, 8], ["same", 10, 10]]);
+  assert.deepEqual(listed(one, all(one), String).find(({ group }) => group === "moved")?.rows[0]?.notes, ["2 Fahrten der Linie 1 halten neu 80 m weiter, bisher Gleichwil, Ende"]);
+  assert.deepEqual([to(one, ENDE, { from: 14, to: 16 }), to(one, NEUES_ENDE, { from: 14, to: 16 })], [null, ["same", 2, 2]]);
+});
+
+test("a trip that already called at the new stop is no gain, and a new trip takes the place of one old trip only", () => {
+  const before = place([pattern("old", [POST, ENDE]), pattern("old", [POST, NEUES_ENDE], { at: [500] }), pattern("new", [POST, NEUES_ENDE])], 100, [], [], [[ENDE, NEUES_ENDE, [0], 80, 1, 0, 0]]);
+  assert.deepEqual([to(before, ENDE), to(before, NEUES_ENDE)], [["gone", 1, 0], ["same", 1, 1]]);
+  const both = place([pattern("old", [POST, ENDE], { at: [480, 540] }), pattern("new", [POST, NEUES_ENDE, WEIT])], 100, [], [], [[ENDE, NEUES_ENDE, [0], 80, 1, 0, 0], [ENDE, WEIT, [0], 150, 1, 0, 0]]);
+  assert.deepEqual([to(both, ENDE), to(both, NEUES_ENDE), to(both, WEIT)], [["gone", 1, 0], ["same", 1, 1], ["new", 0, 1]]);
+});
+
+test("of two old stops beside a new one the nearer one has moved, and one trip moves one of its stops there", () => {
+  const one = place([pattern("old", [POST, ENDE, MITTE]), pattern("new", [POST, NEUES_ENDE], { at: [480, 540] })], 3000);
+  assert.deepEqual([to(one, MITTE), to(one, ENDE), to(one, NEUES_ENDE)], [["gone", 1, 0], null, ["more", 1, 2]]);
+});
+
+test("a trip moves only with a trip in the same direction", () => {
+  const one = place([pattern("old", [POST, ENDE], { at: [480] }), pattern("old", [ENDE, POST, MITTE], { at: [700] }), pattern("new", [NEUES_ENDE, POST, MITTE], { at: [480] })]);
+  assert.deepEqual([to(one, ENDE), to(one, NEUES_ENDE)], [["gone", 1, 0], null]);
+});
+
 test("another line at the neighbouring stop is no move", () => {
   const one = place([pattern("old", [POST, ENDE]), pattern("new", [POST, MITTE]), pattern("new", [POST, NEUES_ENDE], { line: 2 })]);
   assert.deepEqual(to(one, ENDE), ["gone", 1, 0]);

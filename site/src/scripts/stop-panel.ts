@@ -97,7 +97,7 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
   const most = Math.max(...rows.flatMap((row) => perHour(row, hours).flatMap(({ old, new: now }) => [old, now])));
   const name = (at: number) => shortName(place.name(at), municipality);
   const titles: Record<RowGroup, string> = { changed: `Anders als ${years[0]}`, same: `Wie ${years[0]}`, gone: "Fällt weg", open: "Nicht eingestuft" };
-  const goalOf = ({ goal }: LineRow) => goal.new ?? goal.old!;
+  const goalOf = ({ goal }: LineRow) => (goal.new ?? goal.old!).named;
   const headed = ({ line, mode }: LineRow, terminus: number) => `${mode} ${line} ${terminus}`;
   const alike = Map.groupBy(rows, (row) => headed(row, goalOf(row).terminus));
   const withOnDemand = new Set([...onDemand.keys()].map((line) => rowToExplain(rows, line)));
@@ -109,10 +109,10 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
     link.addEventListener("click", () => open(target));
     return link;
   };
-  const movedRow = ({ line, to, metres }: (typeof moved)[number]) => {
+  const movedRow = ({ line, to, metres, trips, all }: (typeof moved)[number]) => {
     const target = place.file.stops[to]![0];
     const sign = element("span", "stop-sign", line);
-    return element("li", "moved", element("div", "stop-line", sign, " ", element("span", "stop-words", element("span", "stop-to", `hält jetzt ${metres} m weiter`, " ", element("i", "", target === null ? name(to) : stopLink(target, name(to)))))));
+    return element("li", "moved", element("div", "stop-line", sign, " ", element("span", "stop-words", element("span", "stop-to", `${all ? "hält" : trips === 1 ? "1 Fahrt hält" : `${number(trips)} Fahrten halten`} jetzt ${metres} m weiter`, " ", element("i", "", target === null ? name(to) : stopLink(target, name(to)))))));
   };
 
   const toggles = new Map<HTMLButtonElement, (open: boolean) => void>();
