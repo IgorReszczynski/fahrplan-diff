@@ -15,10 +15,11 @@ export interface Name {
   text: string;
   width: number;
   spots: [left: number, middle: number][];
+  first?: true;
 }
 
 export interface PlacedName {
-  text: string;
+  name: Name;
   left: number;
   middle: number;
 }
@@ -50,16 +51,19 @@ export function overlaps(a: Box, b: Box): boolean {
 export function placeNames(names: Iterable<Name>, marks: readonly Circle[], { width, height }: Size): PlacedName[] {
   const taken: Box[] = [];
   const placed: PlacedName[] = [];
-  for (const { text, width: length, spots } of names) {
-    for (const [left, middle] of spots) {
-      const box: Box = [left - SPACE, middle - LINE, left + length + SPACE, middle + LINE];
-      if (box[0] < 0 || box[2] > width || box[1] < 0 || box[3] > height || taken.some((one) => overlaps(one, box))) continue;
+  for (const name of names) {
+    const { width: length, spots, first } = name;
+    const boxes = spots
+      .map(([left, middle]) => ({ left, middle, box: [left - SPACE, middle - LINE, left + length + SPACE, middle + LINE] as Box }))
+      .filter(({ box }) => box[0] >= 0 && box[2] <= width && box[1] >= 0 && box[3] <= height && !taken.some((one) => overlaps(one, box)));
+    const free = boxes.find(({ left, middle }) => {
       const letters: Box = [left - 1, middle - LETTERS, left + length + 1, middle + LETTERS];
-      if (marks.some((mark) => covers(letters, mark))) continue;
-      taken.push(box);
-      placed.push({ text, left, middle });
-      break;
-    }
+      return !marks.some((mark) => covers(letters, mark));
+    });
+    const spot = free ?? (first ? boxes[0] : undefined);
+    if (!spot) continue;
+    taken.push(spot.box);
+    placed.push({ name, left: spot.left, middle: spot.middle });
   }
   return placed;
 }

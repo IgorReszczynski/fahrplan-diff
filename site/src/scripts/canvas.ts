@@ -2,15 +2,16 @@ import type { Direct, Place } from "../lib/direct.ts";
 import type { Frame } from "../lib/frames.ts";
 import { KILOMETRE, toGround, toScreen, type Size, type View } from "../lib/viewport.ts";
 import type { Box, MapFile, MapMunicipality, StopColumns } from "../lib/map-types.ts";
-import { dotRadius, pointedMark, type Changes, type Circle, type Placed } from "../lib/marks.ts";
-import { beside, overlaps, placeNames, within, type Name } from "../lib/names.ts";
+import { dotRadius, pointedMark, LARGEST_RADIUS, type Changes, type Circle, type Placed } from "../lib/marks.ts";
+import { number } from "../lib/format.ts";
+import { beside, overlaps, placeNames, within, type Name, type PlacedName } from "../lib/names.ts";
 import { contains, type Borders, type Line, type Polygon } from "../lib/topology.ts";
 import type { DayType } from "../lib/types.ts";
 import { Growth, type StopMark } from "./growth.ts";
-import { paintMarks, paintPointed } from "./mark-painter.ts";
+import { paintMarks, paintPlaced, paintPointed } from "./mark-painter.ts";
 import { NetworkPainter } from "./network-painter.ts";
 
-const COLORS = ["paper", "ink", "old", "new", "rule", "control", "lake", "stop"] as const;
+const COLORS = ["paper", "ink", "old", "new", "rule", "control", "lake", "stop", "old-text"] as const;
 export const DETAIL_FROM = 8;
 export const STOPS_FROM = 25;
 const ALL_NAMES_FROM = 11;
@@ -23,6 +24,7 @@ const POINTED = 9;
 const RING_GAP = 5;
 const MARGIN = 12;
 const ABOVE = 14;
+const CHOSEN_RING = LARGEST_RADIUS + RING_GAP;
 const STATIONS_FROM = 5;
 const STATION_DOT = { radius: 2.2, line: 1.2 };
 
@@ -42,6 +44,13 @@ export function readColors(): Colors {
   return colors;
 }
 
+interface ChosenMark {
+  mark: StopMark;
+  name: Name;
+  after: string;
+  color: string;
+}
+
 interface Paths {
   outline: Path2D;
   inner: Path2D;
@@ -57,6 +66,8 @@ export type Region = { canton: string; number: number | null };
 
 export interface Chosen {
   number: number;
+  stop?: number;
+  name?: string;
   place: Place | null;
   direct: Direct | null;
 }
@@ -345,18 +356,57 @@ export class Painter {
   #marksOf(view: View, size: Size, dayType: DayType, { change }: Changes, inside: Uint8Array | null): StopMark[] {
     const stops = this.#stops;
     if (!stops) return [];
-    const [old, now, uneven] = [stops.old[dayType], stops.new[dayType], stops.uneven[dayType]];
     const [west, south, east, north] = this.#visible(view, size, MARGIN);
     const marks: StopMark[] = [];
     for (let index = 0; index < stops.x.length; index++) {
       const [e, n] = [stops.x[index]!, stops.y[index]!];
       if (e < west || e > east || n < south || n > north || inside?.[index] === 0) continue;
-      const [x, y] = toScreen(view, size, e, n);
-      const value = change[index]!;
-      const state = value < 0 ? "fewer" : value > 0 ? "more" : stops.incomplete[index] === 1 ? "incomplete" : uneven[index] === 1 ? "uneven" : "same";
-      marks.push({ stop: index, x, y, change: value, old: old[index]!, new: now[index]!, state, key: false });
+      marks.push(this.#markOf(stops, view, size, dayType, change[index]!, index));
     }
     return marks;
+  }
+
+  #markOf(stops: StopColumns, view: View, size: Size, dayType: DayType, change: number, stop: number): StopMark {
+    const [x, y] = toScreen(view, size, stops.x[stop]!, stops.y[stop]!);
+    const state = change < 0 ? "fewer" : change > 0 ? "more" : stops.incomplete[stop] === 1 ? "incomplete" : stops.uneven[dayType][stop] === 1 ? "uneven" : "same";
+    return { stop, x, y, change, old: stops.old[dayType][stop]!, new: stops.new[dayType][stop]!, state, key: false };
+  }
+
+  #chosenMark({ view, size, dayType, changes, chosen }: Scene): ChosenMark | null {
+    const stops = this.#stops;
+    if (!stops || chosen?.stop === undefined || chosen.name === undefined) return null;
+    const mark = this.#markOf(stops, view, size, dayType, changes.change[chosen.stop]!, chosen.stop);
+    const { change, state } = mark;
+    const after = state === "fewer" || state === "more" ? `${change < 0 ? "−" : "+"}${number(Math.abs(change))}` : state === "same" ? "gleich" : "";
+    this.#write(this.#font);
+    const text = after === "" ? chosen.name : `${chosen.name} `;
+    const width = this.#context.measureText(text + after).width;
+    const color = state === "fewer" ? this.#colors["old-text"] : state === "more" ? this.#colors.new : this.#colors.ink;
+    return { mark, after, color, name: { text, width, spots: beside({ x: mark.x, y: mark.y, radius: CHOSEN_RING }, width), first: true } };
+  }
+
+  #drawChosen({ mark, name: { text }, after, color }: ChosenMark, at: PlacedName | undefined): void {
+    const context = this.#context;
+    this.#drawRing(mark.x, mark.y, CHOSEN_RING);
+    const { kind, radius } = pointedMark(mark, STOPS_FROM);
+    paintPlaced(context, { x: mark.x, y: mark.y, kind, radius: mark.change === 0 ? radius : LARGEST_RADIUS });
+    if (!at) return;
+    this.#write(this.#font);
+    context.strokeText(text + after, at.left, at.middle);
+    context.fillText(text, at.left, at.middle);
+    context.fillStyle = color;
+    context.fillText(after, at.left + context.measureText(text).width, at.middle);
+  }
+
+  #drawRing(x: number, y: number, radius: number): void {
+    const context = this.#context;
+    for (const [color, width] of [[this.#colors.paper, 7], [this.#colors.ink, 3]] as const) {
+      context.beginPath();
+      context.arc(x, y, radius, 0, 2 * Math.PI);
+      context.strokeStyle = color;
+      context.lineWidth = width;
+      context.stroke();
+    }
   }
 
   #write(font: string): void {
@@ -370,11 +420,17 @@ export class Painter {
     context.fillStyle = this.#colors.ink;
   }
 
-  #writeNames(names: Iterable<Name>, marks: readonly Circle[], size: Size): void {
-    for (const { text, left, middle } of placeNames(names, marks, size)) {
-      this.#context.strokeText(text, left, middle);
-      this.#context.fillText(text, left, middle);
+  #writeNames(names: Iterable<Name>, marks: readonly Circle[], size: Size): PlacedName | undefined {
+    let first: PlacedName | undefined;
+    for (const placed of placeNames(names, marks, size)) {
+      if (placed.name.first) {
+        first = placed;
+        continue;
+      }
+      this.#context.strokeText(placed.name.text, placed.left, placed.middle);
+      this.#context.fillText(placed.name.text, placed.left, placed.middle);
     }
+    return first;
   }
 
   #drawNames(view: View, size: Size, region: Region | null, marks: readonly Circle[]): void {
@@ -413,7 +469,7 @@ export class Painter {
     );
   }
 
-  #drawPlace(view: View, size: Size, dayType: DayType, place: Place, direct: Direct): StopMark[] {
+  #drawPlace(view: View, size: Size, dayType: DayType, place: Place, direct: Direct, own: ChosenMark | null): { marks: StopMark[]; at: PlacedName | undefined } {
     const context = this.#context;
     const colors = this.#colors;
     const at = (stop: number) => toScreen(view, size, ...place.positions[stop]!);
@@ -433,8 +489,7 @@ export class Painter {
     }
     const changed = marks.filter(({ change }) => change !== 0);
     for (const placed of paintMarks(context, changed, { scale: view.scale, level: "municipality", dark: false })) drawn.set(placed.mark.stop, placed);
-    this.#drawEndNames(size, place, direct, drawn);
-    return marks;
+    return { marks, at: this.#drawEndNames(size, place, direct, drawn, own) };
   }
 
   #drawPointed(view: View, size: Size, { number, stop }: Pointed, marks: readonly StopMark[]): void {
@@ -445,32 +500,24 @@ export class Painter {
     const [x, y] = toScreen(view, size, at[0], at[1]);
     const mark = marks.find((one) => one.stop === stop);
     const radius = Math.max(POINTED, mark ? pointedMark(mark, view.scale).radius + RING_GAP : 0);
-    for (const [color, width] of [[this.#colors.paper, 7], [this.#colors.ink, 3]] as const) {
-      context.beginPath();
-      context.arc(x, y, radius, 0, 2 * Math.PI);
-      context.strokeStyle = color;
-      context.lineWidth = width;
-      context.stroke();
-    }
+    this.#drawRing(x, y, radius);
     if (mark) paintPointed(context, mark, view.scale);
   }
 
-  #drawEndNames(size: Size, place: Place, { destinations, segments }: Direct, drawn: ReadonlyMap<number, Circle>): void {
+  #drawEndNames(size: Size, place: Place, { destinations, segments }: Direct, drawn: ReadonlyMap<number, Circle>, own: ChosenMark | null): PlacedName | undefined {
     const context = this.#context;
     const neighbours = new Map<number, number>();
     for (const { from, to } of segments) for (const stop of [from, to]) neighbours.set(stop, (neighbours.get(stop) ?? 0) + 1);
     const rank = ({ stop, kind }: Direct["destinations"][number]) => (neighbours.get(stop) === 1 ? 0 : kind === "gone" || kind === "new" ? 1 : 2);
     this.#write(this.#smallFont);
     const ordered = destinations.filter((one) => rank(one) < 2).sort((a, b) => rank(a) - rank(b) || Math.abs(b.new - b.old) - Math.abs(a.new - a.old));
-    this.#writeNames(
-      ordered.map(({ stop }): Name => {
-        const text = place.name(stop);
-        const width = context.measureText(text).width;
-        return { text, width, spots: beside(drawn.get(stop)!, width) };
-      }),
-      [...drawn.values()],
-      size,
-    );
+    const ends = ordered.map(({ stop }): Name => {
+      const text = place.name(stop);
+      const width = context.measureText(text).width;
+      return { text, width, spots: beside(drawn.get(stop)!, width) };
+    });
+    const circles = [...drawn.values()];
+    return this.#writeNames(own ? [own.name, ...ends] : ends, own ? [...circles, ringOf(own.mark)] : circles, size);
   }
 
   #clear(): void {
@@ -530,9 +577,13 @@ export class Painter {
     if (region) this.#drawRegion(view, size, region, paths, dayType, chosen !== null);
     else this.#drawBorders(scene, paths);
     let marks: StopMark[] = [];
+    let own: ChosenMark | null = null;
+    let at: PlacedName | undefined;
     if (chosen) {
       if (this.showsStops(view, region)) this.#drawOthers(view, size, inside);
-      if (chosen.place && chosen.direct) marks = this.#drawPlace(view, size, dayType, chosen.place, chosen.direct);
+      own = this.#chosenMark(scene);
+      if (chosen.place && chosen.direct) ({ marks, at } = this.#drawPlace(view, size, dayType, chosen.place, chosen.direct, own));
+      else if (own) at = this.#writeNames([own.name], [], size);
     } else if (this.showsStops(view, region)) {
       const drawn = this.#drawStops(view, size, dayType, changes, inside);
       marks = drawn.marks;
@@ -540,9 +591,14 @@ export class Painter {
       else this.#drawNames(view, size, region, drawn.placed);
     } else this.#drawNames(view, size, region, this.#drawStations(view, size, inside));
     this.#drawOutlines(view, size, outlined);
-    if (pointed) this.#drawPointed(view, size, pointed, chosen ? [] : marks);
+    if (own) this.#drawChosen(own, at);
+    if (pointed && !(own && pointed.stop === own.mark.stop)) this.#drawPointed(view, size, pointed, chosen ? [] : marks);
     this.#growth.use(marks, view.scale, !chosen);
   }
+}
+
+function ringOf({ x, y }: StopMark): Circle {
+  return { x, y, radius: CHOSEN_RING };
 }
 
 function closed(path: Path2D): Path2D {

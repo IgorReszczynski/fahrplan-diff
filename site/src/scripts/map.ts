@@ -1,11 +1,11 @@
-import { COUNTRY, NO_FILTERS, isAddress, readAddress, sameLevel, writeAddress, type Filters, type Level } from "../lib/address.ts";
+import { COUNTRY, NO_FILTERS, isAddress, readAddress, sameLevel, writeAddress, type Compared, type Filters, type Level, type State, type Window as Window_ } from "../lib/address.ts";
 import { Place, type Direct, type Segment } from "../lib/direct.ts";
 import { framesFor, type Frame } from "../lib/frames.ts";
 import { gapText } from "../lib/gaps.ts";
 import { CANTON } from "../lib/labels.ts";
 import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, PlaceFile, StopColumns, Topology } from "../lib/map-types.ts";
 import { changesOn, type Changes } from "../lib/marks.ts";
-import { regionName, sameRegion, type Region as Measured } from "../lib/regions.ts";
+import { MOST_REGIONS, regionName, sameRegion, type Region as Measured } from "../lib/regions.ts";
 import { Network, type LinkFile, type NetworkIndex, type OwnTrips, type RoadFile, type SectionFile, type TrackFile } from "../lib/network.ts";
 import { Borders, contains } from "../lib/topology.ts";
 import type { Canton, DayType } from "../lib/types.ts";
@@ -17,6 +17,7 @@ import { stationsOf } from "./network-painter.ts";
 import { PlacePanel } from "./place-panel.ts";
 import { StopLabel } from "./stop-label.ts";
 import { StopList } from "./stop-list.ts";
+import { shortName } from "./stop-panel.ts";
 
 const ZOOM_STEP = 1.6;
 const KEY_STEP = 60;
@@ -45,6 +46,7 @@ const listButton = find("[data-list]", HTMLButtonElement);
 const directButton = find("[data-direct]", HTMLButtonElement);
 const path = find(".path", HTMLElement);
 const pathParts = find(".path ol", HTMLElement);
+const backButtons = [...root.querySelectorAll<HTMLButtonElement>("[data-back]")];
 const label = new StopLabel();
 const numbers = find("[data-region-box]", HTMLElement);
 const framed = find(".map-frames", HTMLElement);
@@ -73,7 +75,7 @@ let filters: Filters = NO_FILTERS;
 let place: Place | null = null;
 let direct: Direct | null = null;
 let pointed: Pointed | null = null;
-let chosenStop: { number: number; stop: number; name: string; place: Place | null; direct: Direct | null } | null = null;
+let chosenStop: { number: number; stop: number; name: string; short: string; place: Place | null; direct: Direct | null } | null = null;
 const NO_LINE: Pick<Filters, "line" | "mode"> = { line: null, mode: null };
 let chosenLine = NO_LINE;
 let takesFocus = false;
@@ -84,22 +86,25 @@ let lifted: { from: View; to: View } | null = null;
 let waiting = 0;
 let hovering = 0;
 let compared: Measured[] | null = null;
-let told: (Measured & { dayType: DayType }) | null = null;
+let told = "";
 const changes = new Map<DayType, Changes>();
 const requested = new Set<string>();
 let network: Network | null = null;
 const linked = new Set<string>();
 let drawnWays: object | null = null;
 
-type Window_ = "list" | "filter";
+const WINDOW_NAME: Record<Window_, string> = { list: "Liste", filter: "Filter" };
 let windows: Window_[] = [];
-let beforeStop: Window_[] = [];
+let others: Compared[] | null = null;
+let fromList = false;
+let stopName: string | null = null;
+let withoutStop = false;
 
 const panel = new PlacePanel(years, {
-  filter: (next) => go(level ?? COUNTRY, next),
+  filter: (next) => go({ filters: next, others, window: windows.at(-1) ?? null }),
   say: (text) => (status.textContent = text),
   station: (stop) => void openStop(stop),
-  more: () => openWindow("filter", windows.at(-1) !== "filter"),
+  more: () => toggleWindow("filter"),
 });
 
 const isDirect = () => compared === null && level?.kind === "municipality" && level.direct;
@@ -161,8 +166,8 @@ function paint(): void {
     dayType: filters.dayType,
     changes: changesNow(loaded.stops),
     region: region(),
-    chosen: own && isDirect() ? { number: own.bfs_nr, place, direct } : compared ? null : chosenStop,
-    pointed: pointed ?? (compared ? null : chosenStop),
+    chosen: own && isDirect() ? { number: own.bfs_nr, place, direct } : compared || !chosenStop ? null : { ...chosenStop, name: chosenStop.short },
+    pointed,
     outlined: (compared ?? []).filter((one) => one.level !== "country").map(onMap),
   });
 }
@@ -221,7 +226,7 @@ function look(next: View): void {
 }
 
 function uncover(): void {
-  if (!chosenStop || numbersBeside.matches || windows.length > 0) return;
+  if (!chosenStop || compared || numbersBeside.matches || windows.length > 0) return;
   const at = toScreen(view, size, ...positionOf(chosenStop.stop))[1];
   const panelTop = numbers.getBoundingClientRect().top - frame.getBoundingClientRect().top;
   if (at >= margins.top + STOP_CLEAR && at <= panelTop - STOP_CLEAR) return;
@@ -422,6 +427,7 @@ function showName(): void {
   const name = (isDirect() ? filters.stop : chosenStop?.name) ?? own?.name ?? "";
   document.dispatchEvent(new CustomEvent("gemeinde-gewaehlt", { detail: own ? { number: own.bfs_nr, name } : null }));
   showPath();
+  showBack();
   tell(false);
 }
 
@@ -431,60 +437,109 @@ function measured(known: Level): Measured {
   return chosenStop ? { level: "stop", id: chosenStop.stop } : { level: "municipality", id: known.number };
 }
 
-function tell(withoutStop: boolean): void {
-  if (!level || (level.kind === "municipality" && level.stop !== null && !chosenStop && !withoutStop)) return;
-  const next = { ...measured(level), dayType: filters.dayType };
-  if (told && sameRegion(told, next) && told.dayType === next.dayType) return;
-  told = next;
+function tell(asMunicipality: boolean): void {
+  if (!level || (!compared && level.kind === "municipality" && level.stop !== null && !chosenStop && !asMunicipality)) return;
+  const next = { ...measured(level), dayType: filters.dayType, compared };
+  if (told === JSON.stringify(next)) return;
+  told = JSON.stringify(next);
   document.dispatchEvent(new CustomEvent("gebiet", { detail: { ...next, focus: takesFocus } }));
   takesFocus = false;
 }
 
-function parents(): { level: Level; name: string }[] {
-  const own = municipality();
+interface Step {
+  level: Level;
+  name: string;
+}
+
+function steps(): Step[] {
+  if (!level) return [{ level: COUNTRY, name: "Schweiz" }];
+  const own = level?.kind === "municipality" ? loaded?.places.get(level.number) : undefined;
   const self = { kind: "municipality", number: own?.bfs_nr ?? 0, direct: false, stop: null } as const;
   const code = level?.kind === "canton" ? level.code : own?.canton;
+  const atStop = own && level?.kind === "municipality" && level.stop !== null && !withoutStop;
   return [
     { level: COUNTRY, name: "Schweiz" },
-    ...(code ? [{ level: { kind: "canton", code } as const, name: `${CANTON[code]} (Kanton)` }] : []),
+    ...(code ? [{ level: { kind: "canton", code } as const, name: `Kanton ${CANTON[code]}` }] : []),
     ...(own ? [{ level: self, name: own.name }] : []),
-    ...(own && isDirect() ? [{ level: { ...self, direct: true }, name: "Verbindungen" }] : []),
-    ...(own && chosenStop && level ? [{ level, name: chosenStop.name }] : []),
+    ...(own && level?.kind === "municipality" && level.direct ? [{ level: { ...self, direct: true }, name: "Verbindungen" }] : []),
+    ...(atStop ? [{ level, name: chosenStop?.short ?? stopName ?? "Haltestelle" }] : []),
   ];
 }
 
+function goal(): { state: Partial<State>; name: string } | null {
+  const [here, parent] = steps().toReversed() as [Step, ...Step[]];
+  if (windows.length > 0) {
+    const before = windows.at(-2) ?? null;
+    return { state: { window: before }, name: before ? WINDOW_NAME[before] : here.name };
+  }
+  if (others) return { state: {}, name: here.name };
+  if (!parent) return null;
+  return fromList ? { state: { level: parent.level, window: "list" }, name: WINDOW_NAME.list } : { state: { level: parent.level }, name: parent.name };
+}
+
+function showBack(): void {
+  const next = goal();
+  for (const button of backButtons) {
+    button.hidden = next === null;
+    button.setAttribute("aria-label", `Zurück: ${next?.name ?? ""}`);
+    const text = button.querySelector("span");
+    if (text) text.textContent = next?.name ?? "";
+  }
+}
+
 function showPath(): void {
-  const parts = parents();
+  const parts = [...steps(), ...(compared && level ? [{ level, name: "Vergleich" }] : [])];
   const hadFocus = pathParts.contains(document.activeElement);
-  path.hidden = compared !== null || parts.length < 2;
+  path.hidden = parts.length < 2;
   pathParts.replaceChildren(
     ...parts.map(({ level: target, name }, position) => {
       const button = element("button", "", name);
       button.type = "button";
       const last = position === parts.length - 1;
       if (last) button.setAttribute("aria-current", "location");
-      button.addEventListener("click", () => (last ? lookAtLevel() : goAndFocus(target)));
+      button.addEventListener("click", () => (last ? lookAtLevel() : goAndFocus({ level: target })));
       return element("li", "", button);
     }),
   );
-  pathParts.scrollLeft = pathParts.scrollWidth;
+  fitPath();
   if (hadFocus) pathParts.querySelector<HTMLElement>("[aria-current]")?.focus();
 }
 
-function goAndFocus(target: Level): void {
-  go(target, filters);
-  const current = pathParts.querySelector<HTMLElement>("[aria-current]");
-  (path.hidden ? field : current)?.focus();
+function fitPath(): void {
+  const parts = [...pathParts.children] as HTMLElement[];
+  for (const part of parts) part.hidden = false;
+  for (const part of parts.slice(0, -1)) {
+    if (pathParts.scrollWidth <= pathParts.clientWidth) break;
+    part.hidden = true;
+  }
 }
 
-function up(): void {
-  const parent = parents().at(-2);
-  if (parent) goAndFocus(parent.level);
+function goAndFocus(next: Partial<State>): void {
+  go(next);
+  const current = pathParts.querySelector<HTMLElement>("[aria-current]");
+  (path.hidden ? field : current?.checkVisibility() ? current : numbers.querySelector<HTMLElement>(".region-tab"))?.focus();
 }
 
 function stepUp(): void {
-  const parent = parents().at(-2);
-  if (parent) go(parent.level, filters);
+  const next = goal();
+  if (next) go(next.state);
+}
+
+function back(): void {
+  const next = goal();
+  if (!next) return;
+  const closed = windows.at(-1);
+  if (closed) {
+    go(next.state);
+    if (next.state.window === "list") focusList();
+    else (closed === "filter" && filterButton.checkVisibility() ? filterButton : listButton).focus();
+  } else if (next.state.window) {
+    go(next.state);
+    focusList();
+  } else if (numbers.contains(document.activeElement)) {
+    takesFocus = true;
+    go(next.state);
+  } else goAndFocus(next.state);
 }
 
 function isOutside(x: number, y: number): boolean {
@@ -493,53 +548,89 @@ function isOutside(x: number, y: number): boolean {
   return loaded !== null && within !== null && !loaded.painter.isInside(within, ...toGround(view, size, x, y));
 }
 
-async function show(next: Level, wanted: Filters, wrong: string[]): Promise<void> {
+function comparedWith(base: Level, with_: Compared[] | null): Measured[] | null {
+  if (!with_) return null;
+  const all = [...baseOf(base), ...with_];
+  return all.length === 0 ? [{ level: "country", id: null }] : all;
+}
+
+function baseOf(base: Level): Compared[] {
+  if (base.kind === "country") return [];
+  return [base.kind === "canton" ? { level: "canton", id: base.code } : { level: "municipality", id: base.number }];
+}
+
+function levelOf(one: Compared): Level {
+  return one.level === "canton" ? { kind: "canton", code: one.id } : { kind: "municipality", number: one.id, direct: false, stop: null };
+}
+
+function existing(base: Level, with_: Compared[]): Compared[] {
+  const own = baseOf(base);
+  return with_.filter((one) => (one.level === "canton" || loaded!.places.has(one.id)) && !own.some((other) => sameRegion(other, one))).slice(0, MOST_REGIONS - own.length);
+}
+
+function stackFor(window: Window_ | null): Window_[] {
+  if (window === null) return [];
+  const at = windows.indexOf(window);
+  return at < 0 ? [...windows, window] : windows.slice(0, at + 1);
+}
+
+async function show(state: State, wrong: string[]): Promise<void> {
   if (!loaded) return;
-  const unchanged = level !== null && sameLevel(next, level);
-  const dayChanged = filters.dayType !== wanted.dayType;
+  const missing = state.level.kind === "municipality" && !loaded.places.has(state.level.number) ? state.level.number : null;
+  const next = missing === null ? state.level : COUNTRY;
+  const with_ = state.others && existing(next, state.others);
+  const unknown = (state.others ?? []).filter((one) => !with_!.some((other) => sameRegion(one, other))).map(({ id }) => `mit=${id}`);
+  const sameRegions = level !== null && sameLevel(next, level) && JSON.stringify(with_) === JSON.stringify(others);
+  const unfiltered = JSON.stringify(filters) === JSON.stringify(state.filters);
+  const dayChanged = filters.dayType !== state.filters.dayType;
   const before = region();
-  filters = wanted;
+  const leftList = windows.at(-1) === "list";
+  filters = state.filters;
   pointed = null;
   label.close();
+  showWindows(stackFor(state.window));
   const say = (wrongs: string[]) => {
-    if (wrongs.length > 0) status.textContent = `Diesen Filter gibt es hier nicht: ${wrongs.join(", ")}.`;
+    const all = [...unknown, ...wrongs];
+    if (all.length > 0) status.textContent = `Diesen Filter gibt es hier nicht: ${all.join(", ")}.`;
   };
-  if (unchanged && !isDirect()) {
+  if (sameRegions && !isDirect()) {
     panel.fill(filters);
+    showBack();
     tell(false);
-    if (dayChanged) await showRegion();
+    if (dayChanged && !compared) await showRegion();
     say(wrong);
     redraw();
     return;
   }
-  if (unchanged && place) {
-    const unknown = unknownFilters();
+  if (sameRegions && place) {
+    if (unfiltered) {
+      showBack();
+      return;
+    }
+    const notOffered = unknownFilters();
     applyFilters();
     showName();
-    say([...wrong, ...unknown]);
+    say([...wrong, ...notOffered]);
     return;
   }
-  const missing = next.kind === "municipality" && !loaded.places.has(next.number) ? next.number : null;
-  level = missing === null ? next : COUNTRY;
+  level = next;
+  others = with_;
+  compared = comparedWith(level, others);
   place = null;
   direct = null;
   chosenStop = null;
   chosenLine = NO_LINE;
+  stopName = null;
+  withoutStop = false;
   settle();
-  const isStop = level.kind === "municipality" && level.stop !== null;
-  if (isStop && windows.length > 0) {
-    beforeStop = windows;
-    showWindows([]);
-  } else if (!isStop) {
-    if (beforeStop.length > 0 && level.kind === "municipality") showWindows(beforeStop);
-    beforeStop = [];
-  }
+  fromList = leftList && !compared && level.kind === "municipality" && level.stop !== null;
   clearWays();
   const own = municipality();
   const current = region();
   const stays = current !== null && before?.canton === current.canton && before.number === current.number;
-  root.dataset["level"] = isDirect() ? "direct" : level.kind;
+  root.dataset["level"] = compared ? (inFrames() ? "frames" : "compare") : isDirect() ? "direct" : level.kind;
   root.classList.toggle("chosen", isDirect());
+  listButton.hidden = compared !== null;
   directButton.hidden = !own || own.stops === 0 || (level.kind === "municipality" && level.stop !== null);
   directButton.setAttribute("aria-pressed", String(isDirect()));
   openLegend.hidden = true;
@@ -547,18 +638,34 @@ async function show(next: Level, wanted: Filters, wrong: string[]): Promise<void
     ownStops.close();
     loaded.painter.useStopNames([]);
   }
+  for (const one of compared ?? []) if (one.level !== "country") loadDetail(loaded, onMap(one).canton);
   showName();
-  panel.open(own, isDirect(), level.kind === "canton" ? level.code : null, filters);
+  panel.open(own, isDirect(), !compared && level.kind === "canton" ? level.code : null, filters);
   status.textContent = missing === null ? "" : `Die Gemeinde ${missing} gibt es auf dieser Karte nicht.`;
   say(wrong);
   if (stays) measure();
   else lookAtLevel();
+  if (compared) {
+    await nameStop();
+    return;
+  }
   if (own?.stops === 0) status.textContent = "In dieser Gemeinde gibt es keine Haltestelle.";
   if (own && isDirect() && own.stops > 0) await showDirect(own, wrong, say);
   else if (region() && own?.stops !== 0) {
     await showRegion();
     say(wrong);
   }
+}
+
+async function nameStop(): Promise<void> {
+  const started = level;
+  const own = started?.kind === "municipality" && started.stop !== null ? loaded?.places.get(started.number) : undefined;
+  if (!own || started?.kind !== "municipality") return;
+  const found = (await stopsOf({ canton: own.canton, number: own.bfs_nr })).find(({ stop_number }) => String(stop_number) === started.stop);
+  if (level !== started) return;
+  stopName = found ? shortName(found.name, own.name) : null;
+  withoutStop = !found;
+  showName();
 }
 
 async function patiently<T>(work: Promise<T>): Promise<T> {
@@ -594,13 +701,16 @@ async function showRegion(): Promise<void> {
   const wanted = started?.kind === "municipality" ? started.stop : null;
   const found = known.find(({ stop_number }) => String(stop_number) === wanted);
   if (found) {
-    chosenStop = { number: own.bfs_nr, stop: found.i, name: found.name, place: null, direct: null };
+    chosenStop = { number: own.bfs_nr, stop: found.i, name: found.name, short: shortName(found.name, own.name), place: null, direct: null };
     showName();
     uncover();
     redraw();
     await showWaysFrom(own, found.i, found.name);
   } else if (wanted !== null) {
     status.textContent = `Die Haltestelle ${wanted} gibt es in ${own.name} nicht.`;
+    withoutStop = true;
+    showPath();
+    showBack();
     tell(true);
   }
   redraw();
@@ -640,45 +750,31 @@ async function showDirect(own: MapMunicipality, wrong: string[], say: (wrongs: s
   lookAtLevel();
 }
 
-function leaveComparison(next: Level): void {
-  if (compared && level && !sameLevel(next, level)) document.dispatchEvent(new CustomEvent("vergleich-beenden"));
-}
-
-function compare(regions: Measured[]): void {
-  if (!loaded || !level) return;
-  const before = level;
-  compared = regions.length === 0 ? null : regions;
-  label.close();
-  if (!compared) {
-    level = null;
-    void show(before, filters, []);
+function compareWith(regions: Measured[]): void {
+  if (!level) return;
+  const wanted = regions.filter((one): one is Compared => one.level === "canton" || one.level === "municipality");
+  const own = baseOf(level);
+  const [first] = wanted;
+  const stays = own.length === 0 || wanted.length === 0 || (first !== undefined && sameRegion(own[0]!, first));
+  if (inFrames() && wanted.length === 1) {
+    go({ level: stays && own.length > 0 ? level : levelOf(first!) });
     return;
   }
-  for (const one of compared) if (one.level !== "country") loadDetail(loaded, onMap(one).canton);
-  root.dataset["level"] = inFrames() ? "frames" : "compare";
-  root.classList.remove("chosen");
-  directButton.hidden = true;
-  openLegend.hidden = true;
-  status.textContent = "";
-  ownStops.close();
-  panel.open(undefined, false, null, filters);
-  showName();
-  lookAtLevel();
+  go({ level: stays ? level : levelOf(first!), others: own.length === 0 ? wanted : wanted.slice(1) }, others !== null);
 }
 
-function go(next: Level, wanted: Filters): void {
-  leaveComparison(next);
-  const kept = next.kind === "municipality" && next.direct ? wanted : { ...NO_FILTERS, dayType: wanted.dayType };
-  const address = writeAddress(next, kept);
-  if (address !== location.hash) history.pushState(null, "", address === "" ? location.pathname : address);
-  void show(next, kept, []);
+function go(next: Partial<State>, replaces = false): void {
+  const state: State = { level: level ?? COUNTRY, filters, others: null, window: null, ...next };
+  if (state.level.kind !== "municipality" || !state.level.direct) state.filters = { ...NO_FILTERS, dayType: state.filters.dayType };
+  const address = writeAddress(state);
+  if (address !== location.hash) history[replaces ? "replaceState" : "pushState"](null, "", address === "" ? location.pathname : address);
+  void show(state, []);
 }
 
 function fromAddress(): void {
   if (!isAddress(location.hash)) return;
-  const { level: next, filters: wanted, wrong } = readAddress(location.hash);
-  leaveComparison(next);
-  void show(next, wanted, wrong);
+  const { wrong, ...state } = readAddress(location.hash);
+  void show(state, wrong);
 }
 
 async function openStop(stop: number): Promise<void> {
@@ -692,7 +788,7 @@ async function chooseStop(number: number, index: number): Promise<void> {
   const stop = (await stopsOf({ canton: own.canton, number })).find(({ i }) => i === index);
   if (!stop) throw new Error(`Haltestelle fehlt: ${index}`);
   takesFocus = true;
-  go({ kind: "municipality", number, direct: false, stop: String(stop.stop_number) }, filters);
+  go({ level: { kind: "municipality", number, direct: false, stop: String(stop.stop_number) } });
 }
 
 function municipalityAt(x: number, y: number): MapMunicipality | null {
@@ -803,10 +899,10 @@ function tap(x: number, y: number, pointer: Pointer): void {
   const found = municipalityAt(x, y);
   if (!found) return;
   if (level.kind === "canton") {
-    if (level.code === found.canton) go({ kind: "municipality", number: found.bfs_nr, direct: false, stop: null }, filters);
+    if (level.code === found.canton) go({ level: { kind: "municipality", number: found.bfs_nr, direct: false, stop: null } });
     return;
   }
-  go(isClose(loaded, found) ? { kind: "municipality", number: found.bfs_nr, direct: false, stop: null } : { kind: "canton", code: found.canton }, filters);
+  go({ level: isClose(loaded, found) ? { kind: "municipality", number: found.bfs_nr, direct: false, stop: null } : { kind: "canton", code: found.canton } });
 }
 
 function isClose({ map }: Loaded, { canton }: MapMunicipality): boolean {
@@ -852,21 +948,20 @@ canvas.addEventListener("keydown", (event) => {
   event.preventDefault();
   act();
 });
-root.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || event.defaultPrevented || bar.contains(document.activeElement) || numbers.contains(document.activeElement) || list.contains(document.activeElement)) return;
-  if (compared) document.dispatchEvent(new CustomEvent("vergleich-beenden"));
-  else if (windows.length > 0) closeWindow();
-  else up();
+document.addEventListener("keydown", (event) => {
+  const { key, target } = event;
+  if (key !== "Escape" || event.defaultPrevented || event.isComposing || (target instanceof HTMLInputElement && target.type === "search" && target.value !== "")) return;
+  back();
 });
 find("[data-zoom=in]", HTMLButtonElement).addEventListener("click", () => zoom(ZOOM_STEP));
 find("[data-zoom=out]", HTMLButtonElement).addEventListener("click", () => zoom(1 / ZOOM_STEP));
 find("[data-zoom=whole]", HTMLButtonElement).addEventListener("click", () => {
   if (level?.kind === "country") lookAtLevel();
-  else go(COUNTRY, filters);
+  else go({ level: COUNTRY });
 });
-find("[data-up]", HTMLButtonElement).addEventListener("click", up);
+for (const button of backButtons) button.addEventListener("click", back);
 directButton.addEventListener("click", () => {
-  if (level?.kind === "municipality") go({ ...level, direct: !level.direct }, filters);
+  if (level?.kind === "municipality") go({ level: { ...level, direct: !level.direct } });
 });
 
 function showWindows(next: Window_[]): void {
@@ -881,20 +976,14 @@ function showWindows(next: Window_[]): void {
   measure();
 }
 
-function openWindow(name: Window_, open: boolean): void {
-  if (!open) {
-    closeWindow();
+function toggleWindow(name: Window_): void {
+  if (windows.at(-1) === name) {
+    back();
     return;
   }
-  showWindows([...windows.filter((one) => one !== name), name]);
+  go({ window: name });
   if (name === "list") focusList();
   else find("h2", HTMLElement, filterPanel).focus();
-}
-
-function closeWindow(): void {
-  const closed = windows.at(-1);
-  showWindows(windows.slice(0, -1));
-  (closed === "filter" && filterButton.checkVisibility() ? filterButton : listButton).focus();
 }
 
 function focusList(): void {
@@ -914,7 +1003,7 @@ function linkCantons(municipalities: MapMunicipality[]): void {
           link.href = `#${number}`;
           link.addEventListener("click", (event) => {
             event.preventDefault();
-            go({ kind: "municipality", number, direct: false, stop: null }, filters);
+            go({ level: { kind: "municipality", number, direct: false, stop: null }, window: "list" });
             focusList();
           });
           item.replaceChildren(link);
@@ -925,16 +1014,7 @@ function linkCantons(municipalities: MapMunicipality[]): void {
   }
 }
 
-listButton.addEventListener("click", () => openWindow("list", windows.at(-1) !== "list"));
-for (const window_ of [list, filterPanel]) {
-  find(".list-close", HTMLButtonElement, window_).addEventListener("click", closeWindow);
-  window_.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.stopPropagation();
-    closeWindow();
-  });
-}
-document.addEventListener("gebiet-hoch", up);
+listButton.addEventListener("click", () => toggleWindow("list"));
 document.addEventListener("linie", (event) => {
   chosenLine = (event as CustomEvent<typeof chosenLine>).detail ?? NO_LINE;
   const own = municipality();
@@ -948,21 +1028,21 @@ document.addEventListener("gemeinde", (event) => {
     showName();
     return;
   }
-  if (stop === null) go({ kind: "municipality", number, direct: false, stop: null }, filters);
+  if (stop === null) go({ level: { kind: "municipality", number, direct: false, stop: null } });
   else void chooseStop(number, stop);
 });
 document.addEventListener("gemeinde-vorschau", (event) => {
   pointed = (event as CustomEvent<Pointed | null>).detail;
   redraw();
 });
-document.addEventListener("vergleich", (event) => compare((event as CustomEvent<{ regions: Measured[] }>).detail.regions));
+document.addEventListener("vergleich", (event) => compareWith((event as CustomEvent<{ regions: Measured[] }>).detail.regions));
 document.addEventListener("gebiet-waehlen", (event) => {
   const { level: kind, id } = (event as CustomEvent<Measured>).detail;
   const canton = kind === "canton" ? ({ kind, code: onMap({ level: kind, id }).canton as Canton } as const) : null;
-  if (kind === "country") go(COUNTRY, filters);
+  if (kind === "country") go({ level: COUNTRY });
   else if (canton && level && !compared && sameLevel(canton, level)) lookAtLevel();
-  else if (canton) go(canton, filters);
-  else if (kind === "municipality") go({ kind: "municipality", number: Number(id), direct: false, stop: null }, filters);
+  else if (canton) go({ level: canton });
+  else if (kind === "municipality") go({ level: { kind: "municipality", number: Number(id), direct: false, stop: null } });
   else if (loaded) void chooseStop(loaded.stops.bfs[Number(id)]!, Number(id));
 });
 document.addEventListener("gemeinde-geschlossen", stepUp);
@@ -1008,7 +1088,7 @@ async function start(): Promise<void> {
   linkCantons(loaded.map.municipalities);
   measure();
   if (isAddress(location.hash)) fromAddress();
-  else void show(COUNTRY, NO_FILTERS, []);
+  else void show({ level: COUNTRY, filters: NO_FILTERS, others: null, window: null }, []);
   paint();
   root.classList.add("drawn");
   performance.mark("karte");
@@ -1020,6 +1100,7 @@ function followPanel(): void {
 }
 
 const observer = new ResizeObserver(() => {
+  fitPath();
   measure();
   followPanel();
 });

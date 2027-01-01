@@ -179,7 +179,7 @@ export class PlacePanel {
     }
     this.#list.replaceChildren(...listed(place, direct, municipalityOf).map(({ group, stops: count, rows }) => this.#group(group, count, rows)));
     const days = place.file.days[filters.dayType];
-    this.#days.textContent = `Gezeigt sind ${WEEKDAY[filters.dayType](days.old)}, und ${WEEKDAY[filters.dayType](days.new)}.`;
+    this.#days.textContent = `Gezeigt sind ${WEEKDAY[filters.dayType](days.old)}, und ${WEEKDAY[filters.dayType](days.new)}.${place.file.unusual?.[filters.dayType] ? " Der Vergleichstag ist hier kein gewöhnlicher Tag." : ""}`;
   }
 
   showUneven({ bfs_nr, uneven }: MapMunicipality, dayType: DayType, load: () => Promise<CantonStop[]>): void {

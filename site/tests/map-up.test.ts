@@ -108,7 +108,7 @@ test("in a comparison a click outside changes nothing", async () => {
   await page.locator(".region-table").waitFor();
   await page.mouse.click(...OUTSIDE);
   assert.equal(await level(), "compare");
-  assert.equal(hash(), "#9001");
+  assert.equal(hash(), "#9001&mit=");
 });
 
 test("the pointer shows that a click outside leads somewhere", async () => {

@@ -64,6 +64,13 @@ before(async () => {
     const sent: unknown[] = [];
     Object.assign(window, { sent });
     for (const name of ["gebiet-waehlen", "vergleich"]) document.addEventListener(name, (event) => sent.push([name, (event as CustomEvent).detail]));
+    let shown = { level: "country", id: null as string | number | null, dayType: "weekday", compared: null as unknown };
+    document.addEventListener("gebiet", (event) => void (shown = (event as CustomEvent).detail));
+    document.addEventListener("vergleich", (event) => {
+      const { regions } = (event as CustomEvent<{ regions: (typeof shown)[] }>).detail;
+      const ends = regions.length === 1 && Array.isArray(shown.compared) && shown.compared.length > 1;
+      document.dispatchEvent(new CustomEvent("gebiet", { detail: { ...shown, ...(ends ? regions[0] : {}), compared: ends ? null : regions } }));
+    });
   });
 });
 
@@ -86,7 +93,7 @@ async function open(width = 1100, height = 900): Promise<void> {
 }
 
 const emit = (name: string, detail: unknown) => page.evaluate(([type, value]) => void document.dispatchEvent(new CustomEvent(type as string, { detail: value })), [name, detail]);
-const show = (level: string, id: string | number | null, dayType = "weekday") => emit("gebiet", { level, id, dayType });
+const show = (level: string, id: string | number | null, dayType = "weekday") => emit("gebiet", { level, id, dayType, compared: null, focus: false });
 const sent = () => page.evaluate(() => (window as unknown as { sent: [string, unknown][] }).sent.splice(0));
 const text = async (selector: string) => (await page.locator(selector).allInnerTexts()).map((one) => one.replace(/\s+/g, " ").trim());
 const title = (name: string) => page.locator(".region-name", { hasText: name }).waitFor();
@@ -106,10 +113,10 @@ async function accessible(): Promise<void> {
 test("the box starts with the country: change, both years, bar, averages and the largest changes", async () => {
   await open();
   await title("Schweiz");
-  assert.deepEqual(await text(".region-change"), ["+1.5 % mehr"]);
-  assert.deepEqual(await text(".region-pair > div"), ["2026 397", "2027 403"]);
+  assert.deepEqual(await text(".region-change"), ["−2.0 % weniger"]);
+  assert.deepEqual(await text(".region-pair > div"), ["2026 397", "2027 389"]);
   assert.deepEqual(await text(".region-legend li"), ["weniger 2", "gleich 12", "mehr 2", "nicht eingestuft 2"]);
-  assert.deepEqual(await text(".region-averages tbody tr"), ["Schweiz 23.4 23.7"]);
+  assert.deepEqual(await text(".region-averages tbody tr"), ["Schweiz 23.4 22.9"]);
   await shownRows("Grösste Rückgänge").first().waitFor();
   assert.deepEqual(await text(".region-stop"), ["Testwil, Post , 2026: 40 , 2027: 20", "Gleichwil, Ende , 2026: 12 , 2027: 0", "Testwil, Kirche , 2026: 10 , 2027: 30", "Weitwil, Dorf , 2026: 0 , 2027: 18"]);
   assert.ok((await text(".region-note")).includes("Lücke in der Datei 2026: 1 Haltestelle nicht gezählt"));
@@ -130,7 +137,7 @@ test("the box follows the region and the day type of the map", async () => {
   await open();
   await show("municipality", 9050);
   await title("Weitwil");
-  assert.deepEqual(await text(".region-change"), ["+18 mehr"]);
+  assert.deepEqual(await text(".region-change"), ["+4 mehr"]);
   assert.equal((await text(".region-averages tbody tr")).length, 2);
   assert.ok((await text("h3")).includes("Abfahrten an allen Haltestellen pro Tag"));
   await show("municipality", 9050, "saturday");
@@ -144,13 +151,16 @@ test("the box follows the region and the day type of the map", async () => {
 test("a single stop: own numbers, moved departures, the mean of an uneven stop, no percentage with a gap", async () => {
   await open();
   await show("stop", index("Testwil, Alte Halde"));
-  await title("Testwil, Alte Halde");
-  assert.deepEqual([...(await text(".region-change")), ...(await text(".region-pair > div")), ...(await text(".region-note"))], ["0 % gleich", "2026 121", "2027 0", "121 Abfahrten an eine Haltestelle daneben verlegt, nicht gezählt"]);
+  await title("Alte Halde");
+  assert.deepEqual([...(await text(".stop-total")), ...(await text(".region-note"))], ["121 Abfahrten an eine Haltestelle daneben verlegt, nicht gezählt"]);
+  await show("stop", index("Testwil, Neue Halde"));
+  await title("Neue Halde");
+  assert.deepEqual([...(await text(".stop-total")), ...(await text(".region-note"))], ["Gleich viele Abfahrten am Tag 121 → 121", "121 der Abfahrten 2026 hielten an der Haltestelle daneben"]);
   await show("stop", index("Weitwil, Badi"));
-  await title("Weitwil, Badi");
+  await title("Badi");
   assert.deepEqual([...(await text(".region-change")), ...(await text(".region-pair > div"))], ["nicht eingestuft", "2026 7.1", "2027 6.6"]);
   await show("stop", index(GAP));
-  await title(GAP);
+  await title("Dorf");
   assert.deepEqual(await text(".region-change"), ["nicht vergleichbar"]);
 });
 
@@ -186,36 +196,34 @@ test("the comparison takes regions from the search and from the map, three at mo
   const first = await page.locator(".region-table tbody").first().innerText();
   assert.match(first, /Veränderung/);
   assert.deepEqual(await text(".region-table tbody:nth-of-type(6)"), ["Haltestellen nicht gezählt, Lücke in der Datei 2026 0 0 0 1"]);
-  assert.deepEqual(await text(".region-table tbody:nth-of-type(2) td"), ["2026: 42.8 2027: 42.8", "2026: 7.0 2027: 16.0", "2026: 17.3 2027: 13.3", "2026: 23.4 2027: 23.7"]);
+  assert.deepEqual(await text(".region-table tbody:nth-of-type(2) td"), ["2026: 42.8 2027: 42.8", "2026: 7.0 2027: 9.0", "2026: 17.3 2027: 13.3", "2026: 23.4 2027: 22.9"]);
   const widths = await page.locator(".region-table .region-bar").evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().width)));
   assert.equal(new Set(widths).size, 1);
   assert.deepEqual(problems, []);
 });
 
-test("a column can be removed, and the end of the comparison is told to the map", async () => {
+test("taking out the last but one place ends the comparison and shows the other, and one place alone has no cross", async () => {
   await open();
   await show("municipality", 9001);
   await title("Testwil");
   await page.getByRole("button", { name: "Vergleichen" }).click();
+  await page.locator(".region-table").waitFor();
+  assert.equal(await page.locator(".region-remove").count(), 0);
+  assert.ok(!(await page.locator(".region-compare").isVisible()));
   await emit("gebiet-dazu", { level: "canton", id: "GR" });
   await page.getByRole("button", { name: "Testwil entfernen" }).click();
-  await page.locator(".region-table thead th", { hasText: "Testwil" }).waitFor({ state: "detached" });
-  assert.deepEqual(await columns(), ["Kanton Graubünden", "Schweiz"]);
-  await page.getByRole("button", { name: "Kanton Graubünden entfernen" }).click();
-  await page.locator(".region-table thead th", { hasText: "Graubünden" }).waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Vergleich beenden" }).click();
-  await title("Testwil");
-  const events = (await sent()).map(([, detail]) => (detail as { regions: Region[] }).regions);
-  assert.deepEqual(events.slice(-3), [[{ level: "canton", id: "GR" }], [{ level: "country", id: null }], []]);
+  await title("Kanton Graubünden");
+  assert.equal(await page.locator(".region-table").count(), 0);
+  assert.deepEqual((await sent()).at(-1), ["vergleich", { regions: [{ level: "canton", id: "GR" }] }]);
   await emit("gebiet-dazu", place(9050));
   assert.equal(await page.locator(".region-table").count(), 0);
 });
 
-test("a click on a row in the comparison ends it before the map goes there", async () => {
+test("a click on a row in the comparison asks the map to go there", async () => {
   await open();
   await page.getByRole("button", { name: "Vergleichen" }).click();
   await page.locator(".region-table .region-stop").first().click();
-  assert.deepEqual((await sent()).slice(-2), [["vergleich", { regions: [] }], ["gebiet-waehlen", { level: "stop", id: index("Testwil, Post") }]]);
+  assert.deepEqual((await sent()).slice(-2), [["vergleich", { regions: [{ level: "country", id: null }] }], ["gebiet-waehlen", { level: "stop", id: index("Testwil, Post") }]]);
 });
 
 test("a name that is not in the list is said aloud", async () => {
@@ -225,28 +233,28 @@ test("a name that is not in the list is said aloud", async () => {
   assert.deepEqual(await text(".region-status"), ["«xyz» ist nicht in der Liste"]);
 });
 
-test("the box closes to a tab and gives the focus back, also with Escape", async () => {
+test("one visible button folds the numbers away and one brings them back", async () => {
   await open();
-  await page.getByRole("button", { name: "Zahlen schliessen" }).click();
+  await page.getByRole("button", { name: "Zahlen ausblenden" }).click();
   const tab = page.locator(".region-tab");
   assert.ok(await tab.evaluate((one) => one === document.activeElement));
-  assert.deepEqual(await text(".region-tab"), ["Schweiz +1.5 %"]);
+  assert.deepEqual(await text(".region-tab"), ["Schweiz −2.0 %"]);
   assert.ok(!(await page.locator(".region-panel").isVisible()));
   await page.keyboard.press("Enter");
   assert.ok(await page.locator(".region-close").evaluate((one) => one === document.activeElement));
-  await page.keyboard.press("Escape");
-  assert.ok(!(await page.locator(".region-panel").isVisible()));
-  assert.equal(await tab.getAttribute("aria-expanded"), "false");
+  await show("stop", index("Testwil, Post"));
+  await title("Post");
+  assert.ok(!(await page.locator(".region-close").isVisible()));
 });
 
 test("on a phone the box is one line at the bottom that opens on a tap", async () => {
   await open(360, 740);
   await show("municipality", 9050);
   await page.locator(".region-tab", { hasText: "Weitwil" }).waitFor();
-  assert.deepEqual(await text(".region-tab"), ["Weitwil +18"]);
+  assert.deepEqual(await text(".region-tab"), ["Weitwil +4"]);
   const closed = (await page.locator(".region-box").boundingBox())!;
   assert.deepEqual([closed.x, closed.width, Math.round(closed.y + closed.height)], [0, 360, 740]);
-  assert.ok(closed.height >= 44 && closed.height <= 56);
+  assert.ok(closed.height >= 44 && closed.height <= 56, String(closed.height));
   await page.locator(".region-tab").click();
   await page.locator(".region-stop").first().waitFor();
   const opened = (await page.locator(".region-box").boundingBox())!;

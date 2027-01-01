@@ -28,6 +28,18 @@ Decided by the owner on 1 January 2027: *the site is the map.* No page with a he
 |Help `/hilfe/`, "So ist die Karte gemacht" |One plain page, in this order: how to read the map; how we count (normal day, confirmed by the year, moved stops, both dates in one season, links between trips); what is not included; files with date and hash; sources and attribution; who is behind it, no tracking, no storage. "Quellen und Grenzen" and "Über das Projekt" go into it.
 |===
 
+[#back]
+=== One way back
+
+Decided by the owner on 1 January 2027, because a comparison had three exits with different effects. The rule holds for the whole site:
+
+* *Every state has an address:* canton, municipality, stop, connections, list, filters and comparison, for example `#261&mit=230` for Zürich beside Winterthur. So the back button of the browser, a reload and a copied link work everywhere.
+* *One way back,* always top left in the window that is open, or in the path when none is open. It names its goal: "‹ Zürich", "‹ Kanton Zürich", "‹ Schweiz". Exactly one is visible in every state, and the whole country has none. Escape does the same.
+* *From a comparison* it leads to where the comparison was started. Adding and removing places is no step of its own, so one step back leaves it.
+* *No second exit.* No window has an x. The small x at a place of a comparison takes out this place. Taking out the last but one ends the comparison and shows the place that is left.
+* *Folding is not going back.* The box of a region has one button that hides its numbers and one that brings them back. A stop and a comparison cannot be folded on a large screen.
+* *The path* stays visible in a comparison too: "Schweiz › Kanton Zürich › Zürich › Vergleich". On a phone it is absent while the sheet is open, because the sheet has the way back and the map needs the room. Where the path is too long, its first steps are left out.
+
 A wrong address shows one sentence and a link to the map. Later: comment draft (v1.0), French and Italian.
 
 === What lies on the map
@@ -38,7 +50,7 @@ Decided by the owner on 1 January 2027 after the first look: too much text, and 
 * *Search field,* top left, one line. Words and behaviour: <<search>>.
 * *Colours on the map,* decided on 1 January 2027, because blue-grey and plum ran into each other: fewer and gone is orange `#E35205`, more and new is blue `#174EA6`, stops without a change are grey `#868C96`, lakes `#DFE9F2`. Orange and blue stay apart with red-green colour blindness, and minus and plus carry the meaning without colour. Everything else on the map is grey or black.
 * *The map scales.* It always fills the window, also when its size changes, and marks grow a little while zooming in.
-* *Filters,* one row of small controls beside or under the search field. Without a place only the day type. With a place also "Alle", "Weg", "Neu", time, stop, means of transport, line. The name of the place stands in the search field, with an x that leads back to the whole country.
+* *Filters,* one row of small controls beside or under the search field. Without a place only the day type. With a place also "Alle", "Weg", "Neu", time, stop, means of transport, line. The name of the place stands in the search field, with an x that empties it and goes one step up.
 * *Key,* one small line in the corner: "weniger", "mehr" and "gleich" with the line, in a municipality also with the mark, no sentence. About 12 px type.
 * *Plus, minus and whole country:* small buttons, bottom right.
 * *Bottom edge,* about 11 px: "Inoffizielle Vorschau · opentransportdata.swiss · ©swisstopo · Hilfe".
@@ -72,16 +84,17 @@ Decided by the owner on 1 January 2027: dots alone do not make sense, lines end 
 === Country, canton, municipality, station
 
 * A click goes one level deeper, and *only the chosen region stays*: Zürich fills the window, everything outside its border is blank paper with a hint of the lakes and the railways leading out. A click on the blank paper outside goes one level up: from the municipality to its canton, from the canton to the country. Dragging the map is not a click.
-* The path is always visible under the search field and every part can be clicked: "Schweiz › Zürich (Kanton) › Zürich". The x beside the name is a real button, at least 44 px, dark on white.
+* The path is always visible under the search field and every part can be clicked: "Schweiz › Kanton Zürich › Zürich". The way back is described in <<back>>.
 * *Municipality:* its own map with its changes. The button "Verbindungen ab hier" greys out the rest of the country and shows where one gets directly.
 * *Station:* only its own lines, on the network, with the panel of <<station>>. Only the ends of the lines and the stops that change carry a name.
 
 [#box]
 === The box
 
-One box at the right edge, about 300 px wide, closable. It tells what the map shows, for the level one is on.
+One box at the right edge, about 300 px wide, that can be folded away. It tells what the map shows, for the level one is on.
 
 * *Large:* departures a day, old and new, and the change in percent. Percent is allowed here, because regions of different size are compared.
+* *The plain sum.* The departures of a region are the sum of its stops as they stand in the data, each year for itself. The sum of the municipalities is the sum of the country. Stops with a gap in a file are left out in both years. Stops that are not classified count with their own values.
 * *One bar:* how many stops have fewer, the same, more, and how many are not classified.
 * *Average per stop,* old and new, and beside it the value for all of Switzerland as a measure.
 * *The three largest losses and the three largest gains* in the region. A click goes there.
@@ -90,7 +103,7 @@ One box at the right edge, about 300 px wide, closable. It tells what the map sh
 [#compare]
 === Compare regions
 
-The button "Vergleichen" in the box. A second and a third region can be searched or clicked. The box then has one column per region with the same rows, and Switzerland as the last column. The bars have the same scale. The map shows the regions next to each other, each in its own frame. Cantons, municipalities and mixed pairs are possible. No list of the best or worst regions.
+The button "Vergleichen" in the box. A second and a third region can be searched or clicked. The box then has one column per region with the same rows, and Switzerland as the last column. The bars have the same scale. The map shows the regions next to each other, each in its own frame. Cantons, municipalities and mixed pairs are possible. No list of the best or worst regions. How it ends: <<back>>.
 
 [#locate]
 === Where the visitor is
@@ -102,14 +115,16 @@ Decided by the owner on 1 January 2027: the map opens on the canton of the visit
 
 Decided by the owner on 1 January 2027, after trying single stops on the live map: people want to check how often their bus comes, and windows that open by themselves are in the way.
 
-*One window.* The panel at the right edge, on a phone the sheet at the bottom, is the only window. It shows the region, the stop, the comparison, the list or the filters, and opening one replaces the other. The arrow or the x leads back to the one before. Pointing at a stop with a mouse shows one line with its name and its departures, without buttons.
+*One window.* The panel at the right edge, on a phone the sheet at the bottom, is the only window. It shows the region, the stop, the comparison, the list or the filters, and opening one replaces the other. How one gets back: <<back>>. Pointing at a stop with a mouse shows one line with its name and its departures, without buttons.
 
-A click on a stop or a search for it opens the stop in the panel, and the map shows at once where one gets from there. From top to bottom:
+A click on a stop or a search for it opens the stop in the panel, and the map shows at once where one gets from there. On the map the stop keeps its own mark in the largest size inside the ring, with its name and its change beside it. From top to bottom:
 
-* *The stop:* name, day type, departures a day old and new and the change, the same number as on the map. Where the lines do not add up to this number on the two days shown, the foot of the panel gives the number of these days.
-* *One row per line and direction,* in three groups: "Anders als 2026", "Wie 2026", "Fällt weg". Inside a group they are ordered by means of transport and line number. "Wie 2026" means at most one trip a day more or less and the same frequency. A line with a gap in a file stands under "Nicht eingestuft".
+* *The stop:* name, day type, departures a day old and new and the change, the same number as on the map. Where the lines do not add up to this number on the two days shown, the foot of the panel gives the number of these days. It also says when the day shown is not an ordinary one for the municipality. Departures that moved to a stop nearby are not in the number, they have a line of their own.
+* *One row per line and direction,* in three groups: "Anders als 2026", "Wie 2026", "Fällt weg". Inside a group the line with the most departures a day comes first, in the year that has more, with both directions together. "Wie 2026" means at most one trip a day more or less and the same frequency. A line with a gap in a file stands under "Nicht eingestuft".
 * *A changed row* has a strip with one column per hour. All strips of a stop have the same scale. An hour is coloured only if the trips of the day differ. The hour with the largest change stands beside the strip.
 * *A click on a row* opens its departure times, old and new, and the map shows only this line. One row is open at a time.
+* *A line whose stop has moved* stands under "Verlegt": "hält jetzt 11 m weiter", with the new stop as a link. It counts as moved only if the line does not call at the old stop any more.
+* *A line that is gone or has fewer trips* names the nearest stop within 500 m where it has departures on that day in the new year, if the data has one. If not, nothing is said.
 * *Lines that share the next stop and the terminus* are added up under the row, for example "4 und 5 zusammen 191 → 190 am Tag". Otherwise a line that only hands over its trips to another one would look like a loss.
 * *Search inside the panel* where a stop has more than 20 rows.
 
@@ -436,7 +451,7 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 |Distance up to which a stop counts as the neighbour of another |Measured for the map: distances between the two stops of a line that loses at one what it gains at the other |Data, then owner
 |How much of a change in direct trips may come from links |Less than half, a trial value. On the six pages it makes no difference whether the limit is a tenth or a half. To settle: the same count for all municipalities |Owner
 |The year must confirm at least half of a change (ADR 0010) |Trial limit, measured with a third and two thirds |L5
-|List of regional centres, address for error reports, name of the publisher |Destinations in alphabetical order. The other two are not in the preview, but needed before publication |Owner
+|List of regional centres |Destinations in alphabetical order |Owner
 |===
 
 == Checklist for the review

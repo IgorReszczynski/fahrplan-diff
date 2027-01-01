@@ -1,6 +1,7 @@
 import { NO_FILTERS, type Filters } from "./address.ts";
 import { provenWithoutLinks } from "./links.ts";
 import { natural } from "./format.ts";
+import { DAY_TYPES } from "./labels.ts";
 import type { Mode, Pattern, PlaceFile, Position, StopColumns } from "./map-types.ts";
 import type { DayType, Side } from "./types.ts";
 
@@ -10,6 +11,7 @@ export interface Move {
   from: number;
   to: number;
   line: string;
+  mode: Mode;
   metres: number;
 }
 
@@ -118,7 +120,7 @@ export class Place {
     return this.#modes[line]!;
   }
 
-  #findMoves(patterns: Pattern[]): Map<string, Move> {
+  #findMoves(patterns: Pattern[], dayType: DayType): Map<string, Move> {
     const calls = { old: new Map<string, Set<number>>(), new: new Map<string, Set<number>>() };
     for (const { side, line, calls: stops } of patterns) {
       const key = this.#lineKeys[line]!;
@@ -137,20 +139,37 @@ export class Place {
           .map((to) => ({ to, metres: Math.round(Math.hypot(this.positions[to]![0] - this.positions[from]![0], this.positions[to]![1] - this.positions[from]![1])) }))
           .filter(({ metres }) => metres <= this.#nearMetres)
           .sort((a, b) => a.metres - b.metres || a.to - b.to)[0];
-        if (near) moves.set(`${key} ${from}`, { from, to: near.to, metres: near.metres, line: key.slice(key.indexOf(" ") + 1) });
+        if (near) moves.set(`${key} ${from}`, { from, to: near.to, metres: near.metres, ...this.#lineOf(key) });
+      }
+    }
+    const most = new Map<string, number>();
+    for (const [from, to, lines, metres, ...trips] of this.file.moved) {
+      const count = trips[DAY_TYPES.indexOf(dayType)]!;
+      for (const key of new Set(lines.map((line) => this.#lineKeys[line]!))) {
+        const name = `${key} ${from}`;
+        if (count <= (most.get(name) ?? 0) || !calls.old.get(key)?.has(from) || calls.new.get(key)?.has(from) !== false) continue;
+        most.set(name, count);
+        moves.set(name, { from, to, metres, ...this.#lineOf(key) });
       }
     }
     return moves;
+  }
+
+  #lineOf(key: string): Pick<Move, "line" | "mode"> {
+    const at = key.indexOf(" ");
+    return { mode: key.slice(0, at) as Mode, line: key.slice(at + 1) };
   }
 
   #day(dayType: DayType): Day {
     const known = this.#days.get(dayType);
     if (known) return known;
     const running = this.file.patterns.filter(({ departures }) => departures[dayType].length > 0);
-    const moves = this.#findMoves(running);
-    const patterns = running.map((pattern) =>
-      pattern.side === "new" ? pattern : { ...pattern, calls: pattern.calls.map((stop) => moves.get(`${this.#lineKeys[pattern.line]} ${stop}`)?.to ?? stop) },
-    );
+    const moves = this.#findMoves(running, dayType);
+    const patterns = running.map((pattern) => {
+      if (pattern.side === "new") return pattern;
+      const moved = (stop: number) => moves.get(`${this.#lineKeys[pattern.line]} ${stop}`)?.to ?? stop;
+      return { ...pattern, calls: pattern.calls.map((stop) => (pattern.calls.includes(moved(stop)) ? stop : moved(stop))) };
+    });
     const none = { old: new Set<number>(), new: new Set<number>() };
     const { trips } = this.#count(patterns, { ...NO_FILTERS, dayType }, none);
     const flagged = this.file.other_dates.filter(([, one]) => one === dayType).map(([stop]) => stop);

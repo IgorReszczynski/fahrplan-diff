@@ -1,4 +1,5 @@
 import { number } from "../lib/format.ts";
+import { nearestServed } from "../lib/frequency.ts";
 import { DAY_NAME } from "../lib/labels.ts";
 import { Place } from "../lib/direct.ts";
 import type { CantonFile, MapFile, PlaceFile, SearchFile, StopColumns } from "../lib/map-types.ts";
@@ -49,7 +50,6 @@ const tab = find(".region-tab", HTMLButtonElement, root);
 const panel = find(".region-panel", HTMLElement, root);
 const title = find(".region-name", HTMLElement, root);
 const day = find(".region-day", HTMLElement, root);
-const back = find(".region-back", HTMLButtonElement, root);
 const closing = find(".region-close", HTMLButtonElement, root);
 const body = find(".region-body", HTMLElement, root);
 const searching = find(".region-search", HTMLElement, root);
@@ -66,7 +66,7 @@ let compared: Region[] | null = null;
 let shown: ReturnType<typeof findRegions> = [];
 let chosen = -1;
 let drawing = 0;
-let openedForStop = false;
+let openedByItself = false;
 let takesFocus = false;
 const changes = new Map<DayType, Changes>();
 
@@ -139,7 +139,6 @@ function key(kind: (typeof KINDS)[number]): HTMLElement {
 }
 
 function goTo(target: Region): void {
-  if (compared) endComparison();
   send("gebiet-waehlen", target);
 }
 
@@ -173,10 +172,12 @@ function gapNote(map: MapFile, missing: number): HTMLElement[] {
   return missing === 0 ? [] : [element("p", "region-note", gapText(map, missing))];
 }
 
-function notes({ uneven, moved }: Summary, years: [number, number]): HTMLElement[] {
+const OPEN_NOTE = "Nicht eingestuft: wechselnde Tage";
+
+function notes({ uneven, moved }: Summary): HTMLElement[] {
   const lines = [
-    uneven > 0 ? `Nicht eingestuft: wechselnde Tage, zählt wie ${years[0]}` : "",
-    moved === 0 ? "" : `${number(Math.abs(moved))} Abfahrten ${moved < 0 ? "in eine Nachbargemeinde" : "aus einer Nachbargemeinde"} verlegt, nicht gezählt`,
+    uneven > 0 ? OPEN_NOTE : "",
+    moved === 0 ? "" : `${number(Math.abs(moved))} Abfahrten ${moved < 0 ? "in eine Nachbargemeinde" : "aus einer Nachbargemeinde"} verlegt`,
   ];
   return lines.filter((line) => line !== "").map((line) => element("p", "region-note", line));
 }
@@ -215,7 +216,7 @@ function drawRegion({ map, stops }: Loaded, view: View, country: View, years: [n
     listBlock("Grösste Rückgänge", years, stopList(stops, years, view.losses)),
     listBlock("Grösste Zunahmen", years, stopList(stops, years, view.gains)),
     ...(summary.silent > 0 ? [element("p", "region-note", `${number(summary.silent)} weitere ohne Abfahrten an diesem Tag`)] : []),
-    ...notes(summary, years),
+    ...notes(summary),
   ];
 }
 
@@ -229,8 +230,10 @@ async function drawStop({ map, stops }: Loaded, index: number, years: [number, n
     if (!mean) throw new Error(`Für die Haltestelle ${index} fehlt das Mittel des Jahres`);
     return [block("Abfahrten pro Tag, Mittel des Jahres", changeLine("nicht eingestuft", "region-change"), pair(years, [number(mean[0]), number(mean[1])])), element("p", "region-note", "Wechselnde Tage")];
   }
-  const line = moved === 0 ? [] : [element("p", "region-note", `${number(Math.abs(moved))} Abfahrten ${moved < 0 ? "an eine" : "von einer"} Haltestelle daneben verlegt, nicht gezählt`)];
-  return [...(old + now === 0 ? [element("p", "region-note", "An diesem Tag keine Abfahrt")] : stopTotal({ old, new: now, change }, years)), ...line];
+  const line = moved === 0 ? [] : [element("p", "region-note", moved < 0 ? `${number(-moved)} Abfahrten an eine Haltestelle daneben verlegt, nicht gezählt` : `${number(moved)} der Abfahrten ${years[0]} hielten an der Haltestelle daneben`)];
+  const counted = old + moved;
+  if (old + now === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt")];
+  return [...(counted + now === 0 ? [] : stopTotal({ old: counted, new: now, change }, years)), ...line];
 }
 
 function ownerOf({ map, stops }: Loaded, index: number): MapFile["municipalities"][number] {
@@ -246,7 +249,10 @@ async function linesAt(all: Loaded, index: number, years: [number, number]): Pro
   const data = await file<PlaceFile>(`places/${owner.bfs_nr}.json`);
   const { old, new: now, moved, state } = stopNumbers(stops, changesNow(stops), shownDay, index);
   if (old + now === 0) return [];
+  const own = (await file<CantonFile>(`stops/${owner.canton}.json`)).stops.find(({ i }) => i === index);
   return linesOf({
+    nearest: new Map([...nearestServed(own?.lines ?? [], shownDay)].map(([line, [near, metres]]) => [line, { stop: near, metres, name: nameOf(near) }])),
+    open: (target) => goTo({ level: "stop", id: target }),
     place: new Place(data, stops, map.near_m),
     stop: data.stops.findIndex(([global]) => global === index),
     dayType: shownDay,
@@ -272,13 +278,13 @@ function drawComparison({ map, stops }: Loaded, views: View[], years: [number, n
   const both = `${years[0]}, darunter ${years[1]}`;
   const columns = views.map(({ region: one, name }) => {
     const head = headCell("col", element("span", "", name));
-    if (one.level === "country") return head;
+    if (one.level === "country" || placesOf(compared).length < 2) return head;
     const remove = element("button", "region-remove", element("span", "region-cross"));
     remove.type = "button";
     remove.setAttribute("aria-label", `${name} entfernen`);
     remove.addEventListener("click", () => {
-      compare((compared ?? []).filter((other) => !sameRegion(other, one)));
-      (input.checkVisibility() ? input : comparing).focus();
+      takesFocus = true;
+      send("vergleich", { regions: placesOf(compared).filter((other) => !sameRegion(other, one)) });
     });
     head.append(remove);
     return head;
@@ -301,7 +307,7 @@ function drawComparison({ map, stops }: Loaded, views: View[], years: [number, n
     group([`Grösste Rückgänge, ${years[0]} und ${years[1]}`], views, ({ losses }) => [stopList(stops, years, losses)]),
     group([`Grösste Zunahmen, ${years[0]} und ${years[1]}`], views, ({ gains }) => [stopList(stops, years, gains)]),
   );
-  return [table, ...(views.some(({ summary }) => summary.uneven > 0) ? [element("p", "region-note", `Nicht eingestuft: wechselnde Tage, zählt wie ${years[0]}`)] : [])];
+  return [table, ...(views.some(({ summary }) => summary.uneven > 0) ? [element("p", "region-note", OPEN_NOTE)] : [])];
 }
 
 async function draw(): Promise<void> {
@@ -319,8 +325,8 @@ async function draw(): Promise<void> {
   if (stop !== null) {
     parts = await drawStop(loaded, stop, years);
     name = nameOf(stop);
-    const { old, change: difference_, state } = stopNumbers(stops, changesNow(stops), dayType, stop);
-    change = state === "sure" ? lineText(difference(old, difference_)) : state === "uneven" ? "nicht eingestuft" : "nicht vergleichbar";
+    const { old, moved, change: difference_, state } = stopNumbers(stops, changesNow(stops), dayType, stop);
+    change = state === "sure" ? lineText(difference(old + moved, difference_)) : state === "uneven" ? "nicht eingestuft" : "nicht vergleichbar";
   } else if (!compared) {
     const view = region.level === "country" ? country : viewOf(loaded, region);
     parts = drawRegion(loaded, view, country, years);
@@ -338,12 +344,10 @@ async function draw(): Promise<void> {
   find(".region-tab-change", HTMLElement, tab).textContent = change;
   title.textContent = name;
   day.textContent = stop === null ? DAY_NAME[dayType] : `${ownerOf(loaded, stop).name} · ${DAY_NAME[dayType]}`;
-  back.hidden = stop === null;
   root.classList.toggle("at-stop", stop !== null);
   body.replaceChildren(...parts);
   root.classList.toggle("comparing", compared !== null);
-  comparing.textContent = compared ? "Vergleich beenden" : "Vergleichen";
-  comparing.setAttribute("aria-pressed", String(compared !== null));
+  comparing.hidden = compared !== null;
   searching.hidden = compared === null || full();
   if (!panel.hidden && !names) void loadNames().then(redraw, fail);
   if (takesFocus) {
@@ -376,24 +380,12 @@ async function loadNames(): Promise<void> {
   names ??= new Map((await file<SearchFile>("search.json")).map(([name, index]) => [index, name]));
 }
 
+function placesOf(regions: Region[] | null): Region[] {
+  return (regions ?? []).filter(({ level }) => level !== "country");
+}
+
 function full(): boolean {
-  return compared !== null && compared.filter(({ level }) => level !== "country").length >= MOST_REGIONS;
-}
-
-function compare(regions: Region[]): void {
-  compared = regions.length === 0 ? [COUNTRY] : regions;
-  status.textContent = full() ? `Höchstens ${MOST_REGIONS} Gebiete` : "";
-  send("vergleich", { regions: compared });
-  redraw();
-}
-
-function endComparison(): void {
-  compared = null;
-  status.textContent = "";
-  input.value = "";
-  closeOptions();
-  send("vergleich", { regions: [] });
-  redraw();
+  return placesOf(compared).length >= MOST_REGIONS;
 }
 
 function regionToCompare(one: Region): Region {
@@ -402,10 +394,9 @@ function regionToCompare(one: Region): Region {
 
 function add(one: Region): void {
   const next = regionToCompare(one);
-  const others = (compared ?? []).filter(({ level }) => level !== "country");
-  if (next.level === "country" || others.some((other) => sameRegion(other, next))) return;
-  if (full()) return;
-  compare([...others, next]);
+  const known = placesOf(compared);
+  if (next.level === "country" || full() || known.some((other) => sameRegion(other, next))) return;
+  send("vergleich", { regions: [...known, next] });
 }
 
 function open(wanted: boolean): void {
@@ -437,7 +428,7 @@ function take(position: number): void {
   input.value = "";
   closeOptions();
   add(found.region);
-  (full() ? comparing : input).focus();
+  (full() ? title : input).focus();
 }
 
 function update(): void {
@@ -482,44 +473,39 @@ tab.addEventListener("click", () => {
   open(panel.hidden === true);
   if (!panel.hidden && matchMedia(WIDE).matches) closing.focus();
 });
-back.addEventListener("click", () => send("gebiet-hoch", null));
 closing.addEventListener("click", () => {
   open(false);
   tab.focus();
 });
-panel.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || event.isComposing) return;
-  event.stopPropagation();
-  open(false);
-  tab.focus();
-});
 comparing.addEventListener("click", () => {
-  if (compared) endComparison();
-  else if (loaded) {
-    compare([regionToCompare(region)]);
-    searching.hidden = false;
-    input.focus();
-  }
+  if (!loaded) return;
+  send("vergleich", { regions: [regionToCompare(region)] });
+  searching.hidden = false;
+  input.focus();
 });
 
 document.addEventListener("gebiet", (event) => {
-  const { level, id, dayType: next, focus } = (event as CustomEvent<Region & { dayType: DayType; focus: boolean }>).detail;
-  const isOther = !sameRegion(region, { level, id });
+  const { level, id, dayType: next, compared: regions, focus } = (event as CustomEvent<Region & { dayType: DayType; compared: Region[] | null; focus: boolean }>).detail;
+  const isOther = !sameRegion(region, { level, id }) || (compared === null) !== (regions === null);
   region = { level, id };
-  takesFocus = focus;
+  compared = regions;
+  takesFocus ||= focus;
+  status.textContent = full() ? `Höchstens ${MOST_REGIONS} Gebiete` : "";
+  if (!compared) {
+    input.value = "";
+    closeOptions();
+  }
   if (isOther) body.scrollTop = 0;
-  if (level === "stop" && panel.hidden !== false) {
-    openedForStop = true;
+  const needed = level === "stop" || compared !== null;
+  if (needed && panel.hidden !== false) {
+    openedByItself = true;
     open(true);
-  } else if (level !== "stop" && openedForStop) {
-    openedForStop = false;
+  } else if (!needed && openedByItself) {
+    openedByItself = false;
     open(false);
   }
   dayType = next;
   redraw();
-});
-document.addEventListener("vergleich-beenden", () => {
-  if (compared) endComparison();
 });
 document.addEventListener("gebiet-dazu", (event) => {
   if (!compared || !loaded) return;

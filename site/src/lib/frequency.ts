@@ -1,6 +1,7 @@
 import { MODES, leavingMinutes, type Place } from "./direct.ts";
 import { natural } from "./format.ts";
-import type { Mode, Pattern } from "./map-types.ts";
+import { DAY_TYPES } from "./labels.ts";
+import type { Mode, Pattern, StopLine } from "./map-types.ts";
 import type { DayType, Side } from "./types.ts";
 
 export type Every = { kind: "none" } | { kind: "trips"; count: number; first: number; last: number } | { kind: "interval"; least: number; most: number; blocks: [number, number][] };
@@ -22,6 +23,14 @@ export interface LineRow {
   times: Record<Side, number[]>;
   every: Record<Side, Every>;
   group: RowGroup;
+}
+
+export interface MovedLine {
+  line: string;
+  mode: Mode;
+  to: number;
+  metres: number;
+  trips: number;
 }
 
 export interface Together {
@@ -220,8 +229,45 @@ export function rowsAt(place: Place, stop: number, dayType: DayType, unsure = fa
       };
     });
   });
-  const trips = ({ times }: LineRow) => times.old.length + times.new.length;
-  return rows.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || MODES.indexOf(a.mode) - MODES.indexOf(b.mode) || natural(a.line, b.line) || trips(b) - trips(a));
+  return inOrder(rows);
+}
+
+export function inOrder(rows: LineRow[]): LineRow[] {
+  const key = ({ group, mode, line }: LineRow) => `${group} ${mode} ${line}`;
+  const busiest = new Map([...Map.groupBy(rows, key)].map(([name, same]) => [name, Math.max(...(["old", "new"] as const).map((side) => same.reduce((sum, { times }) => sum + times[side].length, 0)))]));
+  const trips = ({ times }: LineRow) => Math.max(times.old.length, times.new.length);
+  return rows.toSorted(
+    (a, b) =>
+      GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) ||
+      busiest.get(key(b))! - busiest.get(key(a))! ||
+      MODES.indexOf(a.mode) - MODES.indexOf(b.mode) ||
+      natural(a.line, b.line) ||
+      trips(b) - trips(a),
+  );
+}
+
+export function nearestServed(lines: StopLine[], dayType: DayType): Map<string, [stop: number, metres: number]> {
+  const day = DAY_TYPES.indexOf(dayType);
+  const found = new Map<string, [number, number]>();
+  for (const [name, same] of Map.groupBy(lines, (one) => one.name)) {
+    const [near] = (same.length === 1 ? (same[0]!.nearby ?? []) : []).filter((one) => one[2 + day]! > 0).sort((a, b) => a[1] - b[1]);
+    if (near) found.set(name, [near[0], near[1]]);
+  }
+  return found;
+}
+
+export function movedFrom(place: Place, stop: number, dayType: DayType): MovedLine[] {
+  const { lines, patterns } = place.file;
+  return place
+    .runningOn(dayType)
+    .moves.filter(({ from }) => from === stop)
+    .map(({ line, mode, to, metres }) => {
+      const own = patterns.filter((one) => one.side === "old" && lines[one.line]!.name === line && place.modeOf(one.line) === mode && !one.calls.includes(to));
+      const trips = own.reduce((sum, { calls, board, departures }) => sum + board.filter((at) => calls[at] === stop).length * departures[dayType].length, 0);
+      return { line, mode, to, metres, trips };
+    })
+    .filter(({ trips }) => trips > 0)
+    .sort((a, b) => b.trips - a.trips || natural(a.line, b.line));
 }
 
 export function togetherWith(row: LineRow, rows: LineRow[]): Together | null {

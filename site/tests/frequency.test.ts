@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Place } from "../src/lib/direct.ts";
-import { everyOf, everyText, largestHour, perHour, rowsAt, spanText, togetherWith, type LineRow } from "../src/lib/frequency.ts";
-import type { Pattern, PlaceFile, PlaceLine } from "../src/lib/map-types.ts";
+import { everyOf, everyText, largestHour, movedFrom, nearestServed, perHour, rowsAt, spanText, togetherWith, type LineRow } from "../src/lib/frequency.ts";
+import type { Pattern, PlaceFile, PlaceLine, StopLine } from "../src/lib/map-types.ts";
 
 const NAMES = ["Testwil, Post", "Testwil, Kirche", "Testwil, Schule", "Gleichwil, Mitte", "Gleichwil, Ende", "Gleichwil, Neues Ende", "Weitwil, Dorf", "Weitwil, See"];
 const [POST, KIRCHE, SCHULE, MITTE, ENDE, NEUES_ENDE, WEIT, SEE] = [0, 1, 2, 3, 4, 5, 6, 7] as const;
@@ -21,7 +21,7 @@ function runs(side: Pattern["side"], calls: number[], times: number[], others: P
   return { side, line: 0, calls, minutes: calls.map(() => 0), board: calls.slice(0, -1).flatMap((stop, position) => (stop <= SCHULE ? [position] : [])), departures: { weekday: times, saturday: [], sunday: [] }, ...others };
 }
 
-function rows(patterns: Pattern[], stop: number = POST, unsure = false): LineRow[] {
+function placeOf(patterns: Pattern[], moved: PlaceFile["moved"] = []): Place {
   const day = { old: "2026-03-10", new: "2027-03-09" };
   const file: PlaceFile = {
     bfs_nr: 9001,
@@ -30,10 +30,12 @@ function rows(patterns: Pattern[], stop: number = POST, unsure = false): LineRow
     lines: LINES,
     patterns,
     other_dates: [],
-    moved: [],
+    moved,
   };
-  return rowsAt(new Place(file, { x: NAMES.map((_, index) => index * 1000), y: NAMES.map(() => 0) }, 100), stop, "weekday", unsure);
+  return new Place(file, { x: NAMES.map((_, index) => index * 1000), y: NAMES.map(() => 0) }, 100);
 }
+
+const rows = (patterns: Pattern[], stop: number = POST, unsure = false) => rowsAt(placeOf(patterns), stop, "weekday", unsure);
 
 const shown = ({ line, goal, times, group }: LineRow) => [line, NAMES[(goal.new ?? goal.old)!.terminus], times.old.length, times.new.length, group];
 
@@ -162,12 +164,38 @@ test("the hour with the largest change, the first of equal ones, and none where 
   assert.equal(largestHour(shifted!), null);
 });
 
-test("changed lines first, then the same, then the gone, each by mode and number", () => {
+test("the groups stand in their order, and inside a group the line with the most departures of a day comes first with both directions", () => {
+  const hourly = (from: number, to: number) => every(60, at(from), at(to));
   const found = rows([
-    runs("old", [POST, MITTE], [at(6)], { line: 1 }),
-    runs("old", [POST, NEUES_ENDE], [at(6)]),
-    runs("new", [POST, NEUES_ENDE], [at(6)]),
-    runs("new", [POST, MITTE], [at(6)], { line: 3 }),
+    runs("old", [POST, MITTE], hourly(6, 20), { line: 1 }),
+    runs("old", [POST, NEUES_ENDE], hourly(6, 8)),
+    runs("new", [POST, NEUES_ENDE], hourly(6, 8)),
+    runs("new", [POST, MITTE], hourly(6, 10), { line: 3 }),
+    runs("new", [POST, WEIT], hourly(6, 7), { line: 3 }),
+    runs("old", [POST, SEE], hourly(6, 12), { line: 4 }),
+    runs("new", [POST, SEE], hourly(6, 9), { line: 4 }),
   ]);
-  assert.deepEqual(found.map(({ line, group, former }) => [line, group, former]), [["S4", "changed", "4"], ["1", "same", null], ["2", "gone", null]]);
+  assert.deepEqual(found.map(({ line, mode, group, times }) => [line, mode, group, times.old.length, times.new.length]), [
+    ["1", "tram", "changed", 6, 3],
+    ["S4", "rail", "changed", 0, 4],
+    ["S4", "rail", "changed", 0, 1],
+    ["1", "bus", "same", 2, 2],
+    ["2", "bus", "gone", 14, 0],
+  ]);
+});
+
+test("a line whose stop moved is named with its distance and its former departures, and has no row of its own", () => {
+  const place = placeOf([runs("old", [POST, MITTE], [at(6), at(7)]), runs("new", [KIRCHE, MITTE], [at(6)]), runs("old", [POST, WEIT], [at(9)], { line: 1 })], [[POST, KIRCHE, [0], 110, 2, 0, 0]]);
+  assert.deepEqual(movedFrom(place, POST, "weekday"), [{ line: "1", mode: "bus", to: KIRCHE, metres: 110, trips: 2 }]);
+  assert.deepEqual(rowsAt(place, POST, "weekday", false).map(shown), [["2", "Weitwil, Dorf", 1, 0, "gone"]]);
+  assert.deepEqual(rowsAt(place, KIRCHE, "weekday", false).map(shown), [["1", "Gleichwil, Mitte", 2, 1, "changed"]]);
+});
+
+test("the nearest stop where a line still runs needs departures on that day and a single line of this name", () => {
+  const none = { weekday: 0, saturday: 0, sunday: 0 };
+  const line = (name: string, operator: string, nearby?: StopLine["nearby"]): StopLine => ({ name, operator, old: none, new: none, ...(nearby ? { nearby } : {}) });
+  const lines = [line("1", "A", [[7, 400, 9, 9, 0], [8, 120, 0, 9, 0], [9, 300, 5, 0, 0]]), line("2", "A", [[7, 50, 1, 1, 1]]), line("2", "B"), line("3", "A")];
+  assert.deepEqual([...nearestServed(lines, "weekday")], [["1", [9, 300]]]);
+  assert.deepEqual([...nearestServed(lines, "saturday")], [["1", [8, 120]]]);
+  assert.deepEqual([...nearestServed(lines, "sunday")], []);
 });

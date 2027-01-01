@@ -12,10 +12,10 @@ import Icon from "./Icon.astro";
   </button>
   <div id="region-zahlen" class="region-panel" hidden>
     <div class="region-head">
-      <button type="button" class="region-back" aria-label="Zurück" hidden><Icon name="back" /></button>
+      <button type="button" class="panel-back" data-back hidden><Icon name="back" /><span></span></button>
       <h2 class="region-name" tabindex="-1"></h2>
       <p class="region-day"></p>
-      <button type="button" class="region-close" aria-label="Zahlen schliessen"><Icon name="clear" /></button>
+      <button type="button" class="region-close" aria-label="Zahlen ausblenden" title="Zahlen ausblenden"><Icon name="down" /></button>
     </div>
     <div class="region-body" tabindex="0" role="group" aria-label="Zahlen"></div>
     <div class="region-foot">
@@ -36,7 +36,7 @@ import Icon from "./Icon.astro";
       </div>
       <p class="region-status" role="status"></p>
       <Icon name="compare" />
-      <button type="button" class="region-compare" aria-pressed="false">Vergleichen</button>
+      <button type="button" class="region-compare">Vergleichen</button>
     </div>
   </div>
 </section>

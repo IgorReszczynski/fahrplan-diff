@@ -27,7 +27,7 @@ function pattern(side: Pattern["side"], calls: number[], { at = [480], saturday 
   };
 }
 
-function place(patterns: Pattern[], near = 100, other_dates: PlaceFile["other_dates"] = [], more: PlaceFile["lines"] = []): Place {
+function place(patterns: Pattern[], near = 100, other_dates: PlaceFile["other_dates"] = [], more: PlaceFile["lines"] = [], moved: PlaceFile["moved"] = []): Place {
   const day = { old: "2026-03-10", new: "2027-03-09" };
   const file: PlaceFile = {
     bfs_nr: HOME,
@@ -49,7 +49,7 @@ function place(patterns: Pattern[], near = 100, other_dates: PlaceFile["other_da
     ],
     patterns,
     other_dates,
-    moved: [],
+    moved,
   };
   return new Place(file, COLUMNS, near);
 }
@@ -157,6 +157,21 @@ test("a stop of the same line within the distance has moved and is no loss", () 
   const far = place(patterns, 79);
   assert.deepEqual(to(far, ENDE), ["gone", 2, 0]);
   assert.deepEqual(to(far, NEUES_ENDE), ["new", 0, 2]);
+});
+
+test("a move named in the file applies beyond the distance, unless the line still calls there or already called at the new stop", () => {
+  const moved: PlaceFile["moved"] = [[ENDE, WEIT, [0], 320, 2, 0, 0]];
+  const file = (...patterns: Pattern[]) => place(patterns, 100, [], [], moved);
+  const left = pattern("old", [POST, MITTE, ENDE], { at: [480, 540] });
+  const named = file(left, pattern("new", [POST, MITTE, WEIT], { at: [480, 540] }));
+  assert.equal(to(named, ENDE), null);
+  assert.deepEqual(to(named, WEIT), ["same", 2, 2]);
+  const partly = file(left, pattern("new", [POST, MITTE, WEIT]), pattern("new", [POST, MITTE, ENDE]));
+  assert.deepEqual([to(partly, ENDE), to(partly, WEIT)], [["fewer", 2, 1], ["new", 0, 1]]);
+  const both = file(pattern("old", [POST, ENDE, WEIT]), pattern("new", [POST, WEIT]));
+  assert.deepEqual([to(both, ENDE), to(both, WEIT)], [["gone", 1, 0], ["same", 1, 1]]);
+  const saturday = file(pattern("old", [POST, ENDE], { saturday: [600] }), pattern("new", [POST, WEIT], { saturday: [600] }));
+  assert.deepEqual(to(saturday, ENDE, { dayType: "saturday" }), ["gone", 1, 0]);
 });
 
 test("another line at the neighbouring stop is no move", () => {

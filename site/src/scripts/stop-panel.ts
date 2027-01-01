@@ -1,6 +1,6 @@
 import type { Place } from "../lib/direct.ts";
 import { number } from "../lib/format.ts";
-import { everyText, hoursOf, largestHour, perHour, rowsAt, spanText, togetherWith, type HourOfDay, type LineRow, type RowGroup } from "../lib/frequency.ts";
+import { everyText, hoursOf, largestHour, movedFrom, perHour, rowsAt, spanText, togetherWith, type HourOfDay, type LineRow, type RowGroup } from "../lib/frequency.ts";
 import type { Mode } from "../lib/map-types.ts";
 import type { DayType } from "../lib/types.ts";
 import { element } from "./files.ts";
@@ -13,6 +13,12 @@ const LABEL_EVERY = 3;
 const ROWS_WITHOUT_SEARCH = 20;
 const HOURS = 24;
 
+export interface StillServed {
+  stop: number;
+  name: string;
+  metres: number;
+}
+
 export interface StopLines {
   place: Place;
   stop: number;
@@ -21,6 +27,8 @@ export interface StopLines {
   municipality: string;
   unsure: boolean;
   expected: { old: number; new: number };
+  nearest: ReadonlyMap<string, StillServed>;
+  open: (stop: number) => void;
   choose: (line: { line: string; mode: Mode } | null) => void;
 }
 
@@ -73,9 +81,10 @@ function timetable({ times }: LineRow, years: [number, number]): HTMLElement {
   );
 }
 
-export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, choose }: StopLines): Node[] {
+export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, nearest, open, choose }: StopLines): Node[] {
   const rows = rowsAt(place, stop, dayType, unsure);
-  if (rows.length === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt")];
+  const moved = movedFrom(place, stop, dayType);
+  if (rows.length + moved.length === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt")];
   const hours = hoursOf(rows);
   const most = Math.max(...rows.flatMap((row) => perHour(row, hours).flatMap(({ old, new: now }) => [old, now])));
   const name = (at: number) => shortName(place.name(at), municipality);
@@ -84,6 +93,18 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
   const headed = ({ line, mode }: LineRow, terminus: number) => `${mode} ${line} ${terminus}`;
   const alike = Map.groupBy(rows, (row) => headed(row, goalOf(row).terminus));
   let opened: HTMLButtonElement | null = null;
+
+  const stopLink = (target: number, text: string) => {
+    const link = element("button", "station-link", text);
+    link.type = "button";
+    link.addEventListener("click", () => open(target));
+    return link;
+  };
+  const movedRow = ({ line, to, metres }: (typeof moved)[number]) => {
+    const target = place.file.stops[to]![0];
+    const sign = element("span", "stop-sign", line);
+    return element("li", "moved", element("div", "stop-line", sign, " ", element("span", "stop-words", element("span", "stop-to", `hält jetzt ${metres} m weiter`, " ", element("i", "", target === null ? name(to) : stopLink(target, name(to)))))));
+  };
 
   const toggles = new Map<HTMLButtonElement, (open: boolean) => void>();
   const rowOf = (row: LineRow): HTMLElement => {
@@ -103,9 +124,13 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
       "stop-line",
       element("span", `stop-sign${serves ? "" : " ended"}`, line),
       " ",
-      element("span", "stop-to", terminus === stop ? "Rundkurs" : name(terminus), ...notes.flatMap((note) => [" ", element("i", "", note)])),
-      " ",
-      element("span", "stop-every", element("b", way, group === "gone" ? "keine Abfahrt mehr" : now), ...(was === "" ? [] : [" ", element("i", "", was)])),
+      element(
+        "span",
+        "stop-words",
+        element("span", "stop-to", terminus === stop ? "Rundkurs" : name(terminus), ...notes.flatMap((note) => [" ", element("i", "", note)])),
+        " ",
+        element("span", "stop-every", element("b", way, group === "gone" ? "keine Abfahrt mehr" : now), ...(was === "" ? [] : [" ", element("i", "", was)])),
+      ),
     );
     button.type = "button";
     button.setAttribute("aria-expanded", "false");
@@ -118,6 +143,8 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
     const details: Node[] = [strip(perHour(row, hours), most, change !== 0 && group !== "open"), totals];
     if (peak && span !== "") details.push(element("p", "stop-span", span));
     if (together) details.push(element("p", "stop-together", `${together.lines.slice(0, -1).join(", ")} und ${together.lines.at(-1)} zusammen ${number(together.old)} → ${number(together.new)} am Tag`));
+    const near = group === "gone" || (group === "changed" && change < 0) ? nearest.get(line) : undefined;
+    if (near) details.push(element("p", "stop-together", `hält ${years[1]} ${serves ? "auch" : "noch"}: `, stopLink(near.stop, shortName(near.name, municipality)), `, ${near.metres} m entfernt`));
     const always = group === "changed" || group === "gone";
     if (always) item.append(...details);
     else if (span !== "") item.append(element("p", "stop-span", span));
@@ -142,15 +169,16 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
   };
 
   const sections = [...Map.groupBy(rows, ({ group }) => group)].map(([group, some]) => element("section", "stop-group", element("h3", "", titles[group]), element("ul", "", ...some.map(rowOf))));
+  if (moved.length > 0) sections.splice(rows.at(-1)?.group === "gone" ? -1 : sections.length, 0, element("section", "stop-group", element("h3", "", "Verlegt"), element("ul", "", ...moved.map(movedRow))));
   const sum = (side: "old" | "new") => rows.reduce((total, { times }) => total + times[side].length, 0);
-  const shown = { old: sum("old"), new: sum("new") };
+  const shown = { old: sum("old") + moved.reduce((total, { trips }) => total + trips, 0), new: sum("new") };
   const days = place.file.days[dayType];
   const day = (iso: string) => iso.split("-").reverse().map(Number).join(".");
   const differs = shown.old !== expected.old || shown.new !== expected.new;
   const foot = element(
     "p",
     "stop-foot",
-    `Abfahrten pro Stunde. Zeiten vom ${day(days.old)} und ${day(days.new)}.${differs ? ` An diesen Tagen ${number(shown.old)} und ${number(shown.new)} Abfahrten.` : ""}`,
+    `Abfahrten pro Stunde. Zeiten vom ${day(days.old)} und ${day(days.new)}.${differs ? ` An diesen Tagen ${number(shown.old)} und ${number(shown.new)} Abfahrten.` : ""}${place.file.unusual?.[dayType] ? " Der Vergleichstag ist hier kein gewöhnlicher Tag." : ""}`,
   );
   return [...(rows.length > ROWS_WITHOUT_SEARCH ? [lineSearch(sections)] : []), ...sections, foot];
 }

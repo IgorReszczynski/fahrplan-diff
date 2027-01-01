@@ -201,6 +201,10 @@ function checkPlace(path: string, bfs: number, stops: StopColumns, place: PlaceF
     demand(!flagged.has(`${stop} ${dayType}`), path, `other_dates: das Ziel ${stop} steht zweimal`);
     flagged.add(`${stop} ${dayType}`);
   }
+  for (const [from, to, lines] of place.moved) {
+    demand(from < place.stops.length && to < place.stops.length, path, `moved: eine Haltestelle fehlt in stops`);
+    demand(lines.every((line) => line < place.lines.length), path, `moved: eine Linie fehlt`);
+  }
   place.patterns.forEach((pattern, position) => {
     const { calls, minutes, line, board, no_alight = [], linked_from = 0, wait = [] } = pattern;
     const name = `Fahrtmuster ${position}`;

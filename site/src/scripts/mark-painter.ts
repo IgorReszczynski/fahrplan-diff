@@ -130,9 +130,12 @@ export function paintMarks<M extends Mark>(context: CanvasRenderingContext2D, ma
 }
 
 export function paintPointed(context: CanvasRenderingContext2D, mark: Mark, scale: number): void {
+  paintPlaced(context, pointedMark(mark, scale));
+}
+
+export function paintPlaced(context: CanvasRenderingContext2D, { x, y, kind, radius }: Pick<Placed, "x" | "y" | "kind" | "radius">): void {
   const { a: density, e: left, f: top } = context.getTransform();
   const { colors } = sheetFor(context, density);
-  const { x, y, kind, radius } = pointedMark(mark, scale);
   const { across, halo } = sizeOf(kind, radius, density);
   const half = across / 2 + halo + 1;
   context.save();

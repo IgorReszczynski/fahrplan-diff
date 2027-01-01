@@ -59,16 +59,17 @@ const columns = async () => (await page.locator(".region-table thead th").allInn
 const column = (name: string) => page.locator(".region-table thead th", { hasText: name }).waitFor();
 const frames = () => page.locator(".map-frames b").allInnerTexts();
 const compareButton = () => page.locator(".region-compare");
+const goBack = () => page.locator("[data-back]:visible").click();
 const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
 
 test("the map tells the box its region once, also for an address with a stop", async () => {
   await open();
   await title("Schweiz");
-  assert.deepEqual(await told(), [{ level: "country", id: null, dayType: "weekday" }]);
+  assert.deepEqual(await told(), [{ level: "country", id: null, dayType: "weekday", compared: null, focus: false }]);
   await page.goto("about:blank");
   await open(`#9001&halt=${9900000 + post}`);
-  await title("Testwil, Post");
-  assert.deepEqual(await told(), [{ level: "stop", id: post, dayType: "weekday" }]);
+  await title("Post");
+  assert.deepEqual(await told(), [{ level: "stop", id: post, dayType: "weekday", compared: null, focus: false }]);
 });
 
 test("a stop that does not exist leaves the box with its municipality", async () => {
@@ -81,19 +82,19 @@ test("the box follows the day type and the way back", async () => {
   await title("Testwil");
   await page.locator("input[value=saturday]").check({ force: true });
   await page.locator(".region-day", { hasText: "Samstag" }).waitFor();
-  await page.locator("[data-up]").click();
+  await goBack();
   await title("Kanton .+");
 });
 
 test("a row of the box leads to its stop, also out of a comparison", async () => {
   await open();
   await page.locator(".region-stop", { hasText: "Testwil, Post" }).click();
-  await title("Testwil, Post");
+  await title("Post");
   assert.equal(new URL(page.url()).hash, `#9001&halt=${9900000 + post}`);
   await compareButton().click();
   await column("Schweiz");
   await page.locator(".region-table .region-stop", { hasText: "Gleichwil, Ende" }).first().click();
-  await title("Gleichwil, Ende");
+  await title("Ende");
   assert.equal(await page.locator("[data-map]").getAttribute("data-level"), "municipality");
 });
 
@@ -104,8 +105,7 @@ test("a click on the map adds a region, and two regions stand in frames that the
   const map = await box(".map-canvas");
   const numbers = await box(".region-box");
   await page.mouse.click(map.x + (numbers.x - map.x) / 2, map.y + map.height / 2);
-  await page.locator(".region-remove").waitFor();
-  assert.equal((await columns()).length, 2);
+  await page.waitForFunction(() => document.querySelectorAll(".region-table thead th").length === 2);
   assert.deepEqual(await frames(), []);
   await page.locator("#gebiet-suche").fill("weitwil");
   await page.keyboard.press("Enter");
@@ -133,19 +133,19 @@ test("the search of the map adds its place while regions are compared", async ()
 test("the end of the comparison and the way back give the old map back", async () => {
   await open("#9050");
   await title("Weitwil");
-  await page.locator("[data-up]").click();
+  await goBack();
   await title("Kanton .+");
   await compareButton().click();
   await column("Kanton");
-  await compareButton().click();
+  await goBack();
   await title("Kanton .+");
   assert.equal(await page.locator("[data-map]").getAttribute("data-level"), "canton");
   assert.ok(await page.locator(".path").isVisible());
   await compareButton().click();
   await column("Kanton");
   await page.goBack();
-  await title("Weitwil");
-  assert.equal(await page.locator("[data-map]").getAttribute("data-level"), "municipality");
+  await title("Kanton .+");
+  assert.equal(await page.locator("[data-map]").getAttribute("data-level"), "canton");
 });
 
 test("no control lies under the box", async () => {
