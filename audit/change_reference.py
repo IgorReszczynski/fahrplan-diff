@@ -9,6 +9,9 @@ from pathlib import Path
 
 import duckdb
 
+sys.path.insert(0, str(Path(__file__).parent))
+from raw_store import MB, checked_members, stored_path
+
 DAY = 86400
 DAY_BEGINS = 4 * 3600 + 29 * 60
 STANDARD_S = 120
@@ -21,13 +24,13 @@ def stored(store, name):
     for line in (store / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
         entry = json.loads(line)
         if entry["name"] == name:
-            return store / entry["file_hash"][:2] / entry["file_hash"]
+            return stored_path(store, entry)
     raise SystemExit(f"{name} is not in {store}")
 
 
 def load_transfers(con, store, name, spill):
     with zipfile.ZipFile(stored(store, name)) as archive:
-        archive.extract("transfers.txt", spill)
+        archive.extract(*checked_members(archive, ["transfers.txt"], 1000 * MB), spill)
     path = (spill / "transfers.txt").as_posix()
     con.execute(f"CREATE OR REPLACE TABLE transfer AS FROM read_csv('{path}', all_varchar = true, header = true, delim = ',', quote = '\"', union_by_name = true)")
     if "service_id" not in {row[0] for row in con.execute("DESCRIBE transfer").fetchall()}:

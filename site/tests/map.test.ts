@@ -342,6 +342,7 @@ test("with the keyboard alone: search, a stop, its lines, back, zoom and move", 
   await button("Liste").focus();
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.activeElement?.textContent === "Haltestellen in Testwil");
+  await page.locator(".own-stops .station-link").first().waitFor();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.activeElement?.classList.contains("region-name"));

@@ -33,6 +33,7 @@ interface Own {
   asked: PositionOptions[];
   answer: (() => void)[];
   hold: boolean;
+  turned: number;
 }
 
 let served: Served;
@@ -50,7 +51,8 @@ before(async () => {
   browser = await openBrowser(true, "locate");
   await browser.addInitScript(() => {
     const own = window as unknown as Own;
-    Object.assign(own, { chosen: [], asked: [], answer: [], hold: false });
+    Object.assign(own, { chosen: [], asked: [], answer: [], hold: false, turned: 0 });
+    addEventListener("wheel", () => void own.turned++, { passive: true });
     document.addEventListener("gebiet-waehlen", (event) => own.chosen.push((event as CustomEvent).detail));
     const ask = Geolocation.prototype.getCurrentPosition;
     Geolocation.prototype.getCurrentPosition = function (found, failed, options) {
@@ -77,6 +79,7 @@ const button = () => page.getByRole("button", { name: "Mein Standort" });
 const status = () => page.locator(".map-status").innerText();
 const own = <K extends keyof Own>(name: K) => page.evaluate((key) => (window as unknown as Own)[key as "chosen"], name) as Promise<Own[K]>;
 const answered = () => page.waitForFunction(() => (window as unknown as Own).answer.length > 0);
+const LONGER_THAN_THE_PAGE_ASKS = { timeout: 12_000 };
 const settle = () => page.waitForTimeout(250);
 const release = () => page.evaluate(() => void ((window as unknown as Own).hold = false));
 const TG = { level: "canton", id: "TG" };
@@ -133,7 +136,7 @@ test("an answer after a click, a typed letter, a key on the map or a turn of the
     ["letter", () => page.getByLabel("Suche").fill("b")],
     ["arrow", () => page.locator("canvas").press("ArrowLeft")],
     ["plus", () => page.locator("canvas").press("+")],
-    ["wheel", async () => void (await page.locator("canvas").hover(), await page.mouse.wheel(0, 100))],
+    ["wheel", async () => void (await page.locator("canvas").hover(), await page.mouse.wheel(0, 100), await page.waitForFunction(() => (window as unknown as Own).turned > 0))],
   ];
   for (const [name, action] of actions) {
     await open(spotIn("Testwil"), "", true);
@@ -188,7 +191,7 @@ for (const [name, spot, text] of failures) {
     assert.equal((await own("asked")).length, 1);
     assert.equal(await status(), "");
     await button().click();
-    await page.waitForFunction(() => document.querySelector(".map-status")?.textContent !== "");
+    await page.waitForFunction(() => document.querySelector(".map-status")?.textContent !== "", undefined, LONGER_THAN_THE_PAGE_ASKS);
     assert.equal(await status(), text);
     assert.deepEqual(await own("chosen"), []);
   });
