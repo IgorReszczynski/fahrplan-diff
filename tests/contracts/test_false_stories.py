@@ -70,6 +70,12 @@ def direct_trips_from_nowhere():
     return world
 
 
+def trips_over_a_link_from_nowhere():
+    world = honest()
+    change(world, "direct_destination", lambda row: {"new_linked_trips": 1}, bfs_nr=1, day_type="sunday")
+    return world
+
+
 def link_that_nobody_mentions():
     world = honest()
     drop(world, "direct_destination", bfs_nr=1, day_type="saturday")
@@ -332,6 +338,7 @@ FALSE = {
     "half of the departures are gone, but every trip is still there": (departures_from_nowhere, {"l5_departures"}),
     "the direct link is lost, but the trip still runs": (link_lost_on_paper, {"l5_destinations"}),
     "one direct trip more than the timetable has": (direct_trips_from_nowhere, {"l5_destinations"}),
+    "a trip over a link that the timetable does not have": (trips_over_a_link_from_nowhere, {"l5_destinations"}),
     "a direct link exists and the page does not say so": (link_that_nobody_mentions, {"l5_destinations"}),
     "the Sunday bus is cut and the page has no Sunday": (sunday_left_out, {"l5_missing_result"}),
     "a lift runs on Sundays and the page has no Sunday": (hours_of_the_lift_left_out, {"l5_missing_result"}),
@@ -435,19 +442,22 @@ def replacement_that_runs():
 
 
 RIDES = {
-    "one trip": ({"t1": [("post", "9:00"), ("bahnhof", "9:20")]}, [], {"bfs:2": 1}),
+    "one trip": ({"t1": [("post", "9:00"), ("bahnhof", "9:20")]}, [], {"bfs:2": (1, 0)}),
     "a link counts the ride once": (
         {"t1": [("post", "9:00"), ("bahnhof", "9:20")], "t2": [("bahnhof", "9:25"), ("alp", "9:40")]},
         [("t1", "t2", "bahnhof")],
-        {"bfs:2": 1, "bfs:3": 1},
+        {"bfs:2": (1, 0), "bfs:3": (1, 1)},
+    ),
+    "a place in the same trip and again behind a link": (
+        {"t1": [("post", "9:00"), ("bahnhof", "9:20")], "t2": [("bahnhof", "9:25"), ("markt", "9:30")]}, [("t1", "t2", "bahnhof")], {"bfs:2": (1, 0)},
     ),
     "two stops here and two stops there": (
-        {"t1": [("post", "9:00"), ("dorf", "9:05"), ("bahnhof", "9:20"), ("markt", "9:25")]}, [], {"bfs:2": 1},
+        {"t1": [("post", "9:00"), ("dorf", "9:05"), ("bahnhof", "9:20"), ("markt", "9:25")]}, [], {"bfs:2": (1, 0)},
     ),
     "the trip number changes inside the municipality": (
         {"t1": [("post", "9:00"), ("dorf", "9:05")], "t2": [("dorf", "9:05"), ("post", "9:08"), ("bahnhof", "9:20")]},
         [("t1", "t2", "dorf")],
-        {"bfs:2": 1},
+        {"bfs:2": (1, 0)},
     ),
     "a link that splits": (
         {
@@ -456,7 +466,7 @@ RIDES = {
             "t3": [("bahnhof", "9:26"), ("alp", "9:45")],
         },
         [("t1", "t2", "bahnhof", "split"), ("t1", "t3", "bahnhof", "split")],
-        {"bfs:2": 1, "bfs:3": 1},
+        {"bfs:2": (1, 0), "bfs:3": (1, 1)},
     ),
     "a bus that comes back and leaves again": (
         {
@@ -465,7 +475,7 @@ RIDES = {
             "t3": [("bahnhof", "10:15"), ("alp", "10:30")],
         },
         [("t1", "t2", "bahnhof"), ("t2", "t3", "bahnhof")],
-        {"bfs:2": 2, "bfs:3": 1},
+        {"bfs:2": (2, 0), "bfs:3": (1, 1)},
     ),
 }
 
@@ -534,9 +544,10 @@ def test_numbers_of_the_honest_world():
 @pytest.mark.parametrize("name", RIDES)
 def test_direct_trips_count_each_ride_once(name):
     con = ride(name).build()
-    expected = {place: rides + (place == "bfs:2") for place, rides in RIDES[name][2].items()}
-    query = "SELECT place_id, old_trips / old_dates_total, new_trips / new_dates_total FROM direct_destination WHERE bfs_nr = 1 AND day_type = 'weekday'"
-    assert {place: (old, new) for place, old, new in con.execute(query).fetchall()} == {place: (rides, rides) for place, rides in expected.items()}
+    expected = {place: (rides + (place == "bfs:2"), linked) for place, (rides, linked) in RIDES[name][2].items()}
+    for side in ("old", "new"):
+        query = f"SELECT place_id, {side}_trips / {side}_dates_total, {side}_linked_trips / {side}_dates_total FROM direct_destination WHERE bfs_nr = 1 AND day_type = 'weekday'"
+        assert {place: (rides, linked) for place, rides, linked in con.execute(query).fetchall()} == expected
     assert broken(con) == {}
 
 

@@ -50,15 +50,15 @@ onward AS (
     ON again.comparison_id = o.comparison_id AND again.ref_date = o.ref_date AND again.side = o.side AND again.place_id = o.place_id
     AND again.trip_uid = o.trip_uid AND again.days_later = o.days_later
 ),
-ride AS (
-  SELECT e.comparison_id, e.ref_date, e.bfs_nr, e.side, l.place_id, e.trip_uid, e.days_later, d.date + e.days_later AS date
+reached AS (
+  SELECT e.comparison_id, e.ref_date, e.bfs_nr, e.side, l.place_id, e.trip_uid, e.days_later, d.date + e.days_later AS date, false AS linked
   FROM entry e
   JOIN leaving l
     ON l.comparison_id = e.comparison_id AND l.ref_date = e.ref_date AND l.side = e.side AND l.trip_uid = e.trip_uid
     AND l.seq > e.seq AND l.place_id <> e.place_id
   JOIN service_day d ON d.feed_id = e.feed_id AND d.service_uid = e.service_uid
-  UNION
-  SELECT e.comparison_id, e.ref_date, e.bfs_nr, e.side, l.place_id, e.trip_uid, e.days_later, o.date + e.days_later
+  UNION ALL
+  SELECT e.comparison_id, e.ref_date, e.bfs_nr, e.side, l.place_id, e.trip_uid, e.days_later, o.date + e.days_later, true
   FROM entry e
   JOIN onward o
     ON o.comparison_id = e.comparison_id AND o.ref_date = e.ref_date AND o.side = e.side AND o.place_id = e.place_id
@@ -70,8 +70,11 @@ ride AS (
     ON l.comparison_id = e.comparison_id AND l.ref_date = e.ref_date AND l.side = e.side AND l.trip_uid = o.trip_uid
     AND l.place_id <> e.place_id AND (again.seq IS NULL OR l.first_seq < again.seq)
 ),
+ride AS (
+  SELECT comparison_id, ref_date, bfs_nr, side, place_id, trip_uid, days_later, date, bool_and(linked) AS linked FROM reached GROUP BY ALL
+),
 served AS (
-  SELECT comparison_id, ref_date, bfs_nr, side, place_id, date, count(*) AS trips FROM ride GROUP BY ALL
+  SELECT comparison_id, ref_date, bfs_nr, side, place_id, date, count(*) AS trips, count(*) FILTER (linked) AS linked_trips FROM ride GROUP BY ALL
 ),
 day AS (
   SELECT r.comparison_id, r.ref_date, r.bfs_nr, s.side, y.day_type, y.date
@@ -85,7 +88,7 @@ dates AS (
   SELECT comparison_id, ref_date, bfs_nr, side, day_type, count(*) AS total FROM day GROUP BY ALL
 ),
 per_type AS (
-  SELECT comparison_id, ref_date, bfs_nr, side, day_type, place_id, count(*) AS dates, sum(trips) AS trips
+  SELECT comparison_id, ref_date, bfs_nr, side, day_type, place_id, count(*) AS dates, sum(trips) AS trips, sum(linked_trips) AS linked_trips
   FROM day
   JOIN served USING (comparison_id, ref_date, bfs_nr, side, date)
   GROUP BY ALL
@@ -96,20 +99,25 @@ stated AS (
     unnest(['old', 'new']) AS side,
     unnest([old_dates_served, new_dates_served]) AS dates,
     unnest([old_dates_total, new_dates_total]) AS total,
-    unnest([old_trips, new_trips]) AS trips
+    unnest([old_trips, new_trips]) AS trips,
+    unnest([old_linked_trips, new_linked_trips]) AS linked_trips
   FROM direct_destination
 )
 SELECT
-  s.comparison_id, s.ref_date, s.bfs_nr, s.day_type, s.place_id, s.side, s.dates, s.total, s.trips,
-  coalesce(p.dates, 0) AS dates_by_l2, d.total AS total_by_l2, coalesce(p.trips, 0) AS trips_by_l2,
+  s.comparison_id, s.ref_date, s.bfs_nr, s.day_type, s.place_id, s.side, s.dates, s.total, s.trips, s.linked_trips,
+  coalesce(p.dates, 0) AS dates_by_l2, d.total AS total_by_l2, coalesce(p.trips, 0) AS trips_by_l2, coalesce(p.linked_trips, 0) AS linked_by_l2,
   'dates_or_trips_differ_from_l2' AS problem
 FROM stated s
 LEFT JOIN dates d USING (comparison_id, ref_date, bfs_nr, side, day_type)
 LEFT JOIN per_type p USING (comparison_id, ref_date, bfs_nr, side, day_type, place_id)
-WHERE s.dates IS NOT NULL AND (s.dates <> coalesce(p.dates, 0) OR s.total IS DISTINCT FROM d.total OR s.trips <> coalesce(p.trips, 0))
+WHERE s.dates IS NOT NULL
+  AND (
+    s.dates <> coalesce(p.dates, 0) OR s.total IS DISTINCT FROM d.total OR s.trips <> coalesce(p.trips, 0)
+    OR s.linked_trips <> coalesce(p.linked_trips, 0)
+  )
 UNION ALL
 SELECT
-  p.comparison_id, p.ref_date, p.bfs_nr, p.day_type, p.place_id, p.side, NULL, NULL, NULL, p.dates, d.total, p.trips, 'destination_not_listed'
+  p.comparison_id, p.ref_date, p.bfs_nr, p.day_type, p.place_id, p.side, NULL, NULL, NULL, NULL, p.dates, d.total, p.trips, p.linked_trips, 'destination_not_listed'
 FROM per_type p
 JOIN dates d USING (comparison_id, ref_date, bfs_nr, side, day_type)
 ANTI JOIN stated s USING (comparison_id, ref_date, bfs_nr, side, day_type, place_id)

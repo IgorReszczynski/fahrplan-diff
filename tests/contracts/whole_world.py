@@ -296,7 +296,7 @@ class World:
 
     def departures(self, side):
         found = defaultdict(list)
-        rides = Counter()
+        rides, linked = Counter(), Counter()
         for uid, trip in self.trips[side].items():
             if self.is_interval(side, trip["line"]):
                 continue
@@ -309,9 +309,13 @@ class World:
                     day = date + dt.timedelta(days=later)
                     found[place, day].append(clock - 86_400 * later)
             for place, later in starts:
+                first = next(n for n, (stop, clock) in enumerate(trip["calls"]) if self.places[side][stop] == place and (clock - DAY_CUT_S) // 86_400 == later)
+                same_trip = {self.places[side][stop] for stop, _ in trip["calls"][first + 1:]}
                 for goal in self.reached(side, uid, place, later):
-                    rides.update((place, date + dt.timedelta(days=later), goal) for date in self.running(side, uid))
-        return found, rides
+                    ride = [(place, date + dt.timedelta(days=later), goal) for date in self.running(side, uid)]
+                    rides.update(ride)
+                    linked.update(ride if goal not in same_trip else [])
+        return found, rides, linked
 
     def has_unclear_lift(self, place):
         lifts = {(side, line) for side in SIDES for line in self.serving(side)[place] if self.is_interval(side, line)}
@@ -378,13 +382,14 @@ class World:
             goal = f"bfs:{number}"
             trips = {side: [found[side][1][place, day, goal] for day in days[side]] for side in SIDES}
             old, new = (sum(map(bool, trips[side])) for side in SIDES)
+            over_a_link = {f"{side}_linked_trips": sum(found[side][2][place, day, goal] for day in days[side]) for side in SIDES}
             if not old and not new:
                 continue
             confirmation, reason = self.judged(place, False)
             status = "not_comparable" if reason else "kept" if old and new else "lost" if old else "gained"
             self.add(
                 "direct_destination", **key, place_id=goal, old_dates_served=old, old_dates_total=len(days["old"]), new_dates_served=new,
-                new_dates_total=len(days["new"]), old_trips=sum(trips["old"]), new_trips=sum(trips["new"]), status=status, reason=reason, confirmation=confirmation, evidence_id="rows", **MADE,
+                new_dates_total=len(days["new"]), old_trips=sum(trips["old"]), new_trips=sum(trips["new"]), **over_a_link, status=status, reason=reason, confirmation=confirmation, evidence_id="rows", **MADE,
             )
 
     def lift(self, key, side, line):

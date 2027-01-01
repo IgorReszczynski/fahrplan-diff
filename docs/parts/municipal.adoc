@@ -43,7 +43,7 @@ Constraints reject a single false row. The files in `contracts/checks/` are quer
 |A comparable value holds on enough dates |link:../../contracts/checks/l5_date_share.sql[l5_date_share]
 |The list of lines is the one that follows from the calls, on both sides, through trains included |link:../../contracts/checks/l5_municipality_line.sql[l5_municipality_line]
 |Departures, first and last departure are the ones that follow from the calls |link:../../contracts/checks/l5_departures.sql[l5_departures] computes them again from L2
-|A place has direct trips exactly when it has served dates, and at least one per served date |CHECK on `direct_destination`
+|A place has direct trips exactly when it has served dates, and at least one per served date. The trips over a link are a part of them |CHECK on `direct_destination`
 |Direct destinations, their dates and their trips are the ones that follow from the calls |link:../../contracts/checks/l5_destinations.sql[l5_destinations] computes them again from L2
 |A municipality with a line has departures, first and last departure for all three day types, and a lift its hours and interval. A missing value is stored as "unknown" |link:../../contracts/checks/l5_missing_result.sql[l5_missing_result]
 |Only a line with intervals in a timetable is listed as a lift |link:../../contracts/checks/l5_interval_line.sql[l5_interval_line]
@@ -98,6 +98,8 @@ Per date, municipality and destination:
 * The ride goes on over `trip_link`, along links of the same service date. It ends where the vehicle comes to a trip that can be boarded in the municipality again on the same operating day. Up to that stop, places still count for the first trip. From there on they count for the later one.
 * If a link splits, the first part is one ride, also if both branches reach the place. Two trains that join and can both be boarded in the municipality are two.
 * A trip that can be boarded on two operating days counts once on each, as it does for the dates.
+
+`old_linked_trips` and `new_linked_trips` say how many of these trips reach the place only over at least one link. The page needs the two parts because files differ in how many links they name, so a rise in linked trips alone can come from the file and not from the timetable.
 
 A renumbered through train is therefore one ride. A bus that comes back to the village and leaves again is a second one, because there is a second chance to board. All three candidates give the same dates. They differ in the number of trips, measured on Ostermundigen, Roggwil (BE), Thundorf, Thal, Opfikon and Uesslingen-Buch as the sum over all destinations and day types:
 
