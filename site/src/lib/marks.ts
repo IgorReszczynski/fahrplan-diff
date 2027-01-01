@@ -1,7 +1,7 @@
 import { number } from "./format.ts";
 import { DAY_TYPES } from "./labels.ts";
 import type { PerDay, StopColumns } from "./map-types.ts";
-import type { DayType, Side } from "./types.ts";
+import type { DayType } from "./types.ts";
 
 export const LEAST_CHANGE = 1;
 
@@ -23,13 +23,6 @@ export function unevenText(amount: number): string {
 
 export function isMark(change: number): boolean {
   return Math.abs(change) >= LEAST_CHANGE;
-}
-
-export function onlyIn(stops: StopColumns, index: number): Side | null {
-  if (stops.incomplete[index] === 1 || DAY_TYPES.some((dayType) => stops.uneven[dayType][index] === 1)) return null;
-  const runs = (side: Side) => DAY_TYPES.some((dayType) => stops[side][dayType][index]! > 0);
-  const [old, now] = [runs("old"), runs("new")];
-  return old === now ? null : old ? "old" : "new";
 }
 
 export type LeftOut = "not_compared" | "on_demand";

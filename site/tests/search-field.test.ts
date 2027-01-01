@@ -74,15 +74,15 @@ async function type(typed: string): Promise<void> {
 test("a result says what it is and where it lies, with the matching part in bold", async () => {
   await open();
   await type("testwil");
-  assert.deepEqual((await options().allTextContents()).slice(0, 2).map((one) => one.trim()), ["Testwil Gemeinde, Kanton Thurgau", "Testwil, Alte Halde Haltestelle, Testwil, nur 2026"]);
+  assert.deepEqual((await options().allTextContents()).slice(0, 2).map((one) => one.trim()), ["Testwil Gemeinde, Kanton Thurgau", "Testwil, Alte Halde Haltestelle, Testwil"]);
   assert.equal(await options().first().locator("b").innerText(), "Testwil");
   assert.deepEqual(await options().locator("use").evaluateAll((all) => all.slice(0, 2).map((one) => one.getAttribute("href"))), ["#zeichen-place", "#zeichen-stop"]);
   assert.equal(await field().getAttribute("aria-expanded"), "true");
 });
 
-test("a stop that runs in one of the two years only says which", async () => {
+test("a stop without departures on the chosen days of one year is not said to run in the other year only", async () => {
   await open();
-  for (const [typed, where] of [["gleichwil ende", "Haltestelle, Gleichwil, nur 2026"], ["weitwil dorf", "Haltestelle, Weitwil, nur 2027"], ["testwil post", "Haltestelle, Testwil"]] as const) {
+  for (const [typed, where] of [["gleichwil ende", "Haltestelle, Gleichwil"], ["weitwil dorf", "Haltestelle, Weitwil"], ["testwil post", "Haltestelle, Testwil"]] as const) {
     await type(typed);
     assert.equal(await options().first().locator(".search-where").evaluate((one) => one.textContent), where);
   }

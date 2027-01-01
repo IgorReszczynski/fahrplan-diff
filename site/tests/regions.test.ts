@@ -110,7 +110,7 @@ test("a counted line that loses departures while its name now runs on demand say
     stop_number: 1,
     name: "Probe",
     lines: [line("41", 9, 0), line("42", 9, 7), line("43", 9, 9), line("44", 9, 0), line("45", 9, 0), line("46", 9, 0), line("47", 9, 0, "Andere AG")],
-    on_demand: [booked("41", null, 12), booked("42", 0, 1), booked("43", null, 5), booked("44", 3, 5), booked("45", 4, null), booked("47", null, 5), booked("48", null, 5)],
+    on_demand: [booked("41", null, 12), booked("42", null, 1), booked("43", null, 5), booked("44", 3, 5), booked("45", 4, null), booked("46", 0, 5), booked("47", null, 5), booked("48", null, 5)],
   };
   assert.deepEqual([...nowOnDemand(stop, "weekday")], [["41", 12], ["42", 1]]);
   assert.deepEqual([...nowOnDemand(stop, "saturday")], []);

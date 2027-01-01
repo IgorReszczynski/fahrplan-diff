@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeAt, changesOn, countsByMunicipality, onlyIn, unevenText } from "../src/lib/marks.ts";
+import { changeAt, changesOn, countsByMunicipality, unevenText } from "../src/lib/marks.ts";
 import type { StopColumns } from "../src/lib/map-types.ts";
 import { Borders, contains } from "../src/lib/topology.ts";
 import { around, fit, keepInside, moveBy, toGround, toScreen, zoomAt } from "../src/lib/viewport.ts";
@@ -33,15 +33,6 @@ test("a stop that the year does not confirm is no mark on that day type, and the
   assert.equal(changeAt(sure, "weekday", badi), -14);
   assert.equal(unevenText(1285), "1’285 Haltestellen fahren nicht an allen Tagen gleich. Sie sind graue Punkte.");
   assert.equal(unevenText(0), "");
-});
-
-test("a stop runs in one year only when no day type has departures in the other and the year confirms it", () => {
-  const at = (name: string, from = stops) => onlyIn(from, index(name));
-  assert.deepEqual([at("Gleichwil, Ende"), at("Weitwil, Dorf"), at("Testwil, Post"), at("Weitwil, Badi")], ["old", "new", null, null]);
-  const gap = { ...stops, incomplete: HALTS.map(({ name }) => Number(name === "Weitwil, Dorf")) };
-  assert.equal(at("Weitwil, Dorf", gap), null);
-  const sunday = { ...stops, new: { ...stops.new, sunday: HALTS.map(() => 1) } };
-  assert.equal(at("Gleichwil, Ende", sunday), null);
 });
 
 test("the view turns places into pixels and back, and north is up", () => {
