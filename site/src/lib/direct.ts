@@ -375,7 +375,7 @@ export class Place {
   }
 }
 
-function kindOf(old: number, now: number, directOld: number, directNew: number): Kind {
+export function kindOf(old: number, now: number, directOld: number, directNew: number): Kind {
   const difference = now - old;
   if (Math.abs(difference) < LEAST_DIFFERENCE) return "same";
   if (!provenWithoutLinks(difference, directNew - directOld, LEAST_DIFFERENCE)) return "open";

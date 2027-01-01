@@ -52,6 +52,7 @@ interface Found {
   complete: boolean;
 }
 
+export const MOST_LETTERS = 100;
 export const MOST_RESULTS = 8;
 export const PLACES_FOR_TYPOS = 2;
 const FEWEST_LETTERS_FOR_A_TYPO = { alone: 4, besideOthers: 3 };
@@ -70,14 +71,14 @@ const TYPO = 4;
 const HALF_A_MATCH = 0.5;
 
 const LONG: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue" };
-const SAINT: Record<string, string[]> = {
-  "st.": ["sankt"],
-  st: ["saint"],
-  sankt: ["st"],
-  saint: ["st"],
-  ste: ["sainte"],
-  sainte: ["ste"],
-};
+const SAINT = new Map([
+  ["st.", "sankt"],
+  ["st", "saint"],
+  ["sankt", "st"],
+  ["saint", "st"],
+  ["ste", "sainte"],
+  ["sainte", "ste"],
+]);
 const CANTON_AT_END = new RegExp(` \\(?(${Object.keys(CANTON).join("|")})\\)?$`);
 const BRACKET_AT_END = / \([^)]*\)$/;
 const GAP = "\n";
@@ -111,7 +112,10 @@ function partsOf(name: string): Span[] {
 }
 
 function vocabularyOf(words: string[]): Vocabulary {
-  const all = words.map((word) => [...spellings(word.replace(".", "")), ...(SAINT[word] ?? [])]);
+  const all = words.map((word) => {
+    const saint = SAINT.get(word);
+    return [...spellings(word.replace(".", "")), ...(saint === undefined ? [] : [saint])];
+  });
   const text = `${GAP}${all.flat().join(GAP)}${GAP}`;
   const wordAt = new Int32Array(text.length);
   let at = 1;

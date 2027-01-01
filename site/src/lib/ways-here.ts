@@ -1,5 +1,5 @@
 import { NO_FILTERS } from "./address.ts";
-import type { Place } from "./direct.ts";
+import { kindOf, type Direct, type Place } from "./direct.ts";
 import { number } from "./format.ts";
 import { waysTo, type Way } from "./station.ts";
 import type { DayType } from "./types.ts";
@@ -14,6 +14,17 @@ export function waysHere(place: Place, start: number | null, goal: number, dayTy
   const own = at(start);
   const stop = own < 0 ? null : place.departureStop(place.name(own), dayType);
   return stop === null ? [] : waysTo(place, target, { ...NO_FILTERS, dayType, stop });
+}
+
+export function onMap({ legs, open }: Way, place: Place, goal: number): Direct {
+  return {
+    destinations: legs.flatMap(({ line, calls }) =>
+      calls
+        .filter(({ stop }) => place.file.stops[stop]![0] !== goal)
+        .map(({ stop, old, new: now }) => ({ stop, kind: open ? ("open" as const) : kindOf(old, now, old, now), old, new: now, lines: [line], moves: [], otherDates: false })),
+    ),
+    segments: legs.flatMap(({ sections }) => sections.map((section) => ({ ...section, kind: section.open ? ("open" as const) : section.old === 0 ? ("new" as const) : section.new === 0 ? ("gone" as const) : ("both" as const) }))),
+  };
 }
 
 export function durationText(minutes: number): string {

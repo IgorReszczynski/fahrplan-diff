@@ -20,6 +20,7 @@ import { PlacePanel } from "./place-panel.ts";
 import { StopLabel } from "./stop-label.ts";
 import { StopList } from "./stop-list.ts";
 import { shortName } from "./stop-panel.ts";
+import type { DrawnWay, WayChange } from "./ways-here.ts";
 
 const ZOOM_STEP = 1.6;
 const KEY_STEP = 60;
@@ -80,6 +81,8 @@ let pointed: Pointed | null = null;
 let chosenStop: { number: number; stop: number; name: string; short: string; place: Place | null; direct: Direct | null } | null = null;
 const NO_LINE: Pick<Filters, "line" | "mode"> = { line: null, mode: null };
 let chosenLine = NO_LINE;
+let openedWay: DrawnWay | null = null;
+let pointedWay: DrawnWay | null = null;
 let takesFocus = false;
 let margins: Margins = { top: 0, right: 0, bottom: 0, left: 0 };
 let home: Margins = margins;
@@ -627,6 +630,8 @@ async function show(state: State, wrong: string[]): Promise<void> {
   direct = null;
   chosenStop = null;
   chosenLine = NO_LINE;
+  openedWay = null;
+  pointedWay = null;
   stopName = null;
   withoutStop = false;
   settle();
@@ -712,7 +717,7 @@ async function showRegion(): Promise<void> {
     showName();
     uncover();
     redraw();
-    await showWaysFrom(own, found.i, found.name);
+    await showChosen();
   } else if (wanted !== null) {
     status.textContent = `Diese Haltestelle gibt es in ${own.name} nicht.`;
     withoutStop = true;
@@ -731,12 +736,23 @@ async function showWaysFrom(own: MapMunicipality, i: number, name: string): Prom
   const from = new Place(data, loaded.stops, loaded.map.near_m);
   const stop = from.departureStop(name, dayType);
   if (stop === null) {
+    chosenStop = { ...chosenStop, place: null, direct: null };
     clearWays();
+    redraw();
     return;
   }
   const ways = from.direct({ ...NO_FILTERS, ...chosenLine, dayType, stop });
   chosenStop = { ...chosenStop, place: from, direct: ways };
   await drawWays(from, ways.segments);
+}
+
+async function showChosen(): Promise<void> {
+  const own = municipality();
+  if (!own || !chosenStop) return;
+  const way = pointedWay ?? openedWay;
+  if (!way) return showWaysFrom(own, chosenStop.stop, chosenStop.name);
+  chosenStop = { ...chosenStop, ...way };
+  await drawWays(way.place, way.direct.segments);
 }
 
 async function showDirect(own: MapMunicipality, wrong: string[], say: (wrongs: string[]) => void): Promise<void> {
@@ -943,16 +959,16 @@ listen(canvas, {
 });
 
 const zoom = (factor: number) => zoomTo(margins.left + (size.width - margins.left - margins.right) / 2, margins.top + (size.height - margins.top - margins.bottom) / 2, factor);
-const KEYS: Record<string, () => void> = {
-  ArrowLeft: () => look(moveBy(view, KEY_STEP, 0)),
-  ArrowRight: () => look(moveBy(view, -KEY_STEP, 0)),
-  ArrowUp: () => look(moveBy(view, 0, KEY_STEP)),
-  ArrowDown: () => look(moveBy(view, 0, -KEY_STEP)),
-  "+": () => zoom(ZOOM_STEP),
-  "-": () => zoom(1 / ZOOM_STEP),
-};
+const KEYS = new Map<string, () => void>([
+  ["ArrowLeft", () => look(moveBy(view, KEY_STEP, 0))],
+  ["ArrowRight", () => look(moveBy(view, -KEY_STEP, 0))],
+  ["ArrowUp", () => look(moveBy(view, 0, KEY_STEP))],
+  ["ArrowDown", () => look(moveBy(view, 0, -KEY_STEP))],
+  ["+", () => zoom(ZOOM_STEP)],
+  ["-", () => zoom(1 / ZOOM_STEP)],
+]);
 canvas.addEventListener("keydown", (event) => {
-  const act = KEYS[event.key];
+  const act = KEYS.get(event.key);
   if (!act || event.ctrlKey || event.metaKey || event.altKey) return;
   event.preventDefault();
   act();
@@ -1026,8 +1042,14 @@ function linkCantons(municipalities: MapMunicipality[]): void {
 listButton.addEventListener("click", () => toggleWindow("list"));
 document.addEventListener("linie", (event) => {
   chosenLine = (event as CustomEvent<typeof chosenLine>).detail ?? NO_LINE;
-  const own = municipality();
-  if (own && chosenStop) void showWaysFrom(own, chosenStop.stop, chosenStop.name);
+  openedWay = null;
+  void showChosen();
+});
+document.addEventListener("weg", (event) => {
+  const { pointed: next = pointedWay, opened = openedWay } = (event as CustomEvent<WayChange>).detail;
+  const before = pointedWay ?? openedWay;
+  [pointedWay, openedWay] = [next, opened];
+  if ((pointedWay ?? openedWay) !== before) void showChosen();
 });
 document.addEventListener("gemeinde", (event) => {
   event.preventDefault();

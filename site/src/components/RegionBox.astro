@@ -1,6 +1,7 @@
 ---
 import "../styles/region-box.css";
 import "../styles/stop-panel.css";
+import { MOST_LETTERS } from "../lib/search.ts";
 import Icon from "./Icon.astro";
 ---
 
@@ -26,6 +27,7 @@ import Icon from "./Icon.astro";
         <input
           id="gebiet-suche"
           type="text"
+          maxlength={MOST_LETTERS}
           role="combobox"
           autocomplete="off"
           autocapitalize="words"

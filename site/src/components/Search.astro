@@ -2,6 +2,7 @@
 import "../styles/search.css";
 import { ICONS, type IconName } from "../lib/icons.ts";
 import { OTHER_NAMES, checkOtherNames } from "../lib/other-names.ts";
+import { MOST_LETTERS } from "../lib/search.ts";
 import { country } from "../lib/site.ts";
 import Icon from "./Icon.astro";
 
@@ -16,6 +17,7 @@ checkOtherNames(OTHER_NAMES, country.map.municipalities);
     <input
       id="gemeinde"
       type="text"
+      maxlength={MOST_LETTERS}
       role="combobox"
       placeholder="Ort oder Haltestelle"
       autocomplete="off"

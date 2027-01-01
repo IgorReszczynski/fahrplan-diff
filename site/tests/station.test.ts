@@ -169,3 +169,9 @@ test("a line that is a tram in one file and a railway in the other has one row w
   assert.deepEqual(found.map(row), [["18 ab Testwil, Post", 10, [480], [480], false]]);
   assert.deepEqual(found[0]!.legs[0]!.sections.map(({ mode, old, new: now }) => [mode, old, now]), [["rail", 1, 1], ["rail", 1, 1]]);
 });
+
+test("a way counts at each of its stops the trips that call there, a loop once and a stop after the station never", () => {
+  const [fromPost] = ways([pattern("old", [POST, KIRCHE, MITTE, ENDE]), pattern("new", [POST, MITTE, ENDE], { at: [480, 540] }), pattern("new", [POST, KIRCHE, WEIT, KIRCHE, MITTE], { at: [600], board: [0] })], MITTE);
+  const calls = fromPost!.legs[0]!.calls.map(({ stop, old, new: now }) => [NAMES[stop], old, now]);
+  assert.deepEqual(calls, [[NAMES[POST], 1, 3], [NAMES[KIRCHE], 1, 1], [NAMES[MITTE], 1, 3], [NAMES[WEIT], 0, 1]]);
+});
