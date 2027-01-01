@@ -4,6 +4,7 @@ import gzip
 import json
 import math
 import random
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -11,6 +12,7 @@ import sys
 import time
 import zipfile
 from collections import Counter, defaultdict
+from itertools import product
 from pathlib import Path
 
 import duckdb
@@ -61,6 +63,8 @@ PAIRS_CHECKED = 200
 PAIRS_SEED = 2027
 CHANGE_TIME_FILES = ("OeV_Sammlung_CH_HRDF_5_40_41_2026_20250523_212417.zip", "OeV_Sammlung_CH_HRDF_5_40_41_2027_20261218_204413.zip")
 CHANGE_TIME_SOURCE = "https://www.tp-info.ch/sites/default/files/2023-03/datenmanagement_umsteigezeit_transfertzeit_ski_v.0.3_de.pdf"
+PAIR_ROW = re.compile(r"(\d{7}) (.{6}) (.{3}) (.{8}) ([HR*]) (.{6}) (.{3}) (.{8}) ([HR*]) (\d{3})[! ]")
+DIRECTIONS = {"H": "0", "R": "1"}
 MEASURED_M = (50, 100, 150, 200, 250, 300, 400, 600, 1000, 2000, 5000)
 NAMED_FROM = 50
 RENAME_ATTEMPTS = 30
@@ -1026,32 +1030,33 @@ def finish(found, board, linked_from, closed):
     )
 
 
-def linked_paths(ride, first, trips, links, again):
+def linked_paths(ride, line, first, trips, links, again):
     bfs, t, shift, date = ride
     paths, seen = [], {t}
 
-    def follow(trip, calls, begin_s):
+    def follow(trip, calls, line_at, begin_s):
         following = [other for other in links.get((trip, date), ()) if other not in seen]
         if not following:
-            paths.append(calls)
+            paths.append((calls, line_at))
             return
         for other in following:
             if other in seen:
-                paths.append(calls)
+                paths.append((calls, line_at))
                 continue
             seen.add(other)
-            start_s, other_calls = trips[other]
+            start_s, other_line, other_calls = trips[other]
             limit = again.get((bfs, other, shift), math.inf)
             added = [(stop, start_s + arr - begin_s, alight, start_s + dep - begin_s) for seq, stop, arr, dep, _, alight in other_calls if seq < limit]
             if added and added[0][0] == calls[-1][0] and calls[-1][2] >= added[0][2]:
                 added = added[1:]
+            reached_on = line_at + [(len(calls), other_line)] if added else line_at
             if limit < math.inf:
-                paths.append(calls + added)
+                paths.append((calls + added, reached_on))
             else:
-                follow(other, calls + added, begin_s)
+                follow(other, calls + added, reached_on, begin_s)
 
     begin_s, found = first
-    follow(t, found, begin_s)
+    follow(t, found, [(0, line)], begin_s)
     return paths
 
 
@@ -1084,7 +1089,7 @@ def collect_patterns(con, side, feed, canton, shapes, home, result):
         for board, minutes in by_board.items():
             pattern = finish(found, board, None, ())
             if pattern:
-                result[bfs].add(side, line, pattern, day_type, minutes)
+                result[bfs].add(side, line, (*pattern, ()), day_type, minutes)
     rides = con.execute(
         f"SELECT bfs, t, seq, shift, day_type, date, shape, start_s, copy_from FROM {feed}.ride JOIN {feed}.shape_of USING (t) WHERE canton = ? AND goes_on ORDER BY ALL", [canton]
     ).fetchall()
@@ -1104,7 +1109,7 @@ def collect_patterns(con, side, feed, canton, shapes, home, result):
     for from_t, to_t, date in con.execute("SELECT from_t, to_t, date FROM reached ORDER BY ALL").fetchall():
         links[from_t, date].append(to_t)
     trips = {
-        t: (start_s, shapes[shape][1])
+        t: (start_s, *shapes[shape])
         for t, start_s, shape in con.execute(f"SELECT DISTINCT t, start_s, shape FROM reached JOIN {feed}.shape_of ON t = to_t").fetchall()
     }
     again = {
@@ -1116,12 +1121,13 @@ def collect_patterns(con, side, feed, canton, shapes, home, result):
         begin, found, board = part(calls, seq, shift, start_s, home[bfs], copy_from)
         minute = (start_s + begin - 86400 * shift) // 60
         reached = set()
-        for number, path in enumerate(linked_paths((bfs, t, shift, date), (start_s + begin, found), trips, links, again)):
+        for number, (path, line_at) in enumerate(linked_paths((bfs, t, shift, date), line, (start_s + begin, found), trips, links, again)):
             closed = {i for i, (stop, *_) in enumerate(path) if number and (i < len(found) or stop in reached)}
             reached |= {stop for i, (stop, _, alight, _) in enumerate(path) if i and alight}
             pattern = finish(path, board, len(found) - 1, closed)
             if pattern:
-                result[bfs].add(side, line, pattern, day_type, [minute])
+                numbers = tuple((position, result[bfs].number(reached_on)) for position, reached_on in line_at if position < len(pattern[0])) if pattern[4] is not None else ()
+                result[bfs].add(side, line, (*pattern, numbers), day_type, [minute])
 
 
 def arrival_part(calls, start_s, shift, copy_from):
@@ -1244,7 +1250,7 @@ def collect_arrivals(con, side, feed, canton, shapes, home, result):
 
 def destinations(patterns):
     found = defaultdict(set)
-    for (side, _, calls, _, board, no_alight, _, _), departures in patterns.found.items():
+    for (side, _, calls, _, board, no_alight, *_), departures in patterns.found.items():
         reached = {stop for position, stop in enumerate(calls) if position > board[0] and position not in no_alight}
         for day_type, minutes in departures.items():
             if minutes:
@@ -1354,12 +1360,12 @@ def departures_sorted(departures):
 def place_document(bfs, days, unusual, patterns, stops, elsewhere, names, other, moved):
     used = {}
     listed = []
-    for (side, line, calls, minutes, board, no_alight, linked_from, wait), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:6], item[0][6] or 0, item[0][7])):
+    for (side, line, calls, minutes, board, no_alight, linked_from, wait, line_at), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:6], item[0][6] or 0, item[0][7:])):
         checked_times(bfs, names[list(patterns.lines)[line][0]], calls, minutes, wait)
         entry = {"side": side, "line": line, "calls": [used.setdefault(stop, len(used)) for stop in calls], "minutes": minutes, "board": board}
         entry |= {"no_alight": no_alight} if no_alight else {}
         entry |= {"wait": wait} if wait else {}
-        entry |= {"linked_from": linked_from} if linked_from is not None else {}
+        entry |= {"linked_from": linked_from, "line_at": line_at} if linked_from is not None else {}
         listed.append({**entry, **departures_sorted(departures)})
     lines = [{**names[label], "mode": mode} for label, mode in patterns.lines]
     other_dates = [[used[stop], day_type, old, new] for stop, day_type, old, new in other]
@@ -1578,7 +1584,112 @@ def load_change_times(con, files, spill):
             raise SystemExit(f"{feed}: several times to change between the same stops: {several}")
 
 
-def change_document(con, default, stops, elsewhere, met):
+def pair_rows(files, name):
+    with zipfile.ZipFile(files[name]["path"]) as archive:
+        members = {member.rsplit("/", 1)[-1]: member for member in archive.namelist()}
+        names = {f"#{row[:7]}": row[12:].strip() for row in archive.read(members["LINIE"]).decode("utf-8").splitlines() if row[8:12] == "N T "}
+        listed = archive.read(members["UMSTEIGL"]).decode("utf-8").splitlines()
+    rows = []
+    for number, text in enumerate(listed):
+        found = PAIR_ROW.match(text)
+        if not found:
+            raise SystemExit(f"{name}: UMSTEIGL has a row of another form: {text}")
+        stop, *sides, minutes = (value.strip() for value in found.groups())
+        for side, (operator, category, line, direction) in zip(("from", "to"), (sides[:4], sides[4:])):
+            rows.append((number, int(stop), side, operator, category, None if line == "*" else names.get(line, line), DIRECTIONS.get(direction), int(minutes) * 60))
+    return rows
+
+
+def load_pair_times(con, work, files):
+    con.execute("CREATE TABLE pair_row (file TEXT, number INT, stop_number INT, side TEXT, operator TEXT, category TEXT, name TEXT, direction TEXT, seconds INT)")
+    for side, name in zip(SIDES, CHANGE_TIME_FILES):
+        con.executemany("INSERT INTO pair_row VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [(side, *row) for row in pair_rows(files, name)])
+    for feed in SIDES.values():
+        base = (work / feed).as_posix()
+        con.execute(
+            f"""
+            CREATE TABLE {feed}.line_at_stop AS
+            WITH wanted AS (SELECT DISTINCT stop_number FROM pair_row SEMI JOIN on_map USING (stop_number)),
+            passing AS (
+              SELECT t, stop_number, lag(stop_number) OVER trip AS before, lead(stop_number) OVER trip AS after
+              FROM {feed}.call SEMI JOIN (SELECT DISTINCT t FROM {feed}.call SEMI JOIN wanted USING (stop_number)) USING (t) WINDOW trip AS (PARTITION BY t ORDER BY seq)
+            )
+            SELECT stop_number, label, lpad(r.agency_id, 6, '0') AS operator, route_desc AS category, route_short_name AS name, direction_id::TEXT AS direction,
+                   list(DISTINCT before) FILTER (before IS NOT NULL) AS before, list(DISTINCT after) FILTER (after IS NOT NULL) AS after
+            FROM passing SEMI JOIN wanted USING (stop_number) JOIN {feed}.trip USING (t) JOIN {feed}.line_label USING (line)
+            JOIN '{base}/trips.parquet' USING (trip_id) JOIN '{base}/routes.parquet' r ON r.route_id = trip.route_id GROUP BY ALL
+            """
+        )
+
+
+def pair_times(con, file, feed):
+    found = defaultdict(list)
+    for number, side, stop, label, whole, direction, seconds, before, after in con.execute(
+        f"""
+        SELECT number, side, p.stop_number, label, p.name IS NULL, p.direction, seconds, flatten(list(before)), flatten(list(after))
+        FROM pair_row p JOIN {feed}.line_at_stop l ON l.stop_number = p.stop_number AND l.operator = p.operator AND l.category = p.category
+          AND (p.name IS NULL OR l.name IN (p.name, p.category || p.name)) AND (p.direction IS NULL OR l.direction = p.direction)
+        WHERE file = ? GROUP BY ALL ORDER BY ALL
+        """,
+        [file],
+    ).fetchall():
+        beside = None if direction is None else tuple(sorted(set((before if side == "from" else after) or ())))
+        if beside != ():
+            found[number, side].append((stop, label, beside, whole, seconds))
+    rows = con.execute("SELECT DISTINCT number, stop_number FROM pair_row SEMI JOIN on_map USING (stop_number) WHERE file = ? ORDER BY ALL", [file]).fetchall()
+    times = defaultdict(list)
+    for number, stop in rows:
+        for (_, one, coming, whole_one, seconds), (_, other, going, whole_other, _) in product(found[number, "from"], found[number, "to"]):
+            times[stop, one, other, coming, going].append((whole_one + whole_other, seconds))
+    for key, values in times.items():
+        nearest = {seconds for rank, seconds in values if rank == min(values)[0]}
+        if len(nearest) > 1:
+            raise SystemExit(f"{feed}: several times to change for the same lines: {key} {sorted(nearest)}")
+        times[key] = nearest.pop()
+    both = defaultdict(set)
+    for stop, one, other, *sides in times:
+        both[stop, one, other].add(tuple(sides))
+    mixed = [key for key, forms in both.items() if len({(coming is None, going is None) for coming, going in forms}) > 1]
+    if mixed:
+        raise SystemExit(f"{feed}: times to change for the same lines with and without a direction: {mixed[:5]}")
+    for (stop, one, other), forms in both.items():
+        taken = Counter(beside for coming, going in forms for beside in product(coming or (None,), going or (None,)))
+        if max(taken.values()) > 1:
+            raise SystemExit(f"{feed}: the stops before and after do not tell the directions apart: {stop} {one} {other}")
+    unused = sum(not (found[number, "from"] and found[number, "to"]) for number, _ in rows)
+    print(f"{feed}: {len(rows)} rows of the {file} file with a time to change between two lines at a stop of the map, {unused} of them for lines that do not call there, {len(times)} pairs of lines")
+    return times
+
+
+def line_pairs(con, names, place, own, default):
+    times = {"old": pair_times(con, "old", OLD), "new": pair_times(con, "new", NEW)}
+    known = {key[:3] for key in times["old"]}
+    assumed = {key: seconds for key, seconds in pair_times(con, "new", OLD).items() if key[:3] not in known}
+    times["old"] |= assumed
+    calling = defaultdict(lambda: defaultdict(set))
+    for feed in SIDES.values():
+        for stop, label in con.execute(f"SELECT DISTINCT stop_number, label FROM {feed}.line_at_stop").fetchall():
+            calling[stop][names[label]["name"], names[label]["operator"]].add(label)
+    lines, rows = {}, []
+    for key in sorted(times["old"].keys() | times["new"].keys(), key=lambda key: (place[key[0]], *key[1:3], key[3] or (), key[4] or ())):
+        stop, *labels, coming, going = key
+        seconds = {side: found.get(key) for side, found in times.items()}
+        if all(value in (None, usual) for value, usual in zip(seconds.values(), own.get(stop, (default, default)))):
+            continue
+        ends = [(names[label]["name"], names[label]["operator"]) for label in labels]
+        if any(len(calling[stop][end]) > 1 for end in ends):
+            raise SystemExit(f"two lines with the same name and operator stop at {stop}: {ends}")
+        beside = {word: sorted(place[other] for other in found if other in place) for word, found in (("coming_from", coming), ("going_to", going)) if found is not None}
+        if all(beside.values()):
+            rows.append({"stop": place[stop], "from": lines.setdefault(ends[0], len(lines)), "to": lines.setdefault(ends[1], len(lines)), **seconds, **beside, **({"assumed": "old"} if key in assumed else {})})
+    print(
+        f"time to change between two lines: {len(rows)} pairs at {len({row['stop'] for row in rows})} stops, {sum('assumed' in row for row in rows)} of them with the time of the new file for both years, "
+        f"{sum(row['old'] is not None and row['new'] is None for row in rows)} only in the old and {sum(row['new'] is not None and row['old'] is None for row in rows)} only in the new year"
+    )
+    return [list(line) for line in lines], rows
+
+
+def change_document(con, default, stops, elsewhere, met, names):
     abroad = []
     place = {number: stop["index"] for number, stop in stops.items()}
     for number in sorted(met - stops.keys()):
@@ -1598,7 +1709,9 @@ def change_document(con, default, stops, elsewhere, met):
         f"time to change: {default} s where the file has no value, {len(own)} stops with another value, {sum(old != new for _, old, new in own)} of them not the same in both years, "
         f"{len(walks)} walks, {sum(old is None for *_, old, new in walks)} only in the new and {sum(new is None for *_, old, new in walks)} only in the old file"
     )
-    return {"default": default, "default_source": CHANGE_TIME_SOURCE, "elsewhere": abroad, "stops": own, "walks": walks}
+    numbers = {index: number for number, index in place.items()}
+    lines, pairs = line_pairs(con, names, place, {numbers[index]: seconds for index, *seconds in own}, default)
+    return {"default": default, "default_source": CHANGE_TIME_SOURCE, "elsewhere": abroad, "stops": own, "walks": walks, "pair_lines": lines, "line_pairs": pairs}
 
 
 def feature(properties, shapes):
@@ -1811,9 +1924,10 @@ def run(arguments):
         print("no borders, because --borders is not given")
     default = default_change_time(files)
     load_change_times(con, files, spill)
+    load_pair_times(con, arguments.work, files)
     elsewhere = {stop["stop_number"]: stop for stop in abroad + nowhere}
     met = write_places(con, staging, stops, elsewhere, municipalities, checked, days, unusual, moves_of_lines(moves), say)
-    pages.write(staging / "changes.json", change_document(con, default, stops, elsewhere, met))
+    pages.write(staging / "changes.json", change_document(con, default, stops, elsewhere, met, line_names(con, pages.operator_names(con, OLD, NEW))))
     con.close()
     replace_folder(arguments.target, staging)
     shutil.rmtree(spill)

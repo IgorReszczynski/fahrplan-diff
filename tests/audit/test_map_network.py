@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from preview_feeds import A1, A2, A3, B1, C1, archive, trip, write_feed, write_store
+from preview_feeds import A1, A2, A3, B1, C1, change_time_file, trip, write_feed, write_store
 from test_map_data import ABROAD, PLACES, POSITIONS, QUIET, boundaries, map_data, published
 
 SCRIPT = Path(__file__).parents[2] / "audit" / "map_network.py"
@@ -94,7 +94,7 @@ def make(tmp_path, capsys):
         for feed, trips in (("final2026", old), ("final2027", new)):
             write_feed(tmp_path / "work", feed, QUIET + trips, places=where, positions=where)
         files = {map_data.BOUNDARY_FILE: boundaries(tmp_path / "boundaries.gpkg"), network.LAYER_FILE: layers(tmp_path / "layers.gpkg", **shapes)}
-        files |= {name: archive("UMSTEIGB", "9999999 02 02 STANDARD\n") for name in map_data.CHANGE_TIME_FILES}
+        files |= {name: change_time_file() for name in map_data.CHANGE_TIME_FILES}
         write_store(tmp_path / "raw", {}, PLACES, files)
         published(tmp_path / "pages")
         shared = {"store": tmp_path / "raw", "work": tmp_path / "work", "memory": "700MB"}

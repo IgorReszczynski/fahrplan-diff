@@ -1,10 +1,11 @@
 import argparse
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 
 import pytest
-from preview_feeds import A1, A2, A3, B1, B2, C1, C2, trip, write_feed, write_store
+from preview_feeds import A1, A2, A3, B1, B2, C1, C2, change_time_file, trip, write_feed, write_store
 
 SCRIPT = Path(__file__).parents[2] / "audit" / "change_reference.py"
 spec = importlib.util.spec_from_file_location("change_reference", SCRIPT)
@@ -32,10 +33,13 @@ def documents(folder):
 
 @pytest.fixture
 def calculate(tmp_path):
-    def run(old, new, changes=(), links=()):
+    def run(old, new, changes=(), links=(), pairs=None):
+        for name in ("raw", "work", "data"):
+            shutil.rmtree(tmp_path / name, ignore_errors=True)
         write_feed(tmp_path / "work", "final2026", old)
         write_feed(tmp_path / "work", "final2027", new)
-        write_store(tmp_path / "raw", {"final2027": links}, changes={"final2027": changes})
+        files = {name: change_time_file((pairs or {}).get(side, ())) for side, name in change_reference.PAIR_FILES.items()}
+        write_store(tmp_path / "raw", {"final2027": links}, files=files, changes={"final2027": changes})
         documents(tmp_path / "data")
         target = tmp_path / "reference.json"
         change_reference.run(argparse.Namespace(store=tmp_path / "raw", work=tmp_path / "work", data=tmp_path / "data", target=target, pairs=[f"1:{C1}"], memory="500MB"))
@@ -74,6 +78,38 @@ def test_a_ride_over_a_link_is_direct(calculate):
     result = calculate(trips, trips, links=[("t0", "t1")], changes=[(B1, B1, 3600)])
     assert result["old"]["direct"] == 0
     assert result["new"] == {"count": 1, "direct": 1, "shortest_min": 20, "first": "08:05", "last": "08:05"}
+
+
+def bus(line, direction="*"):
+    return "1", "B", line, direction
+
+
+def test_two_lines_with_their_own_time_go_before_the_time_of_the_stop(calculate):
+    trips = [trip("6", "workday", 10, [A1, B1]), *(trip(line, "workday", at(10, minute), [B1, C1]) for line, minute in (("7", 8), ("7", 14), ("8", 12)))]
+    old = [(B1, bus("6"), bus("7"), 3)]
+    new = [(B1, bus("6"), bus("7"), 5), (B1, bus("6"), bus("8"), 8), (B1, bus("*"), bus("*"), 2)]
+    result = calculate(trips, trips, changes=[(B1, B1, 240)], pairs={"old": old, "new": new})
+    assert (result["old"]["shortest_min"], result["new"]["shortest_min"]) == (13, 19)
+
+
+def test_a_time_for_the_other_direction_does_not_hold(calculate):
+    trips = [trip("6", "workday", 10, [A1, B1]), *(trip("7", "workday", at(10, minute), [B1, C1]) for minute in (8, 14))]
+    result = calculate(trips, trips, pairs={"old": [(B1, bus("6", "R"), bus("7"), 5)], "new": [(B1, bus("6", "H"), bus("7"), 5)]})
+    assert result["new"]["shortest_min"] == 19
+    assert calculate(trips, trips, pairs={"new": [(B1, bus("6", "R"), bus("7"), 5)]})["new"]["shortest_min"] == 13
+
+
+def test_a_time_that_only_the_new_file_has_holds_in_the_old_year_too(calculate):
+    trips = [trip("6", "workday", 10, [A1, B1]), *(trip("7", "workday", at(10, minute), [B1, C1]) for minute in (8, 14))]
+    only_new = calculate(trips, trips, pairs={"new": [(B1, bus("6"), bus("7"), 5)]})
+    assert (only_new["old"]["shortest_min"], only_new["new"]["shortest_min"]) == (19, 19)
+
+
+def test_a_passenger_leaves_by_the_line_that_arrives_and_not_by_the_one_the_vehicle_becomes(calculate):
+    linked = [trip("6", "workday", 10, [A1, B1]), trip("9", "workday", at(10, 5), [B1, B2])]
+    trips = [*linked, *(trip("7", "workday", at(10, minute), [B1, C1]) for minute in (8, 14))]
+    pairs = {"new": [(B1, bus("6"), bus("7"), 5), (B1, bus("9"), bus("7"), 0)]}
+    assert calculate(trips, trips, links=[("t0", "t1")], pairs=pairs)["new"]["shortest_min"] == 19
 
 
 def test_a_bus_on_demand_is_no_connection(calculate):

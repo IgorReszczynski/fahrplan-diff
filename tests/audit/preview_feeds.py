@@ -36,8 +36,8 @@ def hour(value):
     return int(value * 3600)
 
 
-def trip(line, service, start, stops, no_entry=(), no_exit=()):
-    return {"line": line, "service": service, "start": hour(start), "stops": stops, "no_entry": no_entry, "no_exit": no_exit}
+def trip(line, service, start, stops, no_entry=(), no_exit=(), direction="0"):
+    return {"line": line, "service": service, "start": hour(start), "stops": stops, "no_entry": no_entry, "no_exit": no_exit, "direction": direction}
 
 
 ONE = [A1, A2, B1, B2, C1]
@@ -65,8 +65,8 @@ def write_feed(work, feed, trips, interval=(), names=None, platforms=None, place
         return f"92-{line}-j{year}-1"
 
     table("agency", "agency_id TEXT, agency_name TEXT", [(number, OPERATORS[number]) for number in sorted({"1", *(t.get("operator", "1") for t in trips)})])
-    table("routes", "route_id TEXT, agency_id TEXT, route_short_name TEXT, route_type INT", sorted({(route(t["line"]), t.get("operator", "1"), t.get("name", t["line"]), t.get("type", 700)) for t in trips}))
-    table("trips", "trip_id TEXT, route_id TEXT, service_id TEXT", [(f"t{i}", route(t["line"]), t["service"]) for i, t in enumerate(trips)])
+    table("routes", "route_id TEXT, agency_id TEXT, route_short_name TEXT, route_desc TEXT, route_type INT", sorted({(route(t["line"]), t.get("operator", "1"), t.get("name", t["line"]), t.get("category", "B"), t.get("type", 700)) for t in trips}))
+    table("trips", "trip_id TEXT, route_id TEXT, service_id TEXT, direction_id TEXT", [(f"t{i}", route(t["line"]), t["service"], t["direction"]) for i, t in enumerate(trips)])
     points = {stop: wgs84(*((positions or {}).get(stop) or position(stop))) for stop in places}
     rows = [(str(stop), (names or {}).get(stop, f"Halt {stop}"), stop, *points[stop]) for stop in places]
     table("stops", "stop_id TEXT, stop_name TEXT, stop_number INT, lat DOUBLE, lon DOUBLE", rows + [(*platform, 47.0, 8.0) for platform in platforms or []])
@@ -96,11 +96,20 @@ def write_feed(work, feed, trips, interval=(), names=None, platforms=None, place
     table("feed_info", "feed_version TEXT, feed_start_date TEXT, feed_end_date TEXT", [(version, f"{first:%Y%m%d}", f"{last:%Y%m%d}")])
 
 
-def archive(name, text, encoding="utf-8"):
+def archive(name, text, encoding="utf-8", **more):
     content = io.BytesIO()
     with zipfile.ZipFile(content, "w") as file:
-        file.writestr(name, text.encode(encoding))
+        for member, lines in ({name: text} | more).items():
+            file.writestr(member, lines.encode(encoding))
     return content.getvalue()
+
+
+def change_time_file(pairs=(), standard="02"):
+    rows = []
+    for stop, one, other, minutes in (*pairs, (8000001, ("abroad", "B", "1", "*"), ("abroad", "B", "2", "*"), 3)):
+        sides = [f"{operator:0>6} {category:3} {line:8} {direction}" for operator, category, line, direction in (one, other)]
+        rows.append(f"{stop} {sides[0]} {sides[1]} {minutes:03}  Halt {stop}\n")
+    return archive("UMSTEIGB", f"9999999 {standard} {standard} STANDARD\n", UMSTEIGL="".join(rows), LINIE="0000036 K ch:1:x\n0000036 N T 7\n")
 
 
 def write_store(store, links, places=PLACES, files=None, changes=None):

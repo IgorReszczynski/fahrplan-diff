@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from preview_feeds import A1, A2, A3, B1, B2, C1, C2, D1, HOLIDAYS, NEW_DAYS, OLD_DAYS, PERIODS, archive, trip, write_feed, write_store
+from preview_feeds import A1, A2, A3, B1, B2, C1, C2, D1, HOLIDAYS, NEW_DAYS, OLD_DAYS, PERIODS, change_time_file, trip, write_feed, write_store
 from small_feeds import CORNER, multipolygon, square
 
 SCRIPT = Path(__file__).parents[2] / "audit" / "map_data.py"
@@ -109,12 +109,12 @@ class Place:
 
 @pytest.fixture
 def make(tmp_path, capsys):
-    def run(old, new, links=None, positions=None, interval=(), weekday=4, names=None, changes=None, standard="02"):
+    def run(old, new, links=None, positions=None, interval=(), weekday=4, names=None, changes=None, standard="02", pairs=None):
         where = POSITIONS | (positions or {})
         for feed, trips in (("final2026", old), ("final2027", new)):
             write_feed(tmp_path / "work", feed, QUIET + trips, interval if feed == "final2027" else (), (names or {}).get(feed), places=where, positions=where)
         files = {map_data.BOUNDARY_FILE: boundaries(tmp_path / "boundaries.gpkg")}
-        files |= {name: archive("UMSTEIGB", f"9999999 {standard} {standard} STANDARD\n") for name in map_data.CHANGE_TIME_FILES}
+        files |= {name: change_time_file((pairs or {}).get(feed, ()), standard) for feed, name in zip(("final2026", "final2027"), map_data.CHANGE_TIME_FILES)}
         trip_links = {feed: [(f"t{len(QUIET) + a}", f"t{len(QUIET) + b}") for a, b in pairs] for feed, pairs in (links or {}).items()}
         write_store(tmp_path / "raw", trip_links, PLACES, files, changes)
         published(tmp_path / "pages", weekday)
@@ -752,6 +752,67 @@ def test_the_time_to_change_is_the_one_of_the_file_or_the_documented_standard(ma
     assert changes["stops"] == [[index[A1], 300, 240], [len(result.listed), 120, 60]]
     assert changes["walks"] == [[index[B1], index[B2], 180, None]]
     assert [row[0] for row in changes["elsewhere"]] == [f"Halt {ABROAD}"]
+
+
+def line_pairs(result):
+    changes, number = result.read("changes"), {row["i"]: stop for stop, row in result.listed.items()}
+    rows = []
+    for row in changes["line_pairs"]:
+        ends = [changes["pair_lines"][row[side]][0] for side in ("from", "to")]
+        rows.append((number[row["stop"]], *ends, row["old"], row["new"], *([number[i] for i in row[word]] if word in row else None for word in ("coming_from", "going_to")), row.get("assumed")))
+    return rows
+
+
+def bus(line, direction="*", operator="1"):
+    return operator, "B", line, direction
+
+
+def test_two_lines_have_their_own_time_to_change_at_a_stop(make):
+    line = [*rides("5", (8,), [A1, B1, C1]), *rides("6", (9,), [A3, B1, B2]), *rides("7", (9,), [A3, B1, B2])]
+    shared = [(B1, bus("5"), bus("6"), 4), (B1, bus("6"), bus("5"), 2)]
+    rows = {"final2026": [*shared, (B1, bus("7"), bus("6"), 9)], "final2027": [*shared, (B1, bus("5"), bus("#0000036"), 1), (B1, bus("5"), bus("8"), 9)]}
+    result = make(line, line, pairs=rows)
+    assert line_pairs(result) == [(B1, "5", "6", 240, 240, None, None, None), (B1, "5", "7", 60, 60, None, None, "old"), (B1, "7", "6", 540, None, None, None, None)]
+    assert "4 rows of the new file with a time to change between two lines at a stop of the map, 1 of them for lines that do not call there" in result.output
+
+
+def test_the_time_of_a_line_goes_before_the_time_of_all_lines_of_its_operator(make):
+    line = [*rides("5", (8,), [A1, B1, C1]), *rides("6", (9,), [A3, B1, B2])]
+    rows = [(B1, bus("5"), bus("6"), 4), (B1, bus("5"), bus("*"), 7)]
+    found = line_pairs(make(line, line, pairs={"final2026": rows, "final2027": rows}))
+    assert [row[1:5] for row in found] == [("5", "5", 420, 420), ("5", "6", 240, 240)]
+
+
+def test_a_time_to_change_for_one_direction_names_the_stops_before_and_after(make):
+    line = [trip("5", "workday", 8, [A1, B1, C1]), trip("5", "workday", 9, [C1, B1, A1], direction="1"), trip("6", "workday", 9, [A3, B1, B2]), trip("6", "workday", 10, [B2, B1, A3], direction="1")]
+    rows = [(B1, bus("5", "H"), bus("6", "R"), 4)]
+    assert line_pairs(make(line, line, pairs={"final2026": rows, "final2027": rows})) == [(B1, "5", "6", 240, 240, [A1], [A3], None)]
+
+
+def test_two_times_to_change_for_the_same_lines_stop_the_run(make):
+    line = [*rides("5", (8,), [A1, B1, C1]), *rides("6", (9,), [A3, B1, B2])]
+    with pytest.raises(SystemExit, match="several times to change for the same lines"):
+        make(line, line, pairs={"final2026": [(B1, bus("5"), bus("6"), 4), (B1, bus("5"), bus("6"), 5)]})
+
+
+def test_directions_that_the_neighbours_do_not_tell_apart_stop_the_run(make):
+    line = [trip("5", "workday", 8, [A1, B1, C1]), trip("5", "workday", 9, [A1, B1, B2], direction="1"), trip("5", "workday", 10, [C1, B1, B2], direction="1"), *rides("6", (9,), [A3, B1, B2])]
+    with pytest.raises(SystemExit, match="do not tell the directions apart"):
+        make(line, line, pairs={"final2026": [(B1, bus("5", "H"), bus("6"), 4), (B1, bus("5", "R"), bus("6"), 5)]})
+
+
+def test_a_row_of_another_form_in_the_times_to_change_stops_the_run(make):
+    with pytest.raises(SystemExit, match="row of another form"):
+        make([], [], pairs={"final2026": [(B1, bus("5", "X"), bus("6"), 4)]})
+
+
+def test_a_place_names_the_line_on_which_a_stop_is_reached_after_a_link(make):
+    trips = [trip("5", "workday", 8, [A1, B1]), trip("6", "workday", 8.25, [B1, B2, C1])]
+    place = Place(make(trips, trips, links={"final2027": [(0, 1)]}), 1)
+    linked = next(row for row in place.patterns() if "linked_from" in row)
+    assert (linked["calls"], linked["linked_from"]) == ([A1, B1, B2, C1], 1)
+    assert [(position, place.document["lines"][line]["name"]) for position, line in linked["line_at"]] == [(0, "5"), (2, "6")]
+    assert not any("line_at" in row for row in place.patterns("old"))
 
 
 def test_another_standard_time_to_change_stops_the_run(make):
