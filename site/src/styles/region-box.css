@@ -572,7 +572,7 @@
   }
 
   .region-panel {
-    max-height: calc(100dvh - 10rem);
+    max-height: calc(100dvh - 2 * var(--region-edge) - 2 * var(--line));
     border-top: 0;
   }
 
@@ -604,12 +604,6 @@
     width: var(--target);
     height: var(--target);
     padding: 0;
-  }
-}
-
-@media (min-width: 48em) and (pointer: coarse) {
-  .region-panel {
-    max-height: calc(100dvh - 11.5rem);
   }
 }
 

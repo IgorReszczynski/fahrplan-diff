@@ -46,7 +46,7 @@ afterEach(async () => {
 const level = () => page.locator("[data-map]").getAttribute("data-level");
 const hash = () => new URL(page.url()).hash;
 const at = (name: string) => page.waitForFunction((wanted) => document.querySelector("#gemeinde") instanceof HTMLInputElement && document.querySelector<HTMLInputElement>("#gemeinde")!.value === wanted, name);
-const OUTSIDE = [20, 400] as const;
+const OUTSIDE = [20, 440] as const;
 
 async function open(address: string, name: string): Promise<void> {
   await page.goto("about:blank");

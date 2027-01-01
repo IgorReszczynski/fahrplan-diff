@@ -58,3 +58,56 @@ test("every control on the map is at least 44 px on a touch screen", async () =>
     await browser.close();
   }
 });
+
+test("the buttons of the map are free at every width, also beside the open box, the comparison and the list", async () => {
+  const browser = await openBrowser(true, "controls-look");
+  try {
+    const page = await browser.newPage();
+    const covered = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".map-buttons button, .legend-country")]
+          .filter((one) => one.checkVisibility({ visibilityProperty: true }))
+          .filter((one) => {
+            const { x, y, width, height } = one.getBoundingClientRect();
+            const others = [...document.querySelectorAll(".region-box, .map-bar > *, .strip, .list-panel.open")].filter((other) => other.checkVisibility());
+            return others.some((other) => {
+              const box = other.getBoundingClientRect();
+              return box.width > 0 && box.left < x + width && box.right > x && box.top < y + height && box.bottom > y;
+            });
+          })
+          .map((one) => one.getAttribute("aria-label") ?? one.className),
+      );
+    for (const [width, height] of [[1440, 900], [1280, 640], [800, 900], [390, 800]] as const) {
+      await page.setViewportSize({ width, height });
+      await open(page, "#9001");
+      await page.locator(".region-box").waitFor();
+      assert.deepEqual(await covered(), [], `${width}`);
+      if (width < 768) continue;
+      await page.locator("[data-list]").click();
+      assert.deepEqual(await covered(), [], `${width}, Liste`);
+      const [path, list] = [(await page.locator(".path").boundingBox())!, (await page.locator(".list-panel").boundingBox())!];
+      assert.ok(list.y >= path.y + path.height, `${width}: Liste ab ${list.y}, Pfad bis ${path.y + path.height}`);
+      await page.locator("[data-list]").click();
+      await page.locator(".region-compare").click();
+      await page.locator(".region-table").waitFor();
+      assert.deepEqual(await covered(), [], `${width}, Vergleich`);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the chosen day keeps a visible ring when it has the focus", async () => {
+  const browser = await openBrowser(true, "controls-look");
+  try {
+    const page = await browser.newPage();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, "");
+    await page.locator("[name=tag]:checked").focus();
+    await page.keyboard.press("ArrowRight");
+    const { style, width } = await page.locator("[name=tag]:checked + span").evaluate((one) => ({ style: getComputedStyle(one).outlineStyle, width: parseFloat(getComputedStyle(one).outlineWidth) }));
+    assert.deepEqual([style, width], ["solid", 3]);
+  } finally {
+    await browser.close();
+  }
+});

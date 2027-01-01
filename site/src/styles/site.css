@@ -1678,6 +1678,7 @@ h1.statement + .sentence {
   .map-bar :focus-visible,
   .map-buttons :focus-visible,
   .choice :focus-visible + span {
+    outline: var(--focus-width) solid var(--focus-color);
     outline-offset: 1px;
   }
 
@@ -1732,7 +1733,7 @@ h1.statement + .sentence {
   .map-buttons {
     position: absolute;
     z-index: 1;
-    right: var(--edge);
+    right: calc(var(--edge) + var(--numbers));
     bottom: var(--edge);
     display: grid;
     gap: 0.0625rem;
@@ -1744,7 +1745,7 @@ h1.statement + .sentence {
     z-index: 1;
     left: var(--edge);
     bottom: 0.4rem;
-    max-width: calc(100% - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge) - var(--numbers));
     padding: 0;
     pointer-events: none;
   }
@@ -1876,6 +1877,7 @@ h1.statement + .sentence {
 
 @media screen and (scripting: enabled) and (max-width: 47.99em) {
   .listed .map-buttons,
+  .map:has(.region-box.open) .map-buttons,
   .listed .map-edge,
   .listed .region-box {
     display: none;
@@ -1909,10 +1911,15 @@ h1.statement + .sentence {
   }
 
   .list-panel {
-    inset: 9.5rem auto 3.75rem var(--edge);
+    --list-top: 11.5rem;
+    inset: var(--list-top) auto 4.875rem var(--edge);
     width: min(23rem, calc(100% - 2 * var(--edge) - var(--numbers)));
     height: auto;
     border-radius: var(--round);
+  }
+
+  .map:has(.more-filters:not([hidden])) .list-panel {
+    top: calc(var(--list-top) + 3.625rem);
   }
 
   [data-level="direct"] .map-bar {
@@ -1938,7 +1945,11 @@ h1.statement + .sentence {
   }
 
   .list-panel {
-    top: 7rem;
+    --list-top: 7.75rem;
+  }
+
+  [data-level="direct"] .list-panel {
+    --list-top: 11.5rem;
   }
 }
 
@@ -1950,6 +1961,10 @@ h1.statement + .sentence {
   [data-level="direct"] .strip {
     grid-row: 1;
     grid-column: 2;
+  }
+
+  [data-level="direct"] .list-panel {
+    --list-top: 7.75rem;
   }
 }
 
