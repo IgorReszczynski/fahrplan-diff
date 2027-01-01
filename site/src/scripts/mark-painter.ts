@@ -103,13 +103,15 @@ function newSheet(density: number, colors: Colors): Sheet {
   return { density, image: canvas.transferToImageBitmap(), colors, at };
 }
 
-export function paintMarks(context: CanvasRenderingContext2D, marks: readonly Mark[], { scale }: MarkView): Placed[] {
+function sheetFor({ canvas }: CanvasRenderingContext2D, density: number): Sheet {
+  if (sheet?.density === density) return sheet;
+  forget();
+  return (sheet = newSheet(density, readColors(canvas)));
+}
+
+export function paintMarks<M extends Mark>(context: CanvasRenderingContext2D, marks: readonly M[], { scale }: MarkView): Placed<M>[] {
   const { a: density, e: left, f: top } = context.getTransform();
-  if (sheet?.density !== density) {
-    forget();
-    sheet = newSheet(density, readColors(context.canvas));
-  }
-  const { image, colors, at } = sheet;
+  const { image, at } = sheetFor(context, density);
   const placed = placeMarks(marks, scale);
   const groups = Map.groupBy(placed, ({ kind, radius }) => nameOf(kind, radius));
   context.save();
@@ -123,13 +125,18 @@ export function paintMarks(context: CanvasRenderingContext2D, marks: readonly Ma
     const size = across + 2 * halo + 2;
     for (const { x, y } of group) context.drawImage(image, from, 0, size, size, Math.round(left + x * density - size / 2), Math.round(top + y * density - size / 2), size, size);
   }
-  for (const mark of marks) {
-    if (!mark.pointed) continue;
-    const { x, y, kind, radius } = pointedMark(mark, scale);
-    const { across, halo } = sizeOf(kind, radius, density);
-    const half = across / 2 + halo + 1;
-    stamp(context, Math.round(left + x * density - half), Math.round(top + y * density - half), kind, radius, density, colors);
-  }
   context.restore();
   return placed;
+}
+
+export function paintPointed(context: CanvasRenderingContext2D, mark: Mark, scale: number): void {
+  const { a: density, e: left, f: top } = context.getTransform();
+  const { colors } = sheetFor(context, density);
+  const { x, y, kind, radius } = pointedMark(mark, scale);
+  const { across, halo } = sizeOf(kind, radius, density);
+  const half = across / 2 + halo + 1;
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  stamp(context, Math.round(left + x * density - half), Math.round(top + y * density - half), kind, radius, density, colors);
+  context.restore();
 }

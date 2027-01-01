@@ -2,9 +2,12 @@ import type { Direct, Place } from "../lib/direct.ts";
 import type { Frame } from "../lib/frames.ts";
 import { KILOMETRE, toGround, toScreen, type Size, type View } from "../lib/viewport.ts";
 import type { Box, MapFile, MapMunicipality, StopColumns } from "../lib/map-types.ts";
-import { HOLE, discRadius, pointRadius, ringRadius, type Changes } from "../lib/marks.ts";
+import { dotRadius, pointedMark, type Changes, type Circle, type Placed } from "../lib/marks.ts";
+import { beside, overlaps, placeNames, within, type Name } from "../lib/names.ts";
 import { contains, type Borders, type Line, type Polygon } from "../lib/topology.ts";
 import type { DayType } from "../lib/types.ts";
+import { Growth, type StopMark } from "./growth.ts";
+import { paintMarks, paintPointed } from "./mark-painter.ts";
 import { NetworkPainter } from "./network-painter.ts";
 
 const COLORS = ["paper", "ink", "old", "new", "rule", "control", "lake", "stop"] as const;
@@ -15,12 +18,11 @@ const PIXELS_PER_NAME = 80_000;
 const FEWEST_NAMES = 5;
 const OUTSIDE = 0.45;
 const SMALL_MAP = 1.5;
-const PLACE_SCALE = 42;
-const SMALLEST_PLACE_MARK = 2.5;
-const LARGEST_PLACE_MARK = 9;
-const PLACE_MARK_GROWTH = 0.1;
 const STATION = 1.5;
 const POINTED = 9;
+const RING_GAP = 5;
+const MARGIN = 12;
+const ABOVE = 14;
 const STATIONS_FROM = 5;
 const STATION_DOT = { radius: 2.2, line: 1.2 };
 
@@ -28,6 +30,7 @@ export type Colors = Record<(typeof COLORS)[number], string>;
 
 export function readColors(): Colors {
   const probe = document.createElement("span");
+  probe.style.forcedColorAdjust = "none";
   document.body.append(probe);
   const colors = Object.fromEntries(
     COLORS.map((name) => {
@@ -73,6 +76,7 @@ export class Painter {
   readonly #canvas: HTMLCanvasElement;
   readonly #context: CanvasRenderingContext2D;
   readonly #origin: [number, number];
+  readonly #growth: Growth;
   #stops: StopColumns | null = null;
   #borders: Borders | null = null;
   #map: MapFile | null = null;
@@ -97,6 +101,7 @@ export class Painter {
     if (!context) throw new Error("Canvas fehlt");
     this.#canvas = canvas;
     this.#context = context;
+    this.#growth = new Growth(context);
     this.#origin = [Math.round((extent[0] + extent[2]) / 2), Math.round((extent[1] + extent[3]) / 2)];
     const { fontFamily } = getComputedStyle(document.body);
     this.#font = `14px ${fontFamily}`;
@@ -296,26 +301,28 @@ export class Painter {
     return [west, south, east, north];
   }
 
-  #drawPoints(view: View, size: Size, changes: Changes, chosen: boolean, inside: Uint8Array | null): void {
+  #drawOthers(view: View, size: Size, inside: Uint8Array | null): void {
     const stops = this.#stops;
     if (!stops) return;
     const context = this.#context;
-    const radius = pointRadius(this.#markScale ?? view.scale);
+    const radius = dotRadius(view.scale) / 2;
     const [west, south, east, north] = this.#visible(view, size, radius);
-    const scale = view.scale / KILOMETRE;
-    const [left, top] = [size.width / 2 - view.east * scale, size.height / 2 + view.north * scale];
-    context.fillStyle = this.#colors.stop;
-    const { x, y } = stops;
-    for (let index = 0; index < x.length; index++) {
-      const [e, n] = [x[index]!, y[index]!];
-      if (e < west || e > east || n < south || n > north || (!chosen && changes.change[index] !== 0) || inside?.[index] === 0) continue;
-      context.fillRect(left + e * scale - radius, top - n * scale - radius, 2 * radius, 2 * radius);
+    context.beginPath();
+    for (let index = 0; index < stops.x.length; index++) {
+      const [e, n] = [stops.x[index]!, stops.y[index]!];
+      if (e < west || e > east || n < south || n > north || inside?.[index] === 0) continue;
+      const [x, y] = toScreen(view, size, e, n);
+      context.moveTo(x + radius, y);
+      context.arc(x, y, radius, 0, 2 * Math.PI);
     }
+    context.fillStyle = this.#colors.stop;
+    context.fill();
   }
 
-  #drawStations(view: View, size: Size, inside: Uint8Array | null): void {
+  #drawStations(view: View, size: Size, inside: Uint8Array | null): Circle[] {
     const stops = this.#stops;
-    if (!stops || !this.#stations) return;
+    if (!stops || !this.#stations || view.scale < STATIONS_FROM) return [];
+    const drawn: Circle[] = [];
     const context = this.#context;
     const [west, south, east, north] = this.#visible(view, size, STATION_DOT.radius);
     context.beginPath();
@@ -325,59 +332,37 @@ export class Painter {
       const [x, y] = toScreen(view, size, e, n);
       context.moveTo(x + STATION_DOT.radius, y);
       context.arc(x, y, STATION_DOT.radius, 0, 2 * Math.PI);
+      drawn.push({ x, y, radius: STATION_DOT.radius + STATION_DOT.line / 2 });
     }
     context.fillStyle = this.#colors.paper;
     context.fill();
     context.strokeStyle = this.#colors.ink;
     context.lineWidth = STATION_DOT.line;
     context.stroke();
+    return drawn;
   }
 
-  #drawMarks(view: View, size: Size, { order, change }: Changes, rings: boolean, inside: Uint8Array | null): void {
+  #marksOf(view: View, size: Size, dayType: DayType, { change }: Changes, inside: Uint8Array | null): StopMark[] {
     const stops = this.#stops;
-    if (!stops) return;
-    const context = this.#context;
-    const colors = this.#colors;
-    const growth = this.#markScale ?? view.scale;
-    let at = 0;
-    while (at < order.length) {
-      const value = change[order[at]!]!;
-      const ring = value < 0;
-      if (ring !== rings) {
-        at += 1;
-        continue;
-      }
-      const outer = ring ? ringRadius(-value, growth) : discRadius(value, growth);
-      const line = ring ? outer * (1 - HOLE) : 0;
-      const radius = outer - line / 2;
-      const [west, south, east, north] = this.#visible(view, size, outer);
-      let any = false;
-      context.beginPath();
-      for (; at < order.length && change[order[at]!] === value; at++) {
-        const index = order[at]!;
-        const [e, n] = [stops.x[index]!, stops.y[index]!];
-        if (e < west || e > east || n < south || n > north || inside?.[index] === 0) continue;
-        const [x, y] = toScreen(view, size, e, n);
-        context.moveTo(x + radius, y);
-        context.arc(x, y, radius, 0, 2 * Math.PI);
-        any = true;
-      }
-      if (!any) continue;
-      if (ring) {
-        context.strokeStyle = colors.old;
-        context.lineWidth = line;
-        context.stroke();
-      } else {
-        context.fillStyle = colors.new;
-        context.fill();
-      }
+    if (!stops) return [];
+    const [old, now, uneven] = [stops.old[dayType], stops.new[dayType], stops.uneven[dayType]];
+    const [west, south, east, north] = this.#visible(view, size, MARGIN);
+    const marks: StopMark[] = [];
+    for (let index = 0; index < stops.x.length; index++) {
+      const [e, n] = [stops.x[index]!, stops.y[index]!];
+      if (e < west || e > east || n < south || n > north || inside?.[index] === 0) continue;
+      const [x, y] = toScreen(view, size, e, n);
+      const value = change[index]!;
+      const state = value < 0 ? "fewer" : value > 0 ? "more" : stops.incomplete[index] === 1 ? "incomplete" : uneven[index] === 1 ? "uneven" : "same";
+      marks.push({ stop: index, x, y, change: value, old: old[index]!, new: now[index]!, state, key: false });
     }
+    return marks;
   }
 
-  #write(font: string, align: CanvasTextAlign): void {
+  #write(font: string): void {
     const context = this.#context;
     context.font = font;
-    context.textAlign = align;
+    context.textAlign = "left";
     context.textBaseline = "middle";
     context.lineJoin = "round";
     context.lineWidth = 3;
@@ -385,120 +370,107 @@ export class Painter {
     context.fillStyle = this.#colors.ink;
   }
 
-  #drawNames(view: View, size: Size, region: Region | null): void {
+  #writeNames(names: Iterable<Name>, marks: readonly Circle[], size: Size): void {
+    for (const { text, left, middle } of placeNames(names, marks, size)) {
+      this.#context.strokeText(text, left, middle);
+      this.#context.fillText(text, left, middle);
+    }
+  }
+
+  #drawNames(view: View, size: Size, region: Region | null, marks: readonly Circle[]): void {
     if (!this.#map) return;
     const context = this.#context;
-    const taken: Box[] = [];
     const [west, south, east, north] = this.#visible(view, size);
     const [left, bottom, right, top] = this.#map.extent;
     const pixels = ((right - left) / KILOMETRE) * ((top - bottom) / KILOMETRE) * view.scale ** 2;
     const shown = region || view.scale >= ALL_NAMES_FROM ? this.#ranked.length : Math.max(FEWEST_NAMES, Math.round(pixels / PIXELS_PER_NAME));
-    const above = view.scale < ALL_NAMES_FROM && !region ? 14 : 0;
-    this.#write(this.#font, "center");
-    for (const { name, at, canton } of this.#ranked.slice(0, shown)) {
-      if (at[0] < west || at[0] > east || at[1] < south || at[1] > north || (region && canton !== region.canton)) continue;
-      const [x, ground] = toScreen(view, size, ...at);
-      const y = ground - above;
-      const half = context.measureText(name).width / 2;
-      const box: Box = [x - half - 6, y - 10, x + half + 6, y + 10];
-      if (box[0] < 0 || box[2] > size.width || box[1] < 0 || box[3] > size.height || taken.some((one) => overlaps(one, box))) continue;
-      taken.push(box);
-      context.strokeText(name, x, y);
-      context.fillText(name, x, y);
-    }
+    const above = view.scale < ALL_NAMES_FROM && !region ? ABOVE : 0;
+    this.#write(this.#font);
+    const names = this.#ranked
+      .slice(0, shown)
+      .filter(({ at, canton }) => at[0] >= west && at[0] <= east && at[1] >= south && at[1] <= north && (!region || canton === region.canton))
+      .map(({ name, at, bbox }): Name => {
+        const [x, y] = toScreen(view, size, ...at);
+        const width = context.measureText(name).width;
+        const area: Box = [...toScreen(view, size, bbox[0], bbox[3]), ...toScreen(view, size, bbox[2], bbox[1])];
+        return { text: name, width, spots: marks.length === 0 ? [[x - width / 2, y - above]] : within([x, y - above], area, width) };
+      });
+    this.#writeNames(names, marks, size);
   }
 
-  #drawStopNames(view: View, size: Size, { change }: Changes): void {
-    const stops = this.#stops;
-    if (!stops) return;
-    const context = this.#context;
-    const taken: Box[] = [];
-    this.#write(this.#smallFont, "left");
-    const ordered = [...this.#stopNames].sort(([a], [b]) => Math.abs(change[b]!) - Math.abs(change[a]!) || a - b);
-    for (const [index, name] of ordered) {
-      const [x, y] = toScreen(view, size, stops.x[index]!, stops.y[index]!);
-      const value = change[index]!;
-      const from = x + 4 + (value < 0 ? ringRadius(-value, view.scale) : value > 0 ? discRadius(value, view.scale) : pointRadius(view.scale));
-      const box: Box = [from - 4, y - 9, from + context.measureText(name).width + 4, y + 9];
-      if (box[2] < 0 || box[0] > size.width || box[3] < 0 || box[1] > size.height || taken.some((one) => overlaps(one, box))) continue;
-      taken.push(box);
-      context.strokeText(name, from, y);
-      context.fillText(name, from, y);
-    }
+  #drawStopNames(size: Size, marks: readonly Placed<StopMark>[]): void {
+    const names = new Map(this.#stopNames);
+    this.#write(this.#smallFont);
+    const ordered = marks.filter(({ mark }) => names.has(mark.stop)).sort(({ mark: a }, { mark: b }) => Math.abs(b.change) - Math.abs(a.change) || a.stop - b.stop);
+    this.#writeNames(
+      ordered.map((one): Name => {
+        const text = names.get(one.mark.stop)!;
+        const width = this.#context.measureText(text).width;
+        return { text, width, spots: beside(one, width) };
+      }),
+      marks,
+      size,
+    );
   }
 
-  #drawPlace(view: View, size: Size, dayType: DayType, place: Place, { destinations }: Direct): void {
+  #drawPlace(view: View, size: Size, dayType: DayType, place: Place, direct: Direct): StopMark[] {
     const context = this.#context;
     const colors = this.#colors;
     const at = (stop: number) => toScreen(view, size, ...place.positions[stop]!);
     this.#ground(view, size, (pixel) => this.network.drawOwn(context, colors, { dayType, scale: view.scale, pixel, straight: true, service: "control" }));
-    context.fillStyle = colors.ink;
-    for (const { stop } of destinations) {
+    const marks = direct.destinations.map(({ stop, kind, old, new: now }): StopMark => {
       const [x, y] = at(stop);
+      const state = kind === "open" ? "incomplete" : kind === "same" || now === old ? "same" : now < old ? "fewer" : "more";
+      return { stop, x, y, change: state === "fewer" || state === "more" ? now - old : 0, old, new: now, state, key: false };
+    });
+    context.fillStyle = colors.ink;
+    const drawn = new Map<number, Circle>();
+    for (const { stop, x, y } of marks) {
       context.beginPath();
       context.arc(x, y, STATION, 0, 2 * Math.PI);
       context.fill();
+      drawn.set(stop, { x, y, radius: STATION });
     }
-    const scale = Math.min(PLACE_SCALE, view.scale);
-    const largest = Math.min(LARGEST_PLACE_MARK, SMALLEST_PLACE_MARK + PLACE_MARK_GROWTH * view.scale);
-    const marks = destinations.filter(({ kind }) => kind !== "same" && kind !== "open").sort((a, b) => Math.abs(b.new - b.old) - Math.abs(a.new - a.old));
-    for (const { stop, old, new: now } of marks) {
-      const [x, y] = at(stop);
-      const amount = Math.abs(now - old);
-      const disc = Math.min(largest, Math.max(SMALLEST_PLACE_MARK, discRadius(amount, scale)));
-      context.beginPath();
-      if (now > old) {
-        context.arc(x, y, disc, 0, 2 * Math.PI);
-        context.fillStyle = colors.new;
-        context.fill();
-        continue;
-      }
-      const outer = disc / Math.sqrt(1 - HOLE ** 2);
-      const line = outer * (1 - HOLE);
-      context.arc(x, y, outer * HOLE, 0, 2 * Math.PI);
-      context.fillStyle = colors.paper;
-      context.fill();
-      context.beginPath();
-      context.arc(x, y, outer - line / 2, 0, 2 * Math.PI);
-      context.strokeStyle = colors.old;
-      context.lineWidth = line;
-      context.stroke();
-    }
+    const changed = marks.filter(({ change }) => change !== 0);
+    for (const placed of paintMarks(context, changed, { scale: view.scale, level: "municipality", dark: false })) drawn.set(placed.mark.stop, placed);
+    this.#drawEndNames(size, place, direct, drawn);
+    return marks;
   }
 
-  #drawPointed(view: View, size: Size, { number, stop }: Pointed): void {
+  #drawPointed(view: View, size: Size, { number, stop }: Pointed, marks: readonly StopMark[]): void {
     const context = this.#context;
     const own = this.#map?.municipalities.find(({ bfs_nr }) => bfs_nr === number);
     const at = stop === null ? own?.at : this.#stops && ([this.#stops.x[stop]!, this.#stops.y[stop]!] as const);
     if (!at) return;
     const [x, y] = toScreen(view, size, at[0], at[1]);
+    const mark = marks.find((one) => one.stop === stop);
+    const radius = Math.max(POINTED, mark ? pointedMark(mark, view.scale).radius + RING_GAP : 0);
     for (const [color, width] of [[this.#colors.paper, 7], [this.#colors.ink, 3]] as const) {
       context.beginPath();
-      context.arc(x, y, POINTED, 0, 2 * Math.PI);
+      context.arc(x, y, radius, 0, 2 * Math.PI);
       context.strokeStyle = color;
       context.lineWidth = width;
       context.stroke();
     }
+    if (mark) paintPointed(context, mark, view.scale);
   }
 
-  #drawEndNames(view: View, size: Size, place: Place, { destinations, segments }: Direct): void {
+  #drawEndNames(size: Size, place: Place, { destinations, segments }: Direct, drawn: ReadonlyMap<number, Circle>): void {
     const context = this.#context;
     const neighbours = new Map<number, number>();
     for (const { from, to } of segments) for (const stop of [from, to]) neighbours.set(stop, (neighbours.get(stop) ?? 0) + 1);
     const rank = ({ stop, kind }: Direct["destinations"][number]) => (neighbours.get(stop) === 1 ? 0 : kind === "gone" || kind === "new" ? 1 : 2);
-    const taken: Box[] = [];
-    this.#write(this.#smallFont, "left");
-    for (const { stop } of destinations.filter((one) => rank(one) < 2).sort((a, b) => rank(a) - rank(b) || Math.abs(b.new - b.old) - Math.abs(a.new - a.old))) {
-      const [x, y] = toScreen(view, size, ...place.positions[stop]!);
-      const name = place.name(stop);
-      const width = context.measureText(name).width;
-      const from = x + width + 16 > size.width ? x - width - 9 : x + 9;
-      const box: Box = [from - 3, y - 9, from + width + 3, y + 9];
-      if (box[2] < 0 || box[0] > size.width || box[3] < 0 || box[1] > size.height || taken.some((one) => overlaps(one, box))) continue;
-      taken.push(box);
-      context.strokeText(name, from, y);
-      context.fillText(name, from, y);
-    }
+    this.#write(this.#smallFont);
+    const ordered = destinations.filter((one) => rank(one) < 2).sort((a, b) => rank(a) - rank(b) || Math.abs(b.new - b.old) - Math.abs(a.new - a.old));
+    this.#writeNames(
+      ordered.map(({ stop }): Name => {
+        const text = place.name(stop);
+        const width = context.measureText(text).width;
+        return { text, width, spots: beside(drawn.get(stop)!, width) };
+      }),
+      [...drawn.values()],
+      size,
+    );
   }
 
   #clear(): void {
@@ -523,10 +495,11 @@ export class Painter {
       context.rect(0, 0, size.width, size.height);
       context.clip();
       this.#drawRegion(view, size, region, paths, dayType, false);
-      this.#drawStops(view, size, region, changes, inside);
-      if (region.number === null) this.#drawNames(view, size, region);
+      const drawn = this.showsStops(view, region) ? this.#drawStops(view, size, dayType, changes, inside).placed : this.#drawStations(view, size, inside);
+      if (region.number === null) this.#drawNames(view, size, region, drawn);
       context.restore();
     }
+    this.#growth.use([], 1, false);
     this.#shift = [0, 0];
     this.#markScale = null;
     this.#lineScale = null;
@@ -541,14 +514,9 @@ export class Painter {
     });
   }
 
-  #drawStops(view: View, size: Size, region: Region | null, changes: Changes, inside: Uint8Array | null): void {
-    if (!this.showsStops(view, region)) {
-      if (view.scale >= STATIONS_FROM) this.#drawStations(view, size, inside);
-      return;
-    }
-    this.#drawPoints(view, size, changes, false, inside);
-    this.#drawMarks(view, size, changes, false, inside);
-    this.#drawMarks(view, size, changes, true, inside);
+  #drawStops(view: View, size: Size, dayType: DayType, changes: Changes, inside: Uint8Array | null): { marks: StopMark[]; placed: Placed<StopMark>[] } {
+    const marks = this.#marksOf(view, size, dayType, changes, inside);
+    return { marks, placed: paintMarks(this.#context, marks, { scale: this.#markScale ?? view.scale, level: "municipality", dark: false }) };
   }
 
   draw(scene: Scene): void {
@@ -561,24 +529,20 @@ export class Painter {
     context.setTransform(this.#density, 0, 0, this.#density, 0, 0);
     if (region) this.#drawRegion(view, size, region, paths, dayType, chosen !== null);
     else this.#drawBorders(scene, paths);
+    let marks: StopMark[] = [];
     if (chosen) {
-      if (this.showsStops(view, region)) this.#drawPoints(view, size, changes, true, inside);
-      if (chosen.place && chosen.direct) {
-        this.#drawPlace(view, size, dayType, chosen.place, chosen.direct);
-        this.#drawEndNames(view, size, chosen.place, chosen.direct);
-      }
-    } else {
-      this.#drawStops(view, size, region, changes, inside);
-      if (region?.number) this.#drawStopNames(view, size, changes);
-      else this.#drawNames(view, size, region);
-    }
+      if (this.showsStops(view, region)) this.#drawOthers(view, size, inside);
+      if (chosen.place && chosen.direct) marks = this.#drawPlace(view, size, dayType, chosen.place, chosen.direct);
+    } else if (this.showsStops(view, region)) {
+      const drawn = this.#drawStops(view, size, dayType, changes, inside);
+      marks = drawn.marks;
+      if (region?.number) this.#drawStopNames(size, drawn.placed);
+      else this.#drawNames(view, size, region, drawn.placed);
+    } else this.#drawNames(view, size, region, this.#drawStations(view, size, inside));
     this.#drawOutlines(view, size, outlined);
-    if (pointed) this.#drawPointed(view, size, pointed);
+    if (pointed) this.#drawPointed(view, size, pointed, chosen ? [] : marks);
+    this.#growth.use(marks, view.scale, !chosen);
   }
-}
-
-function overlaps(a: Box, b: Box): boolean {
-  return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 }
 
 function closed(path: Path2D): Path2D {
