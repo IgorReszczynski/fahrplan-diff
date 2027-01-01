@@ -273,11 +273,50 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 *How it is used.*
 
 * Three day types as on the municipality page. Switching changes the marks and nothing else.
-* Choosing a municipality, on the map or in the search field, moves the map there and opens its entry: name, canton, the stops with fewer and with more departures (three each, the largest first), lines that moved with the distance, and a link to its page. Without a page the entry says "Die ganze Seite gibt es in dieser Vorschau erst für {n} Gemeinden."
+* Choosing a municipality or a stop, on the map or in the search field, leads to <<place,the connections from there>>.
 * On a phone the whole country is 328 px wide. The first tap goes to a canton, the second to a municipality. Plus, minus and "Ganze Schweiz" are buttons. The wheel scrolls the page and does not zoom, unless Ctrl is held.
 * The address holds the chosen municipality, so it can be shared and the back button works.
 * The search finds municipalities, former names and stops: "Glattbrugg" leads to Opfikon.
 * Without a script there is a fixed picture of the country and the list by canton. A screen reader gets the list and the entry, not 26,000 marks.
+
+[#place]
+=== When a place is chosen
+
+Decided by the owner on 1 January 2027: the rest of the map turns grey, and only the connections from the chosen place stay, with filters.
+
+*What stays.* The place, every stop that a vehicle from there reaches without a change, and the lines between them, drawn from stop to stop. The map moves so that they fit. All other stops and borders step back to a light grey, and nothing else can be chosen until the place is closed or another one is searched. Three kinds, told apart by form and colour:
+
+[%header,cols="2,4,3"]
+|===
+|Kind |Rule, for the chosen filters |Drawing
+|Gone |Reached in {A}, not any more in {N} |Ring and broken line in the old colour
+|New |Reached only in {N} |Disc and solid line in the new colour
+|In both |Reached in both. If the number of trips differs by at least one, the mark is a ring or a disc with the area of the difference |Thin line in the text colour
+|===
+
+*Filters*, all applied at once and written into the address, so that a view can be shared:
+
+* Day type: Montag bis Freitag, Samstag, Sonntag.
+* Time of departure: from and to in full hours. No names such as "Abend", because nobody has settled where an evening begins.
+* Stop of departure, if the municipality has more than one.
+* Means of transport and line number. Only those that exist at the place are offered.
+* "Alle Verbindungen", "Nur was wegfällt", "Nur was neu ist".
+
+If the filters leave nothing, the page says so and offers "Filter zurücksetzen".
+
+*The list beside the map* (below it on a phone) says the same in words and carries the numbers: first the stops that are gone, then those with fewer trips, then new ones, then more. Each row has the stop, its municipality, trips a day old and new on the seam, and the lines. Five rows per group, the rest closed, as on the municipality page. Stops of one line in one municipality share a row: "Köniz: Zentrum, Schloss, Brühlplatz und Liebefeld".
+
+*Rules against a false loss.*
+
+* The destination is a stop, not a municipality. Ostermundigen keeps 74 trips a day to Köniz, but none to Köniz Zentrum.
+* A stop that is gone while a neighbouring stop within the measured distance is new on the same line has moved. It says "hält neu 80 m weiter" and is not in the list of losses.
+* A destination reached only over a link, where the vehicle goes on under a new number, is not called gone or new. It says "nicht vergleichbar", see the rule for links.
+* *A normal day is a real day.* For each day type and year one date is chosen whose departures at the place come closest to the median over all dates. The page names it: "Gezeigt ist Dienstag, 9. März 2027." Anyone can look up that day in the official timetable.
+* Only connections without a change. The page says so above the list: "Verbindungen mit Umsteigen sind nicht enthalten." A search with changes needs walking times and transfer times and comes later.
+
+*Words.* "Direkt ab {Ort}". "{n} Haltestellen sind nicht mehr direkt erreichbar, {m} sind neu." If none: "Alle Haltestellen, die {A} direkt erreichbar waren, sind es auch {N}." Link to the page of the municipality if it has one.
+
+=== Words and borders of the map
 
 *Words.* Headline "Wo ändert der Fahrplan {N} etwas?" Sentence: "Jeder Punkt ist eine Haltestelle. Ring: weniger Abfahrten als {A}. Scheibe: mehr. Je grösser, desto mehr Abfahrten pro Tag." Below the map: "Verglichen sind die definitiven Fahrpläne {A} und {N} an einem normalen Tag. Nachgeprüft sind erst {n} Gemeinden. Fehler sind möglich." No ranking of municipalities or cantons.
 
