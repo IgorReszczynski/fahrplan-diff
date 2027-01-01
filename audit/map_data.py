@@ -19,6 +19,7 @@ import duckdb
 sys.path.insert(0, str(Path(__file__).parent))
 import preview_pages as pages
 from municipality_by_location import lv95, place as locate, polygons, region_kind, regions, rings
+from raw_store import MB, checked_members
 
 COMPARISON = "final2026-final2027"
 OLD, NEW = pages.COMPARISONS[COMPARISON][:2]
@@ -225,7 +226,7 @@ def load_platforms(con, work, feed):
 
 def extract(files, name, target, ending=".gpkg"):
     with zipfile.ZipFile(files[name]["path"]) as archive:
-        member = next(info for info in archive.infolist() if info.filename.endswith(ending))
+        [member] = checked_members(archive, [next(name for name in archive.namelist() if name.endswith(ending))], 1000 * MB)
         with archive.open(member) as source, target.open("wb") as copy:
             shutil.copyfileobj(source, copy)
     return target
@@ -1462,7 +1463,7 @@ def default_change_time(files):
     found = set()
     for name in CHANGE_TIME_FILES:
         with zipfile.ZipFile(files[name]["path"]) as archive:
-            member = next(member for member in archive.namelist() if member.endswith("UMSTEIGB"))
+            [member] = checked_members(archive, [next(member for member in archive.namelist() if member.endswith("UMSTEIGB"))], 10 * MB)
             with archive.open(member) as lines:
                 found.add(lines.readline().split(maxsplit=3)[:3] == [b"9999999", b"02", b"02"])
     if found != {True}:
@@ -1473,7 +1474,7 @@ def default_change_time(files):
 def load_change_times(con, files, spill):
     for feed in SIDES.values():
         path = spill / f"{feed}-transfers.txt"
-        with zipfile.ZipFile(files[pages.FILES[feed]]["path"]) as archive, archive.open("transfers.txt") as source, path.open("wb") as target:
+        with zipfile.ZipFile(files[pages.FILES[feed]]["path"]) as archive, archive.open(*checked_members(archive, ["transfers.txt"], 1000 * MB)) as source, path.open("wb") as target:
             shutil.copyfileobj(source, target)
         con.execute(
             f"""

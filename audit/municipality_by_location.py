@@ -14,6 +14,9 @@ from pathlib import Path
 
 import duckdb
 
+sys.path.insert(0, str(Path(__file__).parent))
+from raw_store import MB, checked_members
+
 CELL = 500
 
 
@@ -120,7 +123,7 @@ def place(points, areas):
 
 def place_edition(store, folder, name, file, points):
     with zipfile.ZipFile(stored_file(store, file)) as archive:
-        member = next(info for info in archive.infolist() if info.filename.endswith(".gpkg"))
+        [member] = checked_members(archive, [next(name for name in archive.namelist() if name.endswith(".gpkg"))], 300 * MB)
         path = folder / f"{name}.gpkg"
         path.write_bytes(archive.read(member))
     areas = regions(path)

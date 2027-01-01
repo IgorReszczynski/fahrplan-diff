@@ -1,11 +1,15 @@
 import argparse
 import csv
 import json
+import sys
 import time
 import zipfile
 from pathlib import Path
 
 import duckdb
+
+sys.path.insert(0, str(Path(__file__).parent))
+from raw_store import MB, checked_members
 
 SECONDS = "(split_part({0}, ':', 1)::INT * 3600 + split_part({0}, ':', 2)::INT * 60 + split_part({0}, ':', 3)::INT)"
 STOP_NUMBER = """
@@ -41,8 +45,8 @@ def load(store, work, name, feed, canton, date, register):
     folder.mkdir(parents=True, exist_ok=True)
     target.mkdir(exist_ok=True)
     with zipfile.ZipFile(stored_file(store, name)) as archive:
-        for member in FILES:
-            archive.extract(f"{member}.txt", folder)
+        for member in checked_members(archive, [f"{name}.txt" for name in FILES], 6000 * MB):
+            archive.extract(member, folder)
     con = duckdb.connect(config={"memory_limit": "1GB", "threads": 3, "temp_directory": str(work / "spill")})
     con.execute("SET preserve_insertion_order = false")
 

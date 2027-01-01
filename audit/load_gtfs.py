@@ -1,10 +1,14 @@
 import argparse
 import json
+import sys
 import time
 import zipfile
 from pathlib import Path
 
 import duckdb
+
+sys.path.insert(0, str(Path(__file__).parent))
+from raw_store import MB, checked_members
 
 SECONDS = "(split_part({0}, ':', 1)::INT * 3600 + split_part({0}, ':', 2)::INT * 60 + split_part({0}, ':', 3)::INT)"
 STOP_NUMBER = """
@@ -31,11 +35,11 @@ def load(store, work, name, feed_id):
     con = duckdb.connect(config={"memory_limit": "2GB", "threads": 4, "temp_directory": str(work / "spill")})
     con.execute("SET preserve_insertion_order = false")
     with zipfile.ZipFile(stored_file(store, name)) as archive:
-        members = {info.filename for info in archive.infolist()}
-        for member in ["agency", "routes", "stops", "trips", "calendar", "calendar_dates", "stop_times", "feed_info"]:
-            archive.extract(f"{member}.txt", unpacked)
-        if "frequencies.txt" in members:
-            archive.extract("frequencies.txt", unpacked)
+        names = [f"{member}.txt" for member in ("agency", "routes", "stops", "trips", "calendar", "calendar_dates", "stop_times", "feed_info")]
+        if "frequencies.txt" in archive.namelist():
+            names.append("frequencies.txt")
+        for member in checked_members(archive, names, 6000 * MB):
+            archive.extract(member, unpacked)
 
     def source(member):
         return f"read_csv('{(unpacked / member).as_posix()}.txt', all_varchar = true, header = true, delim = ',', quote = '\"', escape = '\"')"
@@ -69,7 +73,7 @@ def load(store, work, name, feed_id):
         f"SELECT trip_id, stop_sequence::INT AS seq, stop_id, {SECONDS.format('arrival_time')} AS arr_s, "
         f"{SECONDS.format('departure_time')} AS dep_s, pickup_type, drop_off_type FROM {source('stop_times')}",
     )
-    if "frequencies.txt" in members:
+    if "frequencies.txt" in names:
         write("frequencies", f"SELECT * FROM {source('frequencies')}")
     counts = {}
     for path in sorted(target.glob("*.parquet")):

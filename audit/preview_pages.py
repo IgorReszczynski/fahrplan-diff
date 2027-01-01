@@ -13,6 +13,7 @@ from referencing import Registry, Resource
 
 sys.path.insert(0, str(Path(__file__).parent))
 from draft_coverage import LINE_KEY, MODE
+from raw_store import MB, checked_members
 
 CONTRACTS = Path(__file__).parents[1] / "contracts" / "publish"
 NOTICE = "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen."
@@ -225,7 +226,7 @@ def load_feed(con, work, files, feed, spill):
     folder = spill / feed
     folder.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(files[FILES[feed]]["path"]) as archive:
-        transfers = archive.extract("transfers.txt", folder)
+        transfers = archive.extract(*checked_members(archive, ["transfers.txt"], 1000 * MB), folder)
     source = f"read_csv('{Path(transfers).as_posix()}', all_varchar = true, header = true, delim = ',', quote = '\"', escape = '\"')"
     columns = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()}
     service = "nullif(x.service_id, '')" if "service_id" in columns else "NULL::VARCHAR"
@@ -1056,8 +1057,8 @@ def make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete,
 
 def register_rows(files):
     with zipfile.ZipFile(files[MUNICIPALITY_REGISTER]["path"]) as archive:
-        name = next(member for member in archive.namelist() if member.endswith("GDEHist_GDE.txt"))
-        text = archive.read(name).decode("latin-1")
+        [member] = checked_members(archive, [next(name for name in archive.namelist() if name.endswith("GDEHist_GDE.txt"))], 10 * MB)
+        text = archive.read(member).decode("latin-1")
     rows = [line.split("\t") for line in text.splitlines()]
     return [
         {"canton": r[2], "bfs": int(r[3]), "name": r[4], "from_nr": r[8], "from": day(r[10]), "to_nr": r[11] or None, "to": day(r[13]) if r[13] else None}
