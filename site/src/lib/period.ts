@@ -11,6 +11,13 @@ function fromTo(first: string, last: string): string {
   return `vom ${shortDate(first, first.slice(0, 4) !== last.slice(0, 4))} bis ${shortDate(last)}`;
 }
 
+function isNextDate(before: string, after: string): boolean {
+  const [first, second] = [new Date(before), new Date(after)];
+  const weekend = first.getUTCDay() % 6 === 0;
+  const days = weekend ? 7 : first.getUTCDay() === 5 ? 3 : 1;
+  return second.getTime() - first.getTime() === days * 86_400_000;
+}
+
 export function isDated(period: Period | undefined): period is DatedPeriod {
   return period !== undefined && "side" in period;
 }
@@ -20,10 +27,11 @@ export function periodText(period: Period, old: number): string {
   const outside = number(period.outside);
   const who = period.side === "old" ? `${number(old)} ` : "";
   if ("pause" in period) return `${who}nicht ${fromTo(...period.pause)}, dann ${outside}`;
-  const { from, to, outside_from: after } = period;
+  const { from, to, outside_until: before, outside_from: after } = period;
   if (from !== null && to !== null) return `${who}nur ${fromTo(from, to)}, sonst ${outside}`;
-  if (from !== null) return `${who}erst ab ${shortDate(from)}, vorher ${outside}`;
-  return period.side === "old" ? `schon seit ${shortDate(after!)}` : `nur bis ${shortDate(to!)}, danach ${outside}`;
+  if (from !== null) return `${who}erst ab ${shortDate(from)}, ${isNextDate(before!, from) ? `vorher ${outside}` : `${outside} bis ${shortDate(before!)}`}`;
+  if (period.side === "old") return `schon seit ${shortDate(after!)}`;
+  return `nur bis ${shortDate(to!)}, ${isNextDate(to!, after!) ? `danach ${outside}` : `${outside} ab ${shortDate(after!)}`}`;
 }
 
 export function partlyColumns(stops: StopColumns, named: CantonStop[]): PerDay<number[]> {
