@@ -66,6 +66,32 @@ Length of the part outside in days, for the cases that one period describes with
 
 Of the 51 weekday gains with 29 to 42 days, 50 have their gap in the school holidays of July and August. From 43 days on, one is left.
 
+=== What is counted
+
+*A day starts at 04:29.* A departure at 00:15 belongs to the day before. The cut was taken as the emptiest minute at the stops of BE, SG, TG and ZH in the timetable for 2026. Over all Swiss stops 04:12 is emptier: 43 departures a date against 62 at 04:29 in 2026, 44 against 57 in 2027. The cut stays, because it is the same in both years and every page uses it.
+
+*Day types.* Monday to Friday, Saturday, Sunday. A public holiday from Monday to Saturday belongs to none of them and is left out, in the canton of the stop. A holiday on a Sunday stays a Sunday. 24 and 31 December stay in.
+
+*Source of the holidays.* The list per canton is written by hand in `audit/preview_pages.py`. It was not compared with an official list. It says on which dates the timetable runs like on a Sunday, and that can differ from the law: Good Friday is not in the list of Ticino and Valais. Each run tests the list against the file, for every canton and both years. A date from Monday to Friday must be in the list exactly if its departures lie nearer to the Sundays than to the weekdays of the 21 days around it. Otherwise the run stops. Three days after the end of the season in Obwalden are the only exception, in both years.
+
+*Departures.* A stop counts a call if passengers may get on and may get off at a later call of the same trip. The last call of a trip is an arrival. If the vehicle turns and goes back as the next trip of the line, the stop has one departure, that of the next trip.
+
+*Rides over such a link.* If the file says that passengers can stay seated, the ride goes on. Stops already reached are not listed a second time, and the ride ends where the vehicle comes back to the municipality it was boarded in. So nobody is told to ride to the terminus and back.
+
+*Identical trips count once.* Two trips of a line name are the same chance to leave if, from a stop on, they have the same stops, times and rights to get on and off on the same date. Per date, 630 departures in 2026 and 1,952 in 2027 are such copies. 1,141 of those in 2027 are line 217 of PostAuto. If one copy lets passengers get on and the other does not, the right counts for both, but only if the copy runs on all dates of the other. At five calls in each year it does not, and they stay apart.
+
+*Same last stops from different starts.* Two buses of line 311, 342, 621, 411 or 613 come from different places and run the last stops at the same minute. Each of these stops counts one departure, and the stops before count both. For a passenger at that stop it is one chance to leave. The price: two vehicles with more seats look like one, and if one of them is cut, the shared stops show no loss. The rule is the same in both years.
+
+*Left out.* Buses on demand (route type 715) run only when ordered. Their stops show them apart, without a comparison. Taxis (route type 1500, six lines in each year) have fixed times in the file and are counted. Lines with intervals instead of times are not compared.
+
+=== The time to change
+
+* The file gives a time per stop. Where it has none, 2 minutes count, the https://www.tp-info.ch/sites/default/files/2023-03/datenmanagement_umsteigezeit_transfertzeit_ski_v.0.3_de.pdf[documented standard].
+* Some pairs of lines have a time of their own at a stop, longer or shorter. It goes before the time of the stop. A row for one line goes before a row for all lines of an operator.
+* GTFS cannot express that rule. It lists only single pairs of trips that are affected, in 2027 only. So the rows come from `UMSTEIGL` in the HRDF file of each year.
+* The HRDF file for 2026 is dated 23 May 2025, before the final timetable. Where only the file for 2027 has a time for two lines, it counts for 2026 too. This is an assumption. Without it, a row that was added to the file would look like a lost connection.
+* Times per pair of operators (`UMSTEIGV`) and guaranteed connections are not used.
+
 == Consequences
 
 * 214 of 2,270 losses and 291 of 4,825 gains on weekdays are not stated any more. 1,285 stops (5.2 %) are uneven.
