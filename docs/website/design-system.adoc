@@ -6,9 +6,9 @@ Written on 31 December 2026. It turns link:strategy.adoc[the strategy] into size
 
 . *One seam.* A vertical line of 1 px in the ink colour. On a phone it stands at the centre of the screen, on a desktop at the centre of the page, where the drawing for Saturday has its own seam. Every pair of old and new sits on it: old right-aligned against it, new left-aligned from it.
 . *Old is faded and regular, new is dark and bold.* The weight repeats the colour, so the pair stays readable in grey.
-. *White paper and lines.* No cards, no shadows, no gradients, no rounded corners, no icons, no coloured boxes. A block is separated by space, a row by a line. The only signs are ring, disc and line of the map, and plus and minus on its buttons.
+. *White paper and lines.* On the pages no cards, no shadows, no gradients, no rounded corners, no icons, no coloured boxes. A block is separated by space, a row by a line. Only what floats on the map is a card, see <<controls>>.
 . *Large only twice.* The main statement and the two departure figures. All other text is 14 to 22 px on a phone and 14 to 28 px on a desktop.
-. *No motion.* Nothing slides, fades or counts up. An opened block is there at once.
+. *Motion only where it explains something.* A button answers the pointer in 150 ms, a mark may grow when it is pointed at, the view may glide to a region in 150 to 250 ms. All of it is off with `prefers-reduced-motion`. Nothing else slides, fades or counts up.
 
 == Tokens
 
@@ -18,6 +18,7 @@ Components use the custom properties and never a raw value. The only breakpoint 
 |===
 |Role |Value |Use |Contrast on white
 |`--ink` |`#1B1B1F` |Text, links, seam, focus |17.17
+|`--pointed`, `--pressed` |`#EEF1F5`, `#DDE2E9` |Control below the pointer, control pressed or open |Ink on them 15.2 and 13.2
 |`--ink-soft` |`#5B5F66` |Secondary text, hour labels |6.42
 |`--old` |`#E35205` |Marks and lines for "fewer" and "gone" on the map, *never text* |3.84, graphics need 3. On `--lake` 3.12
 |`--old-text` |`#C2410C` |Every old value set as text, a darker orange |5.18
@@ -148,7 +149,7 @@ Name on the left (16 px, bold), "Karte" on the right, 52 px high. From 1064 px a
 
 === Search field and suggestions
 
-* *Anatomy:* field 48 px high with a lens, the words "Ort oder Haltestelle" in `--ink-soft` and, as soon as there is text, an x of 48 px. In the strip of the map it has no border of its own and is 360 px wide, on a phone as wide as the window allows. The label is only for a screen reader. The list lies over the map, border 1 px `--control`. One suggestion: 44 px, a sign for municipality or stop, the name with the typed part bold, on the right the canton or the municipality in 14 px.
+* *Anatomy:* field 48 px high with a lens, the words "Ort oder Haltestelle" in `--ink-soft` and, as soon as there is text, an x of 48 px. On the map it is a card of its own and 360 px wide, on a phone as wide as the window allows. The label is only for a screen reader. The list is a card over the map. One suggestion: 44 px, a sign for municipality or stop, the name with the typed part bold, on the right the canton or the municipality in 14 px.
 * *States:* empty, typing, pointed at, chosen with the keys (white on ink), "Nichts gefunden", focus.
 * *Loading:* `search.json` comes when the field gets the focus. Enter before that says "Die Liste wird geladen." and opens the place as soon as the list is there.
 * *Result:* the map goes to the municipality or the stop, and the field keeps the name. On any other page the field leads to `/#` and the number. While a suggestion is pointed at, the map shows it with one ink ring and does not move.
@@ -182,28 +183,35 @@ One canvas with four levels, `Map.astro`, drawn by `scripts/canvas.ts`. Coordina
 * *Time:* 2’556 stops of the canton of Zürich take 2.8 to 3.5 ms in the script, the whole country with 25’059 stops 1.4 to 2.1 ms (Chrome, this PC, other programs running).
 * *Colours:* orange and blue have a distance (CIE76) of 120 or more with normal sight, and above 100 in a simulation of deuteranopia, protanopia and tritanopia. The blue is darker than the orange (contrast between them 2.05, before 1.34), so they also differ in greyscale. The outline of the country is `--control`. Borders of the cantons `--rule`, so that no border is as strong as a mark. From 5 px for a kilometre they are 2 px wide and the borders of municipalities appear in the same grey. Names of municipalities in the order of their departures, none over another: in the country view one for each 80 000 px² of map and at least 5, from 11 px for a kilometre as many as fit.
 * *Uneven stops:* a stop that the mean of the year does not confirm stays a grey point. So does a stop where trips of a line are missing in one of the two files (`incomplete`), because a gap in a file would look like a gain or a loss. Its label says so. The data marks both, the site does not calculate them.
-* *Grey points* appear from 6 px for a kilometre and in the map of a municipality. Above that there are only marks.
 * *Canvas:* as many pixels as the screen has, also after the window changes.
 
 *A canton or a municipality.* Only the chosen region is drawn, with an outline in ink of 1.5 px. Outside is paper, with the lakes at 45 %. Stops, marks, labels and clicks exist only inside. The region fills the free part of the window and cannot be made smaller than that. A canton has the borders and names of its municipalities, a municipality the names of its stops in 12 px, the largest change first, none over another, without the name of the municipality in front.
 
 *Steps.* A click in the country leads to the canton, a click in the canton to the municipality. If the country is already zoomed in 1.5 times closer than the canton would be, the click leads to the municipality at once, so that a click never zooms out. "Verbindungen ab hier" shows the direct connections. Below the search field stands the path, "Schweiz › Zürich (Kanton) › Zürich", with a button that goes back one step. In the country view it is absent. Each step is an entry in the history of the browser, with the addresses `/#ZH`, `/#261`, `/#261&halt=8591065` and `/#261&direkt=ja`. A click on a stop in the map of its municipality chooses it: an ink ring of 9 px around it, its label stays open with the button "Von hier", and the search field and the path name it. A click beside it goes back to the municipality.
 
-*The connections of a place.* The same canvas, other rules. Borders step back to `--rule`, stops stay in `--stop`, the marks of the country are gone, and no other region can be chosen until the place is closed. The place has an ink outline of 1.5 px. A line that exists in both years is 1 px in ink, a new one 2.5 px in `--new`, one that is gone 2.5 px in `--old`, broken 5 and 3. What only a link reaches, or what one of the two dates does not have although other dates do, is dotted in `--control`, 1.5 px. Every stop that can be reached has a point, one with a difference a ring or a disc. Its radius is at least 2.5 px and at most 2.5 px and a tenth of the px for a kilometre, never over 9, so that the marks along a line do not cover it. The ends of the lines have a name, then the stops that are gone or new, none over another. Against white, `--rule` and `--lake`, the three colours have at least 3.7.
+*The connections of a place.* The same canvas, other rules. Borders step back to `--rule`, stops stay in `--stop`, the marks of the country are gone, and no other region can be chosen until the place is closed. The place has an ink outline of 1.5 px. A line that exists in both years is 1 px in ink, a new one 2.5 px in `--new`, one that is gone 2.5 px in `--old`, broken 5 and 3. What only a link reaches, or what one of the two dates does not have although other dates do, is dotted in `--control`, 1.5 px. Every stop that can be reached has a point, one with a difference the mark for fewer or more, in the same sizes and with the same rule for giving way. The ends of the lines have a name, then the stops that are gone or new, none over another. Against white, `--rule` and `--lake`, the three colours have at least 3.7.
 
-*Zoom and move:* the wheel zooms at the pointer, `exp(-deltaY * 0.0018)`, a pinch with 0.01, two fingers and drag as usual. Buttons of 36 px, 44 px with a finger. With the focus on the map the arrow keys, plus and minus and Escape, which goes back one step. The page itself does not scroll. The country and a place are fitted into the part that the controls leave free, and again when the window changes. There is no zoom animation.
+*Zoom and move:* the wheel zooms at the pointer, `exp(-deltaY * 0.0018)`, a pinch with 0.01, two fingers and drag as usual. Buttons of 36 px, 44 px with a finger. They stand left of the open box and move with it, on a phone above the key. While the sheet of the phone is open they are absent. With the focus on the map the arrow keys, plus and minus and Escape, which goes back one step. The page itself does not scroll. The country and a place are fitted into the part that the controls leave free, and again when the window changes.
 
-*Controls:* one white strip with one line around it, 40 px high, 44 px with a finger: search field, day type, then in a municipality "Verbindungen ab hier", with the connections "Alle", "Weg", "Neu", the stop and "Filter", then "Liste". "Filter" opens a row with time, means of transport, line and "Zurücksetzen". The row stays open while one of them is set. So the strip fits into one row at 1280 px. Inside only thin lines. What is chosen is bold with a line of 3 px below it. From 1200 px all in one row, below that the search field on top and one row that can be pushed sideways. The selects are native and carry their own name as the first option, so no labels stand above them. Day type, place and filters stand in the address: `/#66&tag=samstag&direkt=ja&von=22&bis=2&linie=781&nur=weg`. A value that the place does not have is named below the strip and left out.
+[[controls]]
+*Controls:* white cards on the map, one family: search, day and filters, path, list, box, key, label of a stop, zoom buttons. Radius `--round` 12 px, 4 px inside, and the controls in it `--round-inner` 8 px, so the curves run parallel. One soft shadow `--float`, no line. The border is transparent and becomes visible in forced colours.
+
+* *Height:* a control 40 px, in the path and the zoom buttons 36 px, all 44 px with a finger.
+* *States:* pointed at `--pointed`, pressed or open `--pressed`. One chosen from several (day, "Alle", "Weg", "Neu") is filled with ink. A switch that is on, and a filter that is set, is `--pointed` with a line of 1.5 px in ink. Both are bold. Focus is the ink outline of 3 px, 1 px away.
+* *Place:* from 1200 px search and filters stand side by side, below that one above the other. "Filter" opens a card of its own with time, means of transport, line and "Zurücksetzen". It stays open while one of them is set. A row that is too long can be pushed sideways.
+* *Icons:* `lib/icons.ts`, drawn for this site. Grid of 20, line of 1.75, round ends, no fill. `Icon.astro` puts one into the page. `Search.astro` has place, stop, train, tram, bus, boat and cable car as symbols, `<use href="#zeichen-bus">`, for what a script writes. They have no name of their own: the button carries it.
+
+The selects are native and carry their own name as the first option, so no labels stand above them. Day type, place and filters stand in the address: `/#66&tag=samstag&direkt=ja&von=22&bis=2&linie=781&nur=weg`. A value that the place does not have is named below the strip and left out.
 
 *The list* is closed until "Liste" is pressed, and it is never open by itself. Without a place it has the municipalities by canton, with a place "Direkt ab {place}". Groups in the order of the strategy, five rows each, the rest in a `details`. "Haltestelle verlegt", "Nicht vergleichbar" and "Gleich viele direkte Fahrten" are closed, with their number in the summary. Old and new stand on the seam. Escape closes it and returns the focus to the button.
 
 *Label of a stop:* name, departures of both years, lines that stay, go and come. It appears at the stop after 90 ms of rest, with a finger on touch, and goes away by itself. A line that may only have another name stands under "unklar".
 
-*Layout:* the map fills the window, `100dvh`. Key (12 px) and sources (11 px) lie at the bottom left, the buttons at the bottom right.
+*Layout:* the map fills the window, `100dvh`. Key (12 px) and sources (11 px) lie at the bottom left. The key shows the marks with the same geometry as the canvas: in the country "weniger" and "mehr", closer also "gleich" and "nicht eingestuft". No card covers another one, except the sheet of the phone.
 
-*Without a script and in print* the page shows `/karte.svg`, made by the build from the marks, the borders of the cantons and the lakes, for Monday to Friday. The grey points are left out because of their size. The same picture stands there until the canvas is drawn, so nothing moves.
+*Without a script and in print* the page shows `/karte.svg`, made by the build from the marks, the borders of the cantons and the lakes, for Monday to Friday. It uses the rules for the country, so it shows the same marks as the canvas. The same picture stands there until the canvas is drawn, so nothing moves.
 
-*Forced colours:* the canvas reads its colours from the page, so it follows the system. Ring and disc, broken and solid line still tell the kinds apart.
+*Forced colours:* paper, ink, lakes and "mehr" take the colours of the system, "weniger" stays orange. A colour read from the page for the canvas needs `forced-color-adjust: none` on the element it is read from, or every colour comes back as the text colour.
 
 *Errors:* a file that does not load is named below the map, and the fixed picture stays.
 
