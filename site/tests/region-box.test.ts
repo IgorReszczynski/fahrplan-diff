@@ -114,7 +114,7 @@ test("the box starts with the country: change, both years, bar, averages and the
   assert.deepEqual(await text(".region-stop"), ["Testwil, Post , 2026: 40 , 2027: 20", "Gleichwil, Ende , 2026: 12 , 2027: 0", "Testwil, Kirche , 2026: 10 , 2027: 30", "Weitwil, Dorf , 2026: 0 , 2027: 18"]);
   assert.ok((await text(".region-note")).includes("Lücke in der Datei 2026: 1 Haltestelle nicht gezählt"));
   assert.deepEqual(await text(".region-columns"), ["Grösste Rückgänge 2026 2027", "Grösste Zunahmen 2026 2027"]);
-  assert.ok((await text("h3")).includes("Abfahrten an allen Haltestellen pro Tag"));
+  assert.ok((await text("h3")).includes("Abfahrten an allen gezählten Haltestellen pro Tag"));
   assert.deepEqual(problems, []);
 });
 
@@ -132,6 +132,7 @@ test("the box follows the region and the day type of the map", async () => {
   await title("Weitwil");
   assert.deepEqual(await text(".region-change"), ["+18 mehr"]);
   assert.equal((await text(".region-averages tbody tr")).length, 2);
+  assert.ok((await text("h3")).includes("Abfahrten an allen Haltestellen pro Tag"));
   await show("municipality", 9050, "saturday");
   await page.locator(".region-day", { hasText: "Samstag" }).waitFor();
   assert.deepEqual(await text(".region-pair > div"), ["2026 14", "2027 64"]);

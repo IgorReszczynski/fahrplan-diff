@@ -160,6 +160,10 @@ function block(heading: string, ...content: (Node | string)[]): HTMLElement {
   return element("section", "region-block", element("h3", "", heading), ...content);
 }
 
+function departuresName(views: View[]): string {
+  return views.some(({ summary }) => summary.missing > 0) ? "Abfahrten an allen gezählten Haltestellen pro Tag" : "Abfahrten an allen Haltestellen pro Tag";
+}
+
 function gapNote(map: MapFile, missing: number): HTMLElement[] {
   return missing === 0 ? [] : [element("p", "region-note", gapText(map, missing))];
 }
@@ -200,7 +204,7 @@ function drawRegion({ map, stops }: Loaded, view: View, country: View, years: [n
   const total = stopsInBar(summary);
   const legend = element("ul", "region-legend", ...KINDS.map((kind) => element("li", "", key(kind), element("span", "", KIND_NAME[kind]), " ", element("b", "", number(summary.kinds[kind])))));
   return [
-    block("Abfahrten an allen Haltestellen pro Tag", changeLine(differenceOf(summary), "region-change"), pair(years, [number(summary.old), number(summary.new)])),
+    block(departuresName([view]), changeLine(differenceOf(summary), "region-change"), pair(years, [number(summary.old), number(summary.new)])),
     ...(total + summary.silent === 0 ? [] : [block(`${number(total)} ${total === 1 ? "Haltestelle" : "Haltestellen"}`, bar(summary), legend, ...gapNote(map, summary.missing))]),
     element("section", "region-block", averages(view, country, years)),
     listBlock("Grösste Rückgänge", years, stopList(stops, years, view.losses)),
@@ -261,7 +265,7 @@ function drawComparison({ map, stops }: Loaded, views: View[], years: [number, n
       bar(summary),
       element("ul", "region-shares", ...KINDS.map((kind) => element("li", "", key(kind), hidden(`${KIND_NAME[kind]}: `), share(summary.kinds[kind], stopsInBar(summary))))),
     ]),
-    group([`Abfahrten an allen Haltestellen pro Tag, ${both}`], views, ({ summary }) => oldAndNew(years, number(summary.old), number(summary.new))),
+    group([`${departuresName(views)}, ${both}`], views, ({ summary }) => oldAndNew(years, number(summary.old), number(summary.new))),
     group(["Haltestellen"], views, ({ summary }) => [number(stopsInBar(summary))]),
     ...(views.some(({ summary }) => summary.missing > 0) ? [group([`Haltestellen nicht gezählt, ${gapName(map)}`], views, ({ summary }) => [number(summary.missing)])] : []),
     group([`Grösste Rückgänge, ${years[0]} und ${years[1]}`], views, ({ losses }) => [stopList(stops, years, losses)]),
