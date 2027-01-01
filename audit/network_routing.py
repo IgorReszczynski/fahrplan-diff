@@ -205,7 +205,7 @@ def join_pieces(ways, ends):
         run = []
         for step, (piece, forward) in enumerate(ways[link]):
             begin = ends[piece][0 if forward else 1]
-            if run and (groups[piece] != groups[run[-1][0]] or len(at_node[begin, groups[piece]]) != 2):
+            if run and len(at_node[begin, groups[piece]]) != 2:
                 add_section(run, section_of, sections)
                 run = []
             run.append((piece, forward))

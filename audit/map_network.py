@@ -64,6 +64,7 @@ MINUTE_S = 60
 LONG_RAIL_M = 15000
 TWO_LINES = {"price": 1.25, "longer": 1.15, "shared": 0.7, "faster": 0.1}
 GAP_SHARE = 0.125
+LARGEST_GAP_M = 300
 TOLERANCE = {"rail": 15, "local": 8, "road": 15}
 MAIN_ROADS = {"Autobahn", "Autostr", "HauptStrAB6", "HauptStrAB4"}
 SMALL_ROADS = {"VerbindStr6", "VerbindStr4", "NebenStr6", "NebenStr3"}
@@ -296,7 +297,21 @@ def lay_out(planned, found, points, usual):
             ends[piece] = ((kind, network, begin), (kind, network, end))
             shapes[piece] = shape
             ways[link].append((piece, forward))
+        if kind != "rail":
+            ways[link] = [*close_gap(a, kind, ways[link][0], False, usual, ends, shapes), *ways[link], *close_gap(b, kind, ways[link][-1], True, usual, ends, shapes)]
     return ways, ends, shapes
+
+
+def close_gap(stop, kind, step, last, usual, ends, shapes):
+    piece, forward = step
+    side = -1 if forward == last else 0
+    point, wanted = shapes[piece][side], usual.get((stop, kind))
+    if wanted is None or point == wanted or math.dist(point, wanted) > LARGEST_GAP_M:
+        return []
+    gap = (kind, "gap", (stop, point))
+    ends[gap] = (ends[piece][side], (kind, "stop", stop))
+    shapes[gap] = [point, wanted]
+    return [(gap, last)]
 
 
 def usual_points(planned, found, points, limits):
@@ -546,7 +561,7 @@ def joined_lines(pieces, ends, shapes, blocked):
 
 
 def unused_tracks(found, ways):
-    used = {(network, number) for pieces in ways.values() for (_, network, number), _ in pieces if network != "straight"}
+    used = {(network, number) for pieces in ways.values() for (_, network, number), _ in pieces if network in TRACKS}
     lines = []
     for network in ("normal", "narrow"):
         pieces = found[network]["pieces"]
