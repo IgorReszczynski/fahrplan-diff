@@ -7,6 +7,7 @@ import type { Borders, Line } from "../lib/topology.ts";
 const COLORS = ["paper", "ink", "ink-soft", "old-text", "new", "rule", "control", "lake"] as const;
 const MUNICIPALITIES_FROM = 5;
 const NAMES_FROM = 11;
+const SMALL_MAP = 1.5;
 const PLACE_SCALE = 42;
 const SMALLEST_PLACE_MARK = 3;
 const STATION = 2;
@@ -152,10 +153,11 @@ export class Painter {
           if (path) context.stroke(path);
         }
       }
-      context.strokeStyle = chosen ? colors.rule : colors.control;
-      context.lineWidth = (chosen ? 0.8 : 0.9) * pixel;
+      context.strokeStyle = colors.rule;
+      context.lineWidth = (!chosen && view.scale >= MUNICIPALITIES_FROM ? 2 : 1) * pixel;
       context.stroke(paths.inner);
-      context.lineWidth = (chosen ? 1 : 1.3) * pixel;
+      context.strokeStyle = chosen ? colors.rule : colors.control;
+      context.lineWidth = (chosen || view.scale < SMALL_MAP ? 0.8 : 1.2) * pixel;
       context.stroke(paths.outline);
       if (!chosen) return;
       const canton = this.#map?.municipalities.find(({ bfs_nr }) => bfs_nr === chosen.number)?.canton;
@@ -255,7 +257,7 @@ export class Painter {
     const colors = this.#colors;
     const at = (stop: number) => toScreen(view, size, ...place.positions[stop]!);
     const style: Record<Segment["kind"], [string, number, number[]]> = {
-      open: [colors.control, 1, [1, 3]],
+      open: [colors.control, 1.5, [2, 3]],
       both: [colors.ink, 1, []],
       new: [colors.new, 2.5, []],
       gone: [colors["old-text"], 2.5, DASH],

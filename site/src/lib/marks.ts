@@ -5,7 +5,7 @@ import type { DayType } from "./types.ts";
 
 export const LEAST_CHANGE = 1;
 export const HOLE = 0.6;
-const INK_PER_DEPARTURE = 0.079;
+const INK_PER_DEPARTURE = 0.06;
 const LARGEST_GROWTH = 60;
 const POINT = 0.37;
 const POINT_GROWTH = 0.43;

@@ -1209,7 +1209,9 @@ h1.statement + .sentence {
 }
 
 .sign.disc {
-  border: 0.4em solid var(--new);
+  border-color: var(--new);
+  background: var(--new);
+  print-color-adjust: exact;
 }
 
 .sign.line {
@@ -1224,6 +1226,10 @@ h1.statement + .sentence {
 
 .sign.line.new {
   border-top: 3px solid var(--new);
+}
+
+.sign.line.open {
+  border-top: 2px dotted var(--control);
 }
 
 .map {
@@ -1433,6 +1439,16 @@ h1.statement + .sentence {
 .kind .rest,
 .place-uneven .rest {
   margin-top: 0;
+}
+
+.row-value.range {
+  font-size: var(--text-l);
+  white-space: nowrap;
+}
+
+.row-name .name.many {
+  font-size: var(--text-m);
+  font-weight: var(--regular);
 }
 
 .uneven-list {
@@ -1804,7 +1820,7 @@ h1.statement + .sentence {
     grid-template-rows: auto auto 1fr;
     column-gap: var(--column-gap);
     row-gap: var(--space-4);
-    margin-top: calc(var(--space-6) - var(--block-gap));
+    margin-top: calc(var(--space-4) - var(--block-gap));
   }
 
   .map-area {
@@ -1840,7 +1856,11 @@ h1.statement + .sentence {
   }
 
   .map-picture {
-    max-height: max(20rem, calc(100svh - 21rem));
+    max-height: max(20rem, calc(100svh - 20rem));
+  }
+
+  .chosen .map-picture {
+    max-height: max(20rem, calc(100svh - 25rem));
   }
 
   .filters {
@@ -2114,7 +2134,13 @@ h1.statement + .sentence {
     display: block;
   }
 
-  .map-canvas,
+  .map {
+    margin-top: var(--space-4);
+  }
+
+  .map:not(.chosen) .map-canvas,
+  .chosen .map-picture,
+  .chosen ~ .cantons,
   .map-buttons,
   .map-status,
   .place-empty,
@@ -2125,6 +2151,11 @@ h1.statement + .sentence {
 
   .map-frame {
     min-height: 0;
+  }
+
+  .chosen .map-canvas {
+    position: static;
+    height: auto;
   }
 
   .cantons li {

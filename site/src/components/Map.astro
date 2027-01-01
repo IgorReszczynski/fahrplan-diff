@@ -81,8 +81,9 @@ const hour = (value: number) => `${String(value).padStart(2, "0")} Uhr`;
     </div>
     <p class="map-status" role="status"></p>
     <p class="legend" hidden>
-      <span class="sign line gone" aria-hidden="true"></span>nur {old.timetable_year}, <span class="sign line new" aria-hidden="true"></span>nur {now.timetable_year},
-      <span class="sign line both" aria-hidden="true"></span>in beiden Jahren. Ring: weniger Fahrten. Scheibe: mehr.
+      <span class="sign line gone" aria-hidden="true"></span>nur {old.timetable_year}, <span class="sign line new" aria-hidden="true"></span>nur {now.timetable_year}, <span
+        class="sign line both"
+        aria-hidden="true"></span>in beiden Jahren, <span class="sign line open" aria-hidden="true"></span>nicht vergleichbar. Ring: weniger Fahrten. Scheibe: mehr.
     </p>
     <p class="small map-note map-uneven">{unevenText(map.uneven.weekday)}</p>
     <p class="small map-note">

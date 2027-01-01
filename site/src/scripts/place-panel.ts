@@ -9,6 +9,7 @@ import type { DayType } from "../lib/types.ts";
 import { element, find } from "./files.ts";
 
 const ROWS_SHOWN = 5;
+const MOST_BOLD_STOPS = 6;
 const CLOSED_GROUPS: ReadonlySet<Group> = new Set(["moved", "open", "same"]);
 const TITLE: Record<Group, string> = {
   gone: "Nicht mehr direkt erreichbar",
@@ -206,16 +207,16 @@ export class PlacePanel {
     return years;
   }
 
-  #row({ title, municipality, lines, old, new: now, notes }: Row): HTMLElement {
+  #row({ title, municipality, lines, old, new: now, notes, stops }: Row): HTMLElement {
     const half = (side: "old" | "new", [least, most]: [number, number]) => {
       const value = most === 0 ? "nicht direkt" : least === most ? number(most) : `${number(least)} bis ${number(most)}`;
-      return element("p", `half ${side}`, element("span", "hidden", `${this.#years[side]}: `), element("span", most === 0 ? "row-value word" : "row-value", value));
+      return element("p", `half ${side}`, element("span", "hidden", `${this.#years[side]}: `), element("span", `row-value${most === 0 ? " word" : least === most ? "" : " range"}`, value));
     };
     const small = [municipality !== null && !title.startsWith(municipality) ? `Gemeinde ${municipality}` : "", `${lines.length === 1 ? "Linie" : "Linien"} ${lines.join(", ")}`].filter(Boolean);
     return element(
       "li",
       "",
-      element("div", "row-name", element("p", `name ${lengthStep(title)}`, title), element("p", "small", small.join(". ")), ...notes.map((note) => element("p", "small", note))),
+      element("div", "row-name", element("p", stops.length > MOST_BOLD_STOPS ? "name many" : `name ${lengthStep(title)}`, title), element("p", "small", small.join(". ")), ...notes.map((note) => element("p", "small", note))),
       element("div", "row-days", element("div", "pair", half("old", old), half("new", now))),
     );
   }

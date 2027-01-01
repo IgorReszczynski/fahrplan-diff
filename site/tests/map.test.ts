@@ -469,6 +469,19 @@ test("print shows the fixed picture and the list by canton, without controls", a
   assert.ok(await page.locator(".cantons li", { hasText: "Ohnehalt" }).evaluate((one) => one.checkVisibility({ contentVisibilityAuto: true })));
   assert.equal(await page.locator(".map-credit").innerText(), "Grenzen: ©swisstopo");
   assert.ok(await page.locator(".map-credit").isVisible());
+  const [sentence, map] = await page.locator(".map-sentence, .map-picture").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
+  assert.ok(map!.top >= sentence!.bottom, `${map!.top} über ${sentence!.bottom}`);
+});
+
+test("print of a chosen place shows its connections in place of the country, and no list of cantons", async () => {
+  await open("#9001");
+  await settled("Testwil");
+  const shape = () => page.locator(".map-canvas").evaluate((canvas: HTMLCanvasElement) => [canvas.getBoundingClientRect(), canvas.width / canvas.height] as const).then(([{ width, height }, ratio]) => width / height / ratio);
+  await page.emulateMedia({ media: "print" });
+  for (const part of [".map-canvas", ".legend", ".direct"]) assert.ok(await page.locator(part).isVisible(), part);
+  for (const part of [".map-picture", ".cantons", ".filters"]) assert.ok(await page.locator(part).isHidden(), part);
+  assert.ok(Math.abs((await shape()) - 1) < 0.02);
+  assert.ok((await pixels(NEW)) > 100);
 });
 
 test("forced colours draw the map in the colours of the system", async () => {
