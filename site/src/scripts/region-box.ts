@@ -2,7 +2,7 @@ import { number } from "../lib/format.ts";
 import { nearestServed } from "../lib/frequency.ts";
 import { DAY_NAME } from "../lib/labels.ts";
 import { Place } from "../lib/direct.ts";
-import type { CantonFile, MapFile, PlaceFile, SearchFile, StopColumns } from "../lib/map-types.ts";
+import type { CantonFile, MapFile, SearchFile, StopColumns } from "../lib/map-types.ts";
 import { leftOutTexts } from "../lib/left-out.ts";
 import { changesOn, type Changes } from "../lib/marks.ts";
 import {
@@ -32,7 +32,7 @@ import {
   type Summary,
 } from "../lib/regions.ts";
 import type { DayType } from "../lib/types.ts";
-import { element, file, find } from "./files.ts";
+import { element, file, find, placeFile } from "./files.ts";
 import { leftOutGroup, linesOf, shortName, stopTotal } from "./stop-panel.ts";
 
 interface Loaded {
@@ -264,7 +264,7 @@ async function linesAt(all: Loaded, index: number, years: [number, number]): Pro
   const own = (await file<CantonFile>(`stops/${owner.canton}.json`)).stops.find(({ i }) => i === index);
   const leftOut = own ? leftOutTexts(own, years) : [];
   if (old + now === 0) return leftOutGroup(leftOut);
-  const data = await file<PlaceFile>(`places/${owner.bfs_nr}.json`);
+  const data = await placeFile(owner.bfs_nr);
   return linesOf({
     nearest: new Map([...nearestServed(own?.lines ?? [], shownDay)].map(([line, [near, metres]]) => [line, { stop: near, metres, name: nameOf(near) }])),
     open: (target) => goTo({ level: "stop", id: target }),

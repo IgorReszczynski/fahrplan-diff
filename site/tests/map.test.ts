@@ -7,6 +7,7 @@ import type { BrowserContext, Page } from "playwright-core";
 import sharp from "sharp";
 import { date } from "../src/lib/format.ts";
 import type { MapFile } from "../src/lib/map-types.ts";
+import { unpack } from "../src/lib/pack.ts";
 import { inventedFiles, write } from "./invented.ts";
 import { HALTS, inventedMap } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
@@ -524,6 +525,10 @@ test("no window scrolls sideways at 320 px or at text of 200 %", async () => {
   }
 });
 
-test("the files of the map are published unchanged", () => {
-  for (const name of inventedMap().keys()) assert.deepEqual(readFileSync(join(out, "karte", name)), readFileSync(join(root, "map", name)), name);
+test("the files of the map are published unchanged, and the places packed without a loss", () => {
+  for (const name of inventedMap().keys()) {
+    const [published, given] = [readFileSync(join(out, "karte", name)), readFileSync(join(root, "map", name))];
+    if (!name.startsWith("places/")) assert.deepEqual(published, given, name);
+    else assert.deepEqual(unpack(JSON.parse(published.toString())), JSON.parse(given.toString()), name);
+  }
 });

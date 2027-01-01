@@ -5,7 +5,8 @@ import { join, relative } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { build as bundle } from "astro";
 import type { BrowserContext, Page } from "playwright-core";
-import type { MapFile, StopColumns } from "../src/lib/map-types.ts";
+import type { MapFile, PlaceFile, StopColumns } from "../src/lib/map-types.ts";
+import { pack } from "../src/lib/pack.ts";
 import { write } from "./invented.ts";
 import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
 import { BUILDS, SITE, openBrowser, serve, type Served } from "./support.ts";
@@ -34,6 +35,8 @@ import RegionBox from "${source}/components/RegionBox.astro";
 </html>
 `;
 
+const packed = (files: Map<string, unknown>) => new Map([...files].map(([name, content]) => [name, name.startsWith("places/") ? pack(content as PlaceFile) : content]));
+
 interface Region {
   level: string;
   id: string | number | null;
@@ -52,7 +55,7 @@ before(async () => {
   const files = inventedMap();
   const map: MapFile = { ...(files.get("map.json") as MapFile), incomplete_operators: [{ operator: "Erfunden AG", side: "old", first: "2025-12-14", last: "2026-03-31" }] };
   const stops: StopColumns = { ...(files.get("stops.json") as StopColumns), incomplete: HALTS.map(({ name }) => Number(name === GAP)) };
-  cpSync(write(join(root, "data"), new Map([...files, ["map.json", map], ["stops.json", stops]])), join(out, "karte"), { recursive: true });
+  cpSync(write(join(root, "data"), packed(new Map([...files, ["map.json", map], ["stops.json", stops]]))), join(out, "karte"), { recursive: true });
   served = await serve(out);
   browser = await openBrowser(true, "region-box");
   page = await browser.newPage();
@@ -134,7 +137,7 @@ test("the bar is drawn in the colours of the map, and its parts are as long as t
 });
 
 test("a place with a cable car only never reads as 0 stops without departures", async () => {
-  for (const [name, content] of withLeftOut()) await page.route(`${served.url}/karte/${name}`, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(content) }));
+  for (const [name, content] of packed(withLeftOut())) await page.route(`${served.url}/karte/${name}`, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(content) }));
   await open();
   assert.ok((await text(".region-note")).includes("1 Haltestelle noch nicht verglichen"));
   assert.ok((await text(".region-note")).includes("1 Haltestelle nur auf Bestellung, nicht mitgezählt"));

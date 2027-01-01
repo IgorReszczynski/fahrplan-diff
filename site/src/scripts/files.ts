@@ -1,3 +1,6 @@
+import type { PlaceFile } from "../lib/map-types.ts";
+import { unpack, type PackedPlace } from "../lib/pack.ts";
+
 const files = new Map<string, Promise<unknown>>();
 
 async function read(name: string): Promise<unknown> {
@@ -6,13 +9,22 @@ async function read(name: string): Promise<unknown> {
   return response.json();
 }
 
-export function file<T>(name: string): Promise<T> {
+function kept<T>(name: string, load: () => Promise<T>): Promise<T> {
   const known = files.get(name);
   if (known) return known as Promise<T>;
-  const loading = read(name);
+  const loading = load();
   files.set(name, loading);
   loading.catch(() => files.delete(name));
-  return loading as Promise<T>;
+  return loading;
+}
+
+export function file<T>(name: string): Promise<T> {
+  return kept(name, () => read(name) as Promise<T>);
+}
+
+export function placeFile(municipality: number): Promise<PlaceFile> {
+  const name = `places/${municipality}.json`;
+  return kept(name, async () => unpack((await read(name)) as PackedPlace));
 }
 
 export function find<T extends Element>(selector: string, type: new () => T, root: ParentNode = document): T {

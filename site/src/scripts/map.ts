@@ -4,7 +4,7 @@ import { framesFor, type Frame } from "../lib/frames.ts";
 import { gapText } from "../lib/gaps.ts";
 import { CANTON } from "../lib/labels.ts";
 import { leftOutTexts } from "../lib/left-out.ts";
-import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, PlaceFile, StopColumns, Topology } from "../lib/map-types.ts";
+import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, StopColumns, Topology } from "../lib/map-types.ts";
 import { changesOn, leftOutAt, type Changes } from "../lib/marks.ts";
 import { MOST_REGIONS, regionName, sameRegion, type Region as Measured } from "../lib/regions.ts";
 import { Network, type LinkFile, type NetworkIndex, type OwnTrips, type RoadFile, type SectionFile, type TrackFile } from "../lib/network.ts";
@@ -12,7 +12,7 @@ import { Borders, contains } from "../lib/topology.ts";
 import type { Canton, DayType } from "../lib/types.ts";
 import { KILOMETRE, around, fit, keepInside, moveBy, toGround, toScreen, zoomAt, type Margins, type Size, type View } from "../lib/viewport.ts";
 import { DETAIL_FROM, Painter, type Pointed, type Region } from "./canvas.ts";
-import { element, file, find } from "./files.ts";
+import { element, file, find, placeFile } from "./files.ts";
 import { listen, type Pointer } from "./gestures.ts";
 import { stationsOf } from "./network-painter.ts";
 import { PlacePanel } from "./place-panel.ts";
@@ -720,7 +720,7 @@ async function showRegion(): Promise<void> {
 async function showWaysFrom(own: MapMunicipality, i: number, name: string): Promise<void> {
   if (!loaded) return;
   const { dayType } = filters;
-  const data = await file<PlaceFile>(`places/${own.bfs_nr}.json`);
+  const data = await placeFile(own.bfs_nr);
   if (chosenStop?.stop !== i || filters.dayType !== dayType) return;
   const from = new Place(data, loaded.stops, loaded.map.near_m);
   const stop = from.departureStop(name, dayType);
@@ -737,7 +737,7 @@ async function showDirect(own: MapMunicipality, wrong: string[], say: (wrongs: s
   const started = level;
   if (!loaded) return;
   try {
-    const data = await patiently(file<PlaceFile>(`places/${own.bfs_nr}.json`));
+    const data = await patiently(placeFile(own.bfs_nr));
     if (level !== started) return;
     place = new Place(data, loaded.stops, loaded.map.near_m);
   } catch (error) {
