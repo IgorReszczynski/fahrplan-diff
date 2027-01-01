@@ -1,7 +1,8 @@
 import { leadingStops, type StopChange } from "./by-stop.ts";
 import { missingInDraft } from "./by-line.ts";
+import { leadingPlaces, placeNames, type PlaceChange } from "./connections.ts";
 import { capital, countDifference, date, lineNumber, list, number, shownDifference, shownPerDay } from "./format.ts";
-import { DAY_NAME, ON_DAY, reasonText } from "./labels.ts";
+import { DAY_NAME, DAY_TYPES, ON_DAY, reasonText } from "./labels.ts";
 import type { Comparison } from "./load.ts";
 import { departuresOf, isDraft } from "./metrics.ts";
 import type { DayType, DeparturesFile, Metric, MunicipalityFile } from "./types.ts";
@@ -13,6 +14,7 @@ export type Direction = "fewer" | "more" | "mixed" | "almost_equal";
 export interface Statement {
   headline: string;
   sentence: string | null;
+  places?: string[];
 }
 
 type Lists = Pick<Comparison, "file" | "departures">;
@@ -95,19 +97,45 @@ function stopSentence({ dayType, old, new: now }: StopChange, year: number): str
   return `${on} ${verb(now)} ${lineNumber(now)} statt ${lineNumber(old)}.`;
 }
 
-function totalSentence(day: Day, file: MunicipalityFile): string {
+function totalSentence(dayType: DayType, days: Day[], file: MunicipalityFile, unit = ""): string {
+  const day = days.find((one) => one.dayType === dayType);
+  if (!day) throw new Error(`${file.municipality.name}: ${dayType} fehlt`);
   const service = serviceChange(day, file.timetables.new.timetable_year);
   if (service) return `${service}.`;
   const values = day.old === day.new ? `sind es ${result(day)}` : `${verb(day.new)} ${number(day.new)} statt ${number(day.old)}`;
-  return `In ganz ${file.municipality.name} ${values}.`;
+  return `In ganz ${file.municipality.name} ${values}${unit}.`;
 }
 
-function stopStatement(file: MunicipalityFile, departures: DeparturesFile, days: Day[]): Statement | null {
+function firstPlaces(file: MunicipalityFile): PlaceChange | null {
+  const found = ([-1, 1] as const).flatMap((direction) => DAY_TYPES.map((dayType) => leadingPlaces(file, dayType, direction)));
+  return found.find((one) => one !== null) ?? null;
+}
+
+function placeStatement(file: MunicipalityFile, { places, dayType, old, new: now, difference }: PlaceChange, days: Day[]): Statement {
+  const weekday = dayType === "weekday";
+  const amount = Math.abs(difference);
+  const trips = `${lineNumber(amount)}\u00a0${amount === 1 ? "direkte Fahrt" : "direkte Fahrten"}`;
+  const on = capital(ON_DAY[dayType]);
+  const year = file.timetables.old.timetable_year;
+  const change =
+    now === 0
+      ? `${on} fährt dorthin nichts mehr direkt, ${year} ${old === 1 ? "war es" : "waren es"} ${lineNumber(old)}.`
+      : old === 0
+        ? `${on} fuhr ${year} nichts direkt dorthin.`
+        : `${on} ${verb(now)} ${lineNumber(now)} statt ${lineNumber(old)}.`;
+  return {
+    headline: `Nach ${placeNames(places)}: ${weekday ? "" : `${ON_DAY[dayType]} `}${trips} ${difference > 0 ? "mehr" : "weniger"}${weekday ? " pro Tag" : ""}`,
+    sentence: `${change} ${totalSentence(dayType, days, file, " Abfahrten")}`,
+    places,
+  };
+}
+
+function leadStatement(file: MunicipalityFile, departures: DeparturesFile, days: Day[]): Statement | null {
   const stops = leadingStops(departures);
+  const places = stops ? leadingPlaces(file, stops.lead.dayType, stops.lead.difference > 0 ? 1 : -1) : firstPlaces(file);
+  if (places && Math.abs(places.difference) > Math.abs(stops?.lead.difference ?? 0)) return placeStatement(file, places, days);
   if (!stops) return null;
   const { lead, gain } = stops;
-  const total = days.find((day) => day.dayType === lead.dayType);
-  if (!total) throw new Error(`${file.municipality.name}: ${lead.dayType} fehlt`);
   const weekday = lead.dayType === "weekday";
   const words = [amountOf(Math.abs(lead.difference)), lead.difference > 0 ? "mehr" : "weniger", ...(weekday ? ["pro Tag"] : [])];
   return {
@@ -115,7 +143,7 @@ function stopStatement(file: MunicipalityFile, departures: DeparturesFile, days:
     sentence: [
       stopSentence(lead, file.timetables.old.timetable_year),
       ...(gain ? [`Am meisten dazu kommen in ${gain.name}: ${lineNumber(gain.difference)}.`] : []),
-      totalSentence(total, file),
+      totalSentence(lead.dayType, days, file),
     ].join(" "),
   };
 }
@@ -226,8 +254,8 @@ export function mainStatement(file: MunicipalityFile, departures: DeparturesFile
       sentence: `${old} waren es ${ON_DAY[served.dayType]} im Schnitt ${number(served.old)} pro Tag.`,
     };
   }
-  const stops = departures && stopStatement(file, departures, days);
-  if (stops) return stops;
+  const lead = departures && leadStatement(file, departures, days);
+  if (lead) return lead;
   const first = days.find((day) => step(day) !== 0);
   if (first) {
     const { headline, sentences } = firstChange(first, now);

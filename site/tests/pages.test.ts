@@ -341,7 +341,10 @@ test("stops say what is gone, what is new and the old name, and the number opens
 
 test("direct connections show trips per day by the same rule, and use the width of a desktop", async () => {
   await open("/g/9001/", 1100);
-  assert.deepEqual(await page.locator(".destinations h3").allInnerTexts(), ["Weniger direkte Fahrten", "Mehr direkte Fahrten", "Nicht vergleichbar"]);
+  assert.deepEqual(await page.locator(".destinations h3").allInnerTexts(), ["Weniger direkte Fahrten", "Mehr direkte Fahrten", "Nicht vergleichbar", "Nicht vergleichbar"]);
+  assert.equal(flat(await page.locator(".destinations > .linked > details > summary").innerText()), "Eine Gemeinde");
+  await page.locator(".destinations > .linked > details > summary").click();
+  assert.deepEqual((await rowsOf(".destinations > .linked .row-list > li")).map((row) => row.slice(0, 4)), [["Weiterfahrt", "", "Montag bis Freitag 8", "14 nicht vergleichbar"]]);
   assert.deepEqual(await rowsOf(".destinations > .list > .row-list > li"), [
     ["Beispielstadt", "", "Montag bis Freitag 40", "18 22 weniger", "Samstag 20", "20 gleich", "Sonntag 12", "15 3 mehr"],
     ["Musterberg", "", "Montag bis Freitag 12", "nicht direkt", "Samstag 8", "nicht direkt", "Sonntag 6", "nicht direkt"],

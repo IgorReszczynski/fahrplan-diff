@@ -1,8 +1,9 @@
 ---
-import { connectionRows, notComparable, sharedDraftReason } from "../lib/connections.ts";
+import { connectionRows, notComparable, rowsByLinks, sharedDraftReason } from "../lib/connections.ts";
 import type { Comparison } from "../lib/load.ts";
 import { openDraft } from "../lib/metrics.ts";
 import Lists from "./Lists.astro";
+import RowList from "./RowList.astro";
 
 interface Props {
   comparison: Comparison;
@@ -13,6 +14,7 @@ const { file } = comparison;
 const rows = connectionRows(file);
 const open = notComparable(file);
 const reason = sharedDraftReason(file);
+const linked = rowsByLinks(file);
 ---
 
 {
@@ -21,6 +23,16 @@ const reason = sharedDraftReason(file);
       <h2>Direktverbindungen</h2>
       <p class="intro">Gemeinden, die ohne Umsteigen erreichbar sind, mit den direkten Fahrten pro Tag.{reason && ` ${reason}`}</p>
       <Lists comparison={comparison} rows={rows} open={openDraft(file)} level="h3" counted="direkte Fahrten" dative="direkten Fahrten" unit="Fahrt" one="Gemeinde" many="Gemeinden" />
+      {linked.length > 0 && (
+        <div class="open-places linked">
+          <h3>Nicht vergleichbar</h3>
+          <p>Ein Fahrplan nennt öfter als der andere, dass eine Fahrt ohne Umsteigen weitergeht. Ob es wirklich mehr oder weniger direkte Fahrten gibt, wissen wir nicht.</p>
+          <details class="rest">
+            <summary>{linked.length === 1 ? "Eine Gemeinde" : `${linked.length} Gemeinden`}</summary>
+            <RowList comparison={comparison} rows={linked} open={false} />
+          </details>
+        </div>
+      )}
       {open.map(({ reason, places }) => (
         <div class="open-places">
           <h3>Nicht vergleichbar</h3>

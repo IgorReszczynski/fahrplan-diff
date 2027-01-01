@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { missingInDraft, onlyAlighting } from "../src/lib/by-line.ts";
 import { leadingStops, stopRows } from "../src/lib/by-stop.ts";
 import { onlySomeDates } from "../src/lib/changes.ts";
-import { connectionRows, connectionsSentence, notComparable, sharedDraftReason } from "../src/lib/connections.ts";
+import { connectionRows, connectionsSentence, notComparable, rowsByLinks, sharedDraftReason } from "../src/lib/connections.ts";
 import { DAY_TYPES } from "../src/lib/labels.ts";
 import { lengthStep } from "../src/lib/longest.ts";
 import { leadDay, splitRows, turnsRound, type ListRow } from "../src/lib/rows.ts";
@@ -119,10 +119,13 @@ test("stop rows carry the old name, what is gone and what is new", () => {
   assert.deepEqual([open[0]?.state, open[0]?.nothing.new], [null, "nicht im Entwurf"]);
 });
 
-function connection(name: string, week: Week, status: Destination["status"] = "kept"): Destination[] {
+const NO_LINKS: Week = [[0, 0], [0, 0], [0, 0]];
+
+function connection(name: string, week: Week, status: Destination["status"] = "kept", links: Week = NO_LINKS): Destination[] {
   return week.map(([old, now], position) => {
-    const side = (trips: number) => ({ dates_served: trips > 0 ? 100 : 0, dates_total: 100, trips: Math.round(trips * 100) });
-    return { place: { kind: "municipality", id: name, name }, day_type: DAY_TYPES[position]!, old: side(old), new: side(now), status, evidence: "e" } as unknown as Destination;
+    const side = (trips: number, linked: number) => ({ dates_served: trips > 0 ? 100 : 0, dates_total: 100, trips: Math.round(trips * 100), linked_trips: Math.round(linked * 100) });
+    const [before, after] = links[position]!;
+    return { place: { kind: "municipality", id: name, name }, day_type: DAY_TYPES[position]!, old: side(old, before), new: side(now, after), status, evidence: "e" } as unknown as Destination;
   });
 }
 
@@ -142,9 +145,70 @@ test("the sentence counts places gone or new on every day type and names the lar
   assert.equal(connectionsSentence(connected(connection("D", [[9, 8.1], [9, 9], [9, 9]]))), "");
   assert.equal(connectionsSentence(connected(connection("D", [[9, 9], [9, 4], [9, 9]]))), "Weniger direkte Fahrten nach D: am Samstag 4 statt 9.");
   assert.equal(connectionsSentence(connected(connection("A", gone, "lost").slice(0, 1))), "");
-  const rare: [number, number][] = [[0.4, 0], [0.9, 0], [0.1, 0]];
+  const rare: Week = [[0.4, 0], [0.9, 0], [0.1, 0]];
   assert.equal(connectionsSentence(connected(connection("Einmal im Jahr", rare, "lost"), connection("A", gone, "lost"))), "Eine Gemeinde ist nicht mehr ohne Umsteigen erreichbar.");
   assert.equal(connectionsSentence({ ...file(9007, "open"), direct_destinations: connection("A", gone, "lost") }), "");
+});
+
+test("a place that almost nobody reaches directly any more is named before a larger loss elsewhere", () => {
+  const rorschach = connection("Rorschach", [[142, 123], [9, 9], [9, 9]]);
+  const gossau = connection("Gossau", [[18.3, 0.4], [19.9, 2], [18, 0.1]]);
+  const wil = connection("Wil", [[5, 4], [3, 0.2], [9, 9]]);
+  assert.equal(connectionsSentence(connected(rorschach, gossau)), "Fast keine direkten Fahrten mehr nach Gossau: 0.4 statt 18.3 pro Tag. Weniger direkte Fahrten nach Rorschach: 123 statt 142 pro Tag.");
+  assert.equal(connectionsSentence(connected(gossau, wil)), "Fast keine direkten Fahrten mehr nach Gossau: 0.4 statt 18.3 pro Tag. Ebenso nach einer weiteren Gemeinde.");
+  assert.equal(connectionsSentence(connected(wil)), "Fast keine direkten Fahrten mehr nach Wil: am Samstag 0.2 statt 3.");
+  assert.equal(connectionsSentence(connected(connection("Spiez", [[1, 0.9], [1, 0.5], [1, 1]]))), "");
+  assert.equal(connectionsSentence(connected(connection("Thun", [[1, 0.9], [9, 5], [1, 1]]))), "Weniger direkte Fahrten nach Thun: am Samstag 5 statt 9.");
+});
+
+test("places with the same numbers share one sentence", () => {
+  const same = (name: string) => connection(name, [[41, 38], [9, 9], [9, 9]]);
+  assert.equal(connectionsSentence(connected(same("Stäfa"), same("Männedorf"))), "Weniger direkte Fahrten nach Männedorf und Stäfa: 38 statt 41 pro Tag.");
+  assert.equal(connectionsSentence(connected(same("C"), same("A"), same("B"), connection("D", [[41, 39], [9, 9], [9, 9]]))), "Weniger direkte Fahrten nach A und 2 weiteren Gemeinden: 38 statt 41 pro Tag.");
+});
+
+test("a change that comes only from links is no change, and a through train that got two numbers is none either", () => {
+  const more = connection("Gachnang", [[8, 14.2], [7, 7], [7, 7]], "kept", [[0, 5.7], [0, 0], [0, 0]]);
+  const split = connection("Zofingen", [[20, 20], [9, 9], [9, 9]], "kept", [[0, 20], [0, 0], [0, 0]]);
+  const turned = connection("Baden", [[20, 22], [9, 9], [9, 9]], "kept", [[0, 5], [0, 0], [0, 0]]);
+  const real = connection("Köniz", [[297, 74], [9, 9], [9, 9]], "kept", [[10, 0], [0, 0], [0, 0]]);
+  const both = connection("Brugg", [[8, 14], [20, 10], [9, 9]], "kept", [[0, 6], [0, 0], [0, 0]]);
+  const all = connected(more, split, turned, real, both);
+  assert.deepEqual(names(rowsByLinks(all)), ["Baden", "Gachnang"]);
+  assert.deepEqual(names(splitRows(connectionRows(all)).fewer), ["Köniz", "Brugg"]);
+  assert.deepEqual(names(splitRows(connectionRows(all)).more), []);
+  assert.deepEqual(names(splitRows(connectionRows(all)).others), ["Zofingen"]);
+  assert.deepEqual(connectionRows(all).find(({ name }) => name === "Brugg")?.days.map(({ comparable }) => comparable), [false, true, true]);
+  assert.equal(connectionsSentence(connected(connection("X", [[14, 8], [9, 9], [9, 9]], "kept", [[6, 0], [0, 0], [0, 0]]))), "");
+});
+
+const leads = (rows: StopDepartures[][], ...places: Destination[][]) => mainStatement({ ...file(9011), direct_destinations: places.flat() }, stops(...rows));
+
+test("a place leads if it loses more direct trips than any stop loses departures", () => {
+  const station = stop(1, "Bahnhof", [[705, 704], [9, 9], [5, 5]]);
+  const koeniz = connection("Köniz", [[296.8, 74.1], [9, 9], [9, 9]]);
+  assert.deepEqual(leads([station], koeniz), {
+    headline: "Nach Köniz: 222.7\u00a0direkte Fahrten weniger pro Tag",
+    sentence: "Von Montag bis Freitag sind es 74.1 statt 296.8. In ganz Grosshalten sind es 123 statt 121 Abfahrten.",
+    places: ["Köniz"],
+  });
+  assert.match(leads([stop(1, "Bahnhof", [[705, 400], [9, 9], [5, 5]])], koeniz).headline, /^Bahnhof: 305/);
+  assert.match(leads([station], connection("Köniz", [[74, 297], [9, 9], [9, 9]])).headline, /^Bahnhof: 1\u00a0Abfahrt weniger/);
+  assert.equal(connectionsSentence(connected(koeniz), ["Köniz"]), "");
+});
+
+test("a place leads a gain as it leads a loss, and without any change at a stop", () => {
+  const zofingen = (name: string) => connection(name, [[11, 27], [7, 7], [7, 7]]);
+  assert.equal(leads([stop(1, "Post", [[43.8, 45.8], [9, 9], [5, 5]])], zofingen("Zofingen"), zofingen("Wikon")).headline, "Nach Wikon und Zofingen: 16\u00a0direkte Fahrten mehr pro Tag");
+  const still = stop(1, "Post", [[20, 20], [9, 9], [5, 5]]);
+  assert.deepEqual(leads([still], connection("Wil", [[9, 9], [4, 3], [9, 9]]), connection("Brugg", [[9, 30], [9, 9], [9, 9]])), {
+    headline: "Nach Wil: am Samstag 1\u00a0direkte Fahrt weniger",
+    sentence: "Am Samstag sind es 3 statt 4. In ganz Grosshalten sind es 55 statt 45 Abfahrten.",
+    places: ["Wil"],
+  });
+  assert.equal(leads([still], connection("Wil", [[18, 0], [9, 9], [9, 9]], "kept")).sentence?.split(" In ganz")[0], "Von Montag bis Freitag fährt dorthin nichts mehr direkt, 2026 waren es 18.");
+  assert.equal(leads([still], connection("Wil", [[0, 2], [9, 9], [9, 9]], "kept")).sentence?.split(" In ganz")[0], "Von Montag bis Freitag fuhr 2026 nichts direkt dorthin.");
+  assert.match(leads([still], connection("Wil", [[8, 14], [9, 9], [9, 9]], "kept", [[0, 6], [0, 0], [0, 0]])).headline, /^Von Montag bis Freitag 2\u00a0Abfahrten mehr/);
 });
 
 test("a place without a day that can be compared stands only under its reason, in a draft in the list", () => {

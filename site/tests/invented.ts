@@ -107,15 +107,15 @@ function event(id: string, type: ChangeEvent["type"], times: { old?: number; new
   };
 }
 
-function destination(name: string, id: number, day: DayType, status: Destination["status"], [old, now]: [number, number], confirmation: Confirmation = "final", reason?: Reason): Destination {
+function destination(name: string, id: number, day: DayType, status: Destination["status"], [old, now]: [number, number], confirmation: Confirmation = "final", reason?: Reason, linked: [number, number] = [0, 0]): Destination {
   const total = DATES[day];
-  const served = (trips: number) => ({ dates_served: trips > 0 ? total : 0, dates_total: total, trips: trips * total });
+  const served = (trips: number, overLinks: number) => ({ dates_served: trips > 0 ? total : 0, dates_total: total, trips: trips * total, linked_trips: overLinks * total });
   const result = {
     place: { kind: "municipality", id: `bfs:${id}`, name },
     scope: "inside",
     day_type: day,
-    old: served(old),
-    new: served(now),
+    old: served(old, linked[0]),
+    new: served(now, linked[1]),
     status,
     confirmation,
     ...(reason ? { reason } : {}),
@@ -218,6 +218,7 @@ const PLANS: Plan[] = [
       destination("Neuheim am Test", 9902, "weekday", "gained", [0, 5]),
       destination("Offenbach am Test", 9903, "saturday", "not_comparable", [4, 0], "final", "link_only_in_one_feed"),
       ...everyDay("Gleichwil", 9904, "kept", pairs([10, 10], [8, 8], [6, 6])),
+      destination("Weiterfahrt", 9905, "weekday", "kept", [8, 14], "final", undefined, [0, 6]),
     ],
     unexplained: 1,
     numbers: { old: ["998", "999", "999"], new: ["N7", "999", "999"] },

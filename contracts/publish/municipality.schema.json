@@ -525,11 +525,12 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["dates_served", "dates_total", "trips"],
+          "required": ["dates_served", "dates_total", "trips", "linked_trips"],
           "properties": {
             "dates_served": {"type": "integer", "minimum": 0},
             "dates_total": {"type": "integer", "minimum": 1},
-            "trips": {"type": "integer", "minimum": 0}
+            "trips": {"type": "integer", "minimum": 0},
+            "linked_trips": {"type": "integer", "minimum": 0}
           },
           "if": {"properties": {"dates_served": {"const": 0}}},
           "then": {"properties": {"trips": {"const": 0}}},

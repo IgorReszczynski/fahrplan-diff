@@ -90,6 +90,7 @@ export interface Trips {
   dates_served: number;
   dates_total: number;
   trips: number;
+  linked_trips: number;
 }
 
 export interface Destination {

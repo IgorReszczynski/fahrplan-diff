@@ -97,6 +97,7 @@ const BROKEN: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
   ],
   "a stop with two names": [/hat zwei Namen/, (files) => (files.get(`${FOLDER.final}/9011.departures.json`).by_stop[0].name = "Anders")],
   "a direct connection without its trips": [/9001\.json: verletzt das Schema bei \/direct_destinations\/0\/old/, (files) => delete files.get(`${FINAL}.json`).direct_destinations[0].old.trips],
+  "more linked trips than trips": [/von \d+ direkten Fahrten über eine Verbindung/, (files) => (files.get(`${FINAL}.json`).direct_destinations[0].old.linked_trips = 999_999)],
   "fewer trips than dates": [/direkte Fahrten an 250 Tagen/, (files) => (files.get(`${FINAL}.json`).direct_destinations[0].old.trips = 3)],
   "direct trips without a source row": [/direkte Fahrten ohne Beleg/, (files) => (files.get(EVIDENCE).evidence["to:9900:weekday"].new = [])],
   "missing evidence file": [/evidence.9001\.json: nicht lesbar/, (files) => files.delete(EVIDENCE)],

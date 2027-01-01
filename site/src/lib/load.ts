@@ -122,6 +122,7 @@ function checkConnections(path: string, file: MunicipalityFile, document: Eviden
       if (!value) continue;
       const name = `${place.name}, ${day_type}, ${side}`;
       demand(value.trips >= value.dates_served && (value.trips > 0) === (value.dates_served > 0), path, `${name}: ${value.trips} direkte Fahrten an ${value.dates_served} Tagen`);
+      demand(value.linked_trips <= value.trips, path, `${name}: ${value.linked_trips} von ${value.trips} direkten Fahrten über eine Verbindung`);
       demand(value.trips === 0 || (document.evidence[evidence]?.[side].length ?? 0) > 0, path, `${name}: direkte Fahrten ohne Beleg`);
     }
   }
