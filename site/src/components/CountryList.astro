@@ -1,42 +1,26 @@
 ---
 import { CANTON } from "../lib/labels.ts";
 import { natural } from "../lib/format.ts";
-import { country, site } from "../lib/site.ts";
+import { country } from "../lib/site.ts";
 
-const pages = new Map(site.municipalities.map(({ entry }) => [entry.bfs_nr, entry]));
-const withPage = [...pages.values()].sort((a, b) => natural(a.name, b.name));
 const cantons = country.map.cantons
   .map(({ code }) => ({
+    code,
     name: CANTON[code],
     municipalities: country.map.municipalities.filter((one) => one.canton === code).sort((a, b) => natural(a.name, b.name)),
   }))
   .sort((a, b) => natural(a.name, b.name));
-const former = (entry: (typeof withPage)[number]) => [...new Set(entry.former.map(({ name }) => name).filter((name) => name !== entry.name))];
 ---
 
-<section class="all">
-  <h2>Gemeinden mit einer ganzen Seite</h2>
-  <ul>
-    {
-      withPage.map((entry) => (
-        <li>
-          <a href={`/g/${entry.bfs_nr}/`}>{entry.name}</a>
-          <span class="small">{CANTON[entry.canton]}</span>
-          {former(entry).length > 0 && <span class="small former">früher auch {former(entry).join(", ")}</span>}
-        </li>
-      ))
-    }
-  </ul>
-</section>
 <section class="cantons">
-  <h2>Alle Gemeinden nach Kanton</h2>
+  <h2 tabindex="-1">Gemeinden nach Kanton</h2>
   {
-    cantons.map(({ name, municipalities }) => (
-      <details>
+    cantons.map(({ code, name, municipalities }) => (
+      <details data-canton={code}>
         <summary>{name}</summary>
         <ul>
           {municipalities.map((one) => (
-            <li>{pages.has(one.bfs_nr) ? <a href={`/g/${one.bfs_nr}/`}>{one.name}</a> : one.name}</li>
+            <li>{one.name}</li>
           ))}
         </ul>
       </details>

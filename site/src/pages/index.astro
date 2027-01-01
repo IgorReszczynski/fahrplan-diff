@@ -1,6 +1,5 @@
 ---
 import Base from "../layouts/Base.astro";
-import CountryList from "../components/CountryList.astro";
 import Map from "../components/Map.astro";
 import { country } from "../lib/site.ts";
 
@@ -10,18 +9,12 @@ const { old, new: now } = country.map.timetables;
 <Base
   title={`Fahrplan-Diff: wo der Fahrplan ${now.timetable_year} etwas ändert`}
   description={`Fahrplan ${old.timetable_year} und ${now.timetable_year} im Vergleich, Haltestelle für Haltestelle auf einer Karte der Schweiz.`}
-  wide
+  onlyMap
 >
   <Fragment slot="head">
     <link rel="preload" href="/karte/stops.json" as="fetch" crossorigin />
     <link rel="preload" href="/karte/borders.topojson" as="fetch" crossorigin />
   </Fragment>
-  <h1 class="statement">Wo ändert der Fahrplan&nbsp;{now.timetable_year} etwas?</h1>
-  <p class="sentence map-sentence">
-    Jeder Punkt ist eine Haltestelle. <span class="sign ring" aria-hidden="true"></span>Ring: weniger Abfahrten als {old.timetable_year}. <span
-      class="sign disc"
-      aria-hidden="true"></span>Scheibe: mehr. Je grösser, desto mehr Abfahrten pro Tag.
-  </p>
+  <h1 class="hidden">Fahrplan-Diff: wo der Fahrplan {now.timetable_year} etwas ändert</h1>
   <Map />
-  <CountryList />
 </Base>

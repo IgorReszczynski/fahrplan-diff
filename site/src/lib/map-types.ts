@@ -29,7 +29,13 @@ export interface MapFile {
   comparison_id: string;
   timetables: Record<Side, MapFeed>;
   boundaries: { edition: string; credit: string };
+  sources: { id: string; attribution: string; url: string; terms_url: string }[];
+  checked_by_hand: number;
   near_m: number;
+  lines_differ: PerDay<number>;
+  no_normal_day: PerDay<number>;
+  incomplete: { operator: string; side: Side; first: string; last: string }[];
+  links_left_out: Record<Side, number>;
   extent: Box;
   uneven: PerDay<number>;
   cantons: { code: Canton; name: string; bbox: Box }[];
@@ -44,6 +50,7 @@ export interface StopColumns {
   new: PerDay<number[]>;
   moved: PerDay<number[]>;
   uneven: PerDay<number[]>;
+  incomplete: number[];
 }
 
 export interface Move extends PerDay<number> {
@@ -55,6 +62,9 @@ export interface StopLine {
   name: string;
   operator: string;
   operator_old?: string;
+  name_old?: string;
+  uncertain?: true;
+  incomplete?: Side;
   old: PerDay<number>;
   new: PerDay<number>;
   moved_to?: Move[];
@@ -66,6 +76,7 @@ export interface CantonStop {
   stop_number: number | string;
   name: string;
   name_old?: string;
+  lines_differ?: DayType[];
   year?: Partial<PerDay<[number, number]>>;
   lines: StopLine[];
 }
@@ -97,6 +108,10 @@ export interface PlaceLine {
   name: string;
   operator: string;
   mode: Mode;
+  name_old?: string;
+  operator_old?: string;
+  uncertain?: true;
+  incomplete?: Side;
 }
 
 export interface Pattern {

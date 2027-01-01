@@ -175,7 +175,7 @@ export class Place {
     const allDay = filters.from % HOURS === filters.to % HOURS;
 
     for (const { side, line, calls, minutes, board, no_alight, linked_from, departures } of patterns) {
-      const { name, mode } = this.file.lines[line]!;
+      const { name, mode, incomplete } = this.file.lines[line]!;
       if ((filters.line !== null && filters.line !== name) || (filters.mode !== null && filters.mode !== mode)) continue;
       const entries = board.toSorted((a, b) => a - b).filter((at) => filters.stop === null || this.name(calls[at]!) === filters.stop);
       if (entries.length === 0) continue;
@@ -190,13 +190,13 @@ export class Place {
           const stop = calls[at]!;
           const overLink = linked_from !== undefined && at > linked_from;
           const key = Math.min(calls[at - 1]!, stop) * size + Math.max(calls[at - 1]!, stop);
-          const way = (overLink && at <= firstAfterLink) || at > lastSure ? UNSURE : DIRECT;
+          const way = (overLink && at <= firstAfterLink) || at > lastSure || incomplete ? UNSURE : DIRECT;
           const segment = segments.get(key);
           if (!segment) segments.set(key, { old: 0, new: 0, [side]: way });
           else if (segment[side] < way) segment[side] = way;
           if (closed.has(at)) continue;
           if (!open.some((entry) => entry < at && calls[entry] !== stop)) continue;
-          const reach = overLink && !open.some((entry) => entry < at && entry >= linked_from && calls[entry] !== stop) ? UNSURE : DIRECT;
+          const reach = incomplete || (overLink && !open.some((entry) => entry < at && entry >= linked_from && calls[entry] !== stop)) ? UNSURE : DIRECT;
           if (reached[stop] === 0) touched.push(stop);
           reached[stop] = Math.max(reached[stop]!, reach);
         }
