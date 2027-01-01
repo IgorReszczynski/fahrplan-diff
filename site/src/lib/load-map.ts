@@ -14,8 +14,8 @@ import { leavingMinutes } from "./direct.ts";
 import { DAY_TYPES } from "./labels.ts";
 import type { Box, CantonFile, CantonStop, Geometry, MapFile, MapStops, PlaceFile, SearchFile, StopColumns, Topology } from "./map-types.ts";
 import { LEFT_OUT, countsByMunicipality, isMark, changeAt } from "./marks.ts";
-import { sectionOf, sectionsWithGaps, type LinkFile, type NetworkIndex, type RoadFile, type SectionFile, type TrackFile } from "./network.ts";
-import { withPeriods } from "./period.ts";
+import { cableCars, sectionOf, sectionsWithGaps, type LinkFile, type NetworkIndex, type RoadFile, type SectionFile, type TrackFile } from "./network.ts";
+import { isDated, withPeriods } from "./period.ts";
 import { DataError, ajv, demand, read } from "./read.ts";
 import { MOST_LETTERS } from "./search.ts";
 import { arcsOf, type Line } from "./topology.ts";
@@ -29,6 +29,7 @@ export interface MapData {
   rail: SectionFile;
   tracks: TrackFile;
   network: NetworkIndex;
+  cableCars: ReturnType<typeof cableCars>;
 }
 
 const SAME_SEASON_DAYS = 21;
@@ -121,12 +122,15 @@ function checkPeriods(path: string, { i, name, period = {} }: CantonStop, stops:
     demand(change !== 0, path, `${where}: ein Zeitraum ohne Änderung`);
     const [dates, all] = found.holds;
     demand(dates <= all, path, `${where}: die Änderung gilt an ${dates} von ${all} Tagen`);
-    if (!("side" in found)) {
+    if (!isDated(found)) {
       demand(dates < all, path, `${where}: die Änderung gilt an allen Tagen und hat trotzdem einen Eintrag`);
       continue;
     }
     const [first, last] = "pause" in found ? found.pause : [found.from, found.to];
     demand(first === null || last === null || first <= last, path, `${where}: ${first} liegt nach ${last}`);
+    const [before, after] = "pause" in found ? [found.holds_until, found.holds_from] : [found.outside_until, found.outside_from];
+    demand(before === null || before < first!, path, `${where}: ${before} liegt nicht vor ${first}`);
+    demand(after === null || after > last!, path, `${where}: ${after} liegt nicht nach ${last}`);
     const moved = stops.moved[dayType][i]!;
     const without = found.side === "new" ? stops.old[dayType][i]! + moved : stops.new[dayType][i]! - moved;
     demand(2 * Math.abs(found.outside - without) < Math.abs(change), path, `${where}: ausserhalb fahren ${found.outside}, das passt nicht zu ${without}`);
@@ -156,6 +160,7 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): { names: 
         if (stop[kind]) leftOut[kind].add(i);
         for (const { old, new: now } of stop[kind] ?? []) demand(Boolean(old) || Boolean(now), path, `${name}: ein Eintrag in ${kind} fährt in keinem Jahr`);
       }
+      for (const { old, new: now, reasons } of stop.not_compared ?? []) demand(!reasons.includes("one_year") || old !== now, path, `${name}: steht in beiden Dateien, der Grund nennt nur eine`);
       for (const line of lines) {
         for (const move of [...(line.moved_to ?? []), ...(line.moved_from ?? [])]) {
           demand(move.i < stops.x.length, path, `${name}, ${line.name}: die Haltestelle ${move.i} fehlt in stops.json`);
@@ -198,7 +203,7 @@ function endsOf(path: Line): [[number, number], [number, number]] {
   return [[path[0]!, path[1]!], [sum(0), sum(1)]];
 }
 
-function checkNetwork(root: string, map: MapFile, stops: StopColumns): Pick<MapData, "rail" | "tracks" | "network"> {
+function checkNetwork(root: string, map: MapFile, stops: StopColumns): Pick<MapData, "rail" | "tracks" | "network" | "cableCars"> {
   const at = (name: string) => join(root, "network", name);
   const names = ["rail", ...map.cantons.map(({ code }) => code).sort()];
   const pathOf = (name: string) => at(name === "rail" ? "rail.json" : `local/${name}.json`);
@@ -211,6 +216,8 @@ function checkNetwork(root: string, map: MapFile, stops: StopColumns): Pick<MapD
     const columns = [kind, straight, ...(["old", "new", "uneven"] as const).flatMap((column) => DAY_TYPES.map((dayType) => sections[column][dayType]))];
     demand(columns.every(({ length }) => length === path.length), pathOf(name), `eine Spalte hat nicht ${path.length} Werte`);
     demand(path.every(({ length }) => length % 2 === 0), pathOf(name), "ein Abschnitt hat eine halbe Koordinate");
+    const unknown = (at: number) => (["old", "new"] as const).flatMap((side) => DAY_TYPES.map((dayType) => sections[side][dayType][at] === null));
+    demand(kind.every((one, at) => new Set(unknown(at)).size === 1 && (one === "cable" || !unknown(at)[0])), pathOf(name), "ein Abschnitt hat nur einen Teil seiner Zahlen");
     demand(kind.every((one) => (one === "rail") === (name === "rail")), pathOf(name), "Bahn und Nahverkehr sind vermischt");
     next += path.length;
     for (const one of path) ends.push(endsOf(one));
@@ -230,7 +237,7 @@ function checkNetwork(root: string, map: MapFile, stops: StopColumns): Pick<MapD
     }
   }
   for (const { code } of map.cantons) read<RoadFile>(at(`roads/${code}.json`), validators.roads);
-  return { rail: files.get("rail")!, tracks: read<TrackFile>(at("tracks.json"), validators.tracks), network: { firsts: Object.fromEntries([...files].map(([name, { first }]) => [name, first])), gaps: sectionsWithGaps([...links.values()], stops.incomplete) } };
+  return { rail: files.get("rail")!, tracks: read<TrackFile>(at("tracks.json"), validators.tracks), network: { firsts: Object.fromEntries([...files].map(([name, { first }]) => [name, first])), gaps: sectionsWithGaps([...links.values()], stops.incomplete) }, cableCars: cableCars([...files.values()], [...links.values()]) };
 }
 
 function daysApart(old: string, now: string): number {
@@ -263,14 +270,14 @@ function checkPlace(path: string, bfs: number, stops: StopColumns, place: PlaceF
     demand(lines.every((line) => line < place.lines.length), path, `moved: eine Linie fehlt`);
   }
   place.patterns.forEach((pattern, position) => {
-    const { calls, minutes, line, board, no_alight = [], linked_from = 0, wait = [] } = pattern;
+    const { calls, minutes, line, board, no_alight = [], linked_from = 0, line_at = [], wait = [] } = pattern;
     const name = `Fahrtmuster ${position}`;
-    demand(line < place.lines.length, path, `${name}: die Linie ${line} fehlt`);
+    demand([line, ...line_at.map(([, one]) => one)].every((one) => one < place.lines.length), path, `${name}: eine Linie fehlt`);
     demand(calls.every((call) => call < place.stops.length), path, `${name}: eine Haltestelle fehlt in stops`);
     demand(minutes.length === calls.length, path, `${name}: ${minutes.length} Zeiten für ${calls.length} Halte`);
     const leaving = leavingMinutes(pattern);
     demand(minutes.every((minute, at) => at === 0 || minute >= leaving[at - 1]!), path, `${name}: die Zeiten laufen rückwärts`);
-    demand([...board, ...no_alight, linked_from, ...wait.map(([at]) => at)].every((at) => at < calls.length), path, `${name}: eine Angabe nennt einen Halt, den es nicht gibt`);
+    demand([...board, ...no_alight, linked_from, ...line_at.map(([at]) => at), ...wait.map(([at]) => at)].every((at) => at < calls.length), path, `${name}: eine Angabe nennt einen Halt, den es nicht gibt`);
     demand(board.every((at) => place.stops[calls[at]!]![2] === bfs), path, `${name}: ein Einstieg liegt ausserhalb der Gemeinde`);
   });
 }

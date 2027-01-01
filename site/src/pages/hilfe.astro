@@ -5,7 +5,7 @@ import { gapText } from "../lib/gaps.ts";
 import { LARGE_FROM, MIDDLE_FROM } from "../lib/marks.ts";
 import { AUDIT, ISSUES, country } from "../lib/site.ts";
 
-const { map } = country;
+const { map, cableCars } = country;
 const { old, new: now } = map.timetables;
 const partly = Object.values(country.stops.partly).some((column) => column.includes(1));
 ---
@@ -14,10 +14,10 @@ const partly = Object.values(country.stops.partly).some((column) => column.inclu
   <h1 class="page-title">So ist die Karte gemacht</h1>
   <section class="text">
     <h2>So lesen Sie die Karte</h2>
-    <p>Jede Linie ist ein Gleis oder eine Strasse. Je breiter sie ist, desto mehr Fahrten gibt es dort pro Tag. Die Farbe zeigt, was sich ändert: Orange heisst, {now.timetable_year} sind es weniger Fahrten als {old.timetable_year}. Blau heisst, es sind mehr. Je breiter die Farbe, desto grösser der Unterschied. Nur grau heisst: gleich viele, oder wir können es nicht sicher vergleichen. Ganz dünn sind Gleise ohne Fahrten und Seilbahnen, denn die sind noch nicht verglichen.</p>
+    <p>Jede Linie ist ein Gleis oder eine Strasse. Je breiter sie ist, desto mehr Fahrten gibt es dort pro Tag. Die Farbe zeigt, was sich ändert: Orange heisst, {now.timetable_year} sind es weniger Fahrten als {old.timetable_year}. Blau heisst, es sind mehr. Je breiter die Farbe, desto grösser der Unterschied. Nur grau heisst: gleich viele, oder wir können es nicht sicher vergleichen. Ganz dünn sind Gleise ohne Fahrten und Seilbahnen, die wir nicht vergleichen.</p>
     <p>Der Weg zwischen zwei Halten ist berechnet, nicht vom Fahrplan geliefert. Gestrichelt: kein plausibler Weg gefunden. ©swisstopo</p>
     <p>In einer Gemeinde ist jeder Punkt eine Haltestelle. Ein Minus in Orange heisst: {now.timetable_year} gibt es dort weniger Abfahrten als {old.timetable_year}. Ein Plus in Blau heisst: Es sind mehr. Das Zeichen hat drei Grössen: bis 9, ab {MIDDLE_FROM} und ab {LARGE_FROM} Abfahrten Unterschied. Wo es eng ist, steht nur die grösste Änderung, die anderen erscheinen beim Zoomen.</p>
-    {partly && <p>Ein Ring statt einer vollen Scheibe heisst: Die Änderung gilt nicht das ganze Jahr. Bei der Haltestelle steht, von wann bis wann, oder an wie vielen Tagen. "Sonst" nennt die übliche Zahl an den anderen Tagen. Den Grund nennt der Fahrplan nicht.</p>}
+    {partly && <p>Ein Ring statt einer vollen Scheibe heisst: Die Änderung gilt nur ab oder bis zu einem Datum, und das Datum steht bei der Haltestelle.</p>}
     <p>"Verbindungen ab hier" zeigt nur die direkten Verbindungen einer Gemeinde, mit denselben Farben. Bei einer Haltestelle erscheinen sie sofort.</p>
     <p>Steht bei einer Linie "alle 7–8 Min.", ist das der übliche Abstand zwischen zwei Abfahrten in den Stunden von 6 bis 20 Uhr. Fährt sie nicht in jeder dieser Stunden, steht dort die Zahl der Fahrten.</p>
     <p>Verbindungen mit Umsteigen sind nicht enthalten.</p>
@@ -27,7 +27,7 @@ const partly = Object.values(country.stops.partly).some((column) => column.inclu
     <p>Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Saisonale Fahrten und Feiertage können fehlen. Ein Unterschied zählt erst ab einer Abfahrt pro Tag.</p>
     <p>{number(map.uneven.weekday)} Haltestellen fahren von Montag bis Freitag nicht an allen Tagen gleich. Sie sind graue Punkte.</p>
     {map.incomplete_operators.length > 0 && <p>{gapText(map, map.incomplete_operators)} Haltestellen dieser Linien sind graue Punkte.</p>}
-    <p>Seilbahnen und Standseilbahnen sind noch nicht verglichen. Rufbusse, die nur auf Bestellung fahren, zählen nicht mit. Eine Haltestelle, an der sonst nichts fährt, ist ein grauer Punkt.{!partly && " Ist eine Strecke wegen Bauarbeiten gesperrt, kann das wie ein Rückgang aussehen, denn die Daten der Sperre zeigt die Karte noch nicht. Ein Beispiel ist Zürich Seebach: Dort hält von Mitte März bis zum 19. Oktober 2027 kein Zug."}</p>
+    <p>Seilbahnen und Standseilbahnen: {number(cableCars.compared)} sind verglichen, {number(cableCars.not_compared)} nicht, weil die beiden Dateien sie verschieden beschreiben. Den Grund nennt die Haltestelle. Rufbusse, die nur auf Bestellung fahren, zählen nicht mit. Eine Haltestelle, an der sonst nichts fährt, ist ein grauer Punkt.</p>
     <p>Nennt nur ein Fahrplan, dass eine Fahrt ohne Umsteigen weitergeht, wissen wir nicht, ob sich wirklich etwas ändert. Solche Verbindungen bleiben grau.</p>
     <p>Warum ein Fahrplan ändert, steht nicht in den Daten. Auch Verspätungen und Ausfälle sind nicht enthalten.</p>
     <p>Diese Karte ist eine Vorschau. Fehler sind möglich. <a href={AUDIT}>Die Prüfung der Daten</a> (auf Englisch, bei GitHub)</p>

@@ -1,7 +1,7 @@
 import { DAY_TYPES } from "./labels.ts";
 import type { Pattern, PlaceFile } from "./map-types.ts";
 
-export const PACKED_AS = 1;
+export const PACKED_AS = 2;
 
 type Sparse<T> = [position: number, value: T][];
 
@@ -20,6 +20,7 @@ export interface PackedPlace extends Omit<PlaceFile, "patterns"> {
     runs: [number[], number[], number[]];
     no_alight: Sparse<number[]>;
     linked_from: Sparse<number>;
+    line_at: Sparse<[number, number][]>;
     wait: Sparse<[number, number][]>;
   };
 }
@@ -64,6 +65,7 @@ export function pack({ patterns, ...rest }: PlaceFile): PackedPlace {
     runs: DAY_TYPES.map((dayType) => patterns.map(({ departures }) => runs.number(steps(departures[dayType])))) as [number[], number[], number[]],
     no_alight: sparse(patterns, ({ no_alight }) => no_alight),
     linked_from: sparse(patterns, ({ linked_from }) => linked_from),
+    line_at: sparse(patterns, ({ line_at }) => line_at),
     wait: sparse(patterns, ({ wait }) => wait),
   };
   return { packed: PACKED_AS, ...rest, ways: ways.lists, times: times.lists, boards: boards.lists, runs: runs.lists, patterns: columns };
@@ -84,6 +86,7 @@ export function unpack({ packed, ways, times, boards, runs, patterns: columns, .
   }));
   for (const [at, value] of columns.no_alight) patterns[at]!.no_alight = value;
   for (const [at, value] of columns.linked_from) patterns[at]!.linked_from = value;
+  for (const [at, value] of columns.line_at) patterns[at]!.line_at = value;
   for (const [at, value] of columns.wait) patterns[at]!.wait = value;
   return { ...rest, patterns };
 }

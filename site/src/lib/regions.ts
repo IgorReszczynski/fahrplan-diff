@@ -146,13 +146,13 @@ export function isLeftOut({ counted, missing, not_compared, on_demand }: Summary
 
 export function stateText({ missing, not_compared, on_demand }: Pick<Summary, "missing" | LeftOut>): string {
   if (missing > 0) return "nicht vergleichbar";
-  if (not_compared > 0) return "noch nicht verglichen";
+  if (not_compared > 0) return "nicht verglichen";
   return on_demand > 0 ? "nur auf Bestellung" : "keine Abfahrten";
 }
 
 export function leftOutLines({ not_compared, on_demand }: Pick<Summary, LeftOut>): string[] {
   const stops = (amount: number) => `${number(amount)} ${amount === 1 ? "Haltestelle" : "Haltestellen"}`;
-  return [...(not_compared > 0 ? [`${stops(not_compared)} noch nicht verglichen`] : []), ...(on_demand > 0 ? [`${stops(on_demand)} nur auf Bestellung, nicht mitgezählt`] : [])];
+  return [...(not_compared > 0 ? [`${stops(not_compared)} nicht verglichen`] : []), ...(on_demand > 0 ? [`${stops(on_demand)} nur auf Bestellung, nicht mitgezählt`] : [])];
 }
 
 function oneDecimal(value: number): string {

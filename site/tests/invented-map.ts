@@ -385,12 +385,12 @@ export function inventedMap(): Map<string, unknown> {
 }
 
 const PERIODS: Record<string, Partial<PerDay<Period>>> = {
-  "Testwil, Post": { weekday: { holds: [150, 250], side: "new", from: "2027-03-15", to: "2027-10-19", outside: 38 } },
-  "Testwil, Kirche": { weekday: { holds: [190, 250], side: "old", from: null, to: "2026-09-25", outside: 29 } },
+  "Testwil, Post": { weekday: { holds: [150, 250], side: "new", from: "2027-03-15", to: "2027-10-19", outside_until: "2027-03-12", outside_from: "2027-10-20", outside: 38 } },
+  "Testwil, Kirche": { weekday: { holds: [190, 250], side: "old", from: null, to: "2026-09-25", outside_until: null, outside_from: "2026-09-28", outside: 29 } },
   "Gleichwil, Ende": { weekday: { holds: [160, 250] } },
-  "Weitwil, Dorf": { saturday: { holds: [37, 52], side: "new", from: "2027-04-03", to: null, outside: 2 } },
+  "Weitwil, Dorf": { weekday: { holds: [200, 250] }, saturday: { holds: [37, 52], side: "new", from: "2027-04-03", to: null, outside_until: "2027-03-27", outside_from: null, outside: 2 } },
 };
-export const PARTLY = { weekday: ["Testwil, Post", "Testwil, Kirche", "Gleichwil, Ende"], saturday: ["Weitwil, Dorf"], sunday: [] };
+export const PARTLY = { weekday: ["Testwil, Post", "Testwil, Kirche"], saturday: ["Weitwil, Dorf"], sunday: [] };
 
 export function withDates(files = inventedMap()): Map<string, unknown> {
   for (const [name, content] of files) {
@@ -431,12 +431,12 @@ export function withLeftOut(): Map<string, unknown> {
   files.set(canton("GR"), {
     stops: [
       ...grisons.stops,
-      { i: cable, stop_number: 9900000 + cable, name: "Ohnehalt, Talstation", lines: [], not_compared: [{ mode: "cable", old: true, new: true }] },
+      { i: cable, stop_number: 9900000 + cable, name: "Ohnehalt, Talstation", lines: [], not_compared: [{ mode: "cable", old: true, new: true, reasons: ["season"] }] },
       { i: onDemand, stop_number: 9900000 + onDemand, name: "Ohnehalt, Weiler", lines: [], on_demand: [{ name: "700", operator: "Erfunden AG", old: { weekday: 6, saturday: 0, sunday: 0 }, new: { weekday: 6, saturday: 0, sunday: 0 } }] },
     ],
   } satisfies CantonFile);
   const zurich = files.get(canton("ZH")) as CantonFile;
-  files.set(canton("ZH"), { stops: zurich.stops.map((stop) => (stop.i === mixed ? { ...stop, not_compared: [{ mode: "cable" as const, old: false, new: true }] } : stop)) } satisfies CantonFile);
+  files.set(canton("ZH"), { stops: zurich.stops.map((stop) => (stop.i === mixed ? { ...stop, not_compared: [{ mode: "cable" as const, old: false, new: true, reasons: ["one_year" as const] }] } : stop)) } satisfies CantonFile);
   files.set(`places/${bfs}.json`, { bfs_nr: bfs, days: DAYS, stops: [], lines: [], patterns: [], other_dates: [], moved: [] } satisfies PlaceFile);
   return files;
 }

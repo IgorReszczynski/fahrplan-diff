@@ -6,7 +6,7 @@ import { Place } from "../lib/direct.ts";
 import type { CantonFile, CantonStop, MapFile, MapStops, SearchFile, StopColumns } from "../lib/map-types.ts";
 import { leftOutTexts, nowOnDemand } from "../lib/left-out.ts";
 import { changesOn, type Changes } from "../lib/marks.ts";
-import { partlyText, periodText } from "../lib/period.ts";
+import { isDated, partlyText, periodText } from "../lib/period.ts";
 import {
   COUNTRY,
   KINDS,
@@ -264,9 +264,9 @@ async function drawStop({ map, stops }: Loaded, index: number, years: [number, n
   const line = moved === 0 ? [] : [element("p", "region-note", moved < 0 ? `${number(-moved)} Abfahrten an eine Haltestelle daneben verlegt, nicht gezählt` : `${number(moved)} der Abfahrten ${years[0]} hielten an der Haltestelle daneben`)];
   const counted = old + moved;
   const shownDay = dayType;
-  const period = stops.partly[shownDay][index] === 1 ? (await cantonStop({ map, stops }, index))?.period?.[shownDay] : undefined;
-  if (stops.partly[shownDay][index] === 1 && !period) throw new Error(`Für die Haltestelle ${index} fehlt der Zeitraum der Änderung`);
-  const dated = period ? [element("p", "stop-period", ringKey(change < 0 ? "fewer" : "more"), periodText(period, shownDay, old))] : [];
+  const period = (await cantonStop({ map, stops }, index))?.period?.[shownDay];
+  if ((stops.partly[shownDay][index] === 1) !== isDated(period)) throw new Error(`Für die Haltestelle ${index} fehlt der Zeitraum der Änderung`);
+  const dated = period ? [element("p", "stop-period", ...(isDated(period) ? [ringKey(change < 0 ? "fewer" : "more")] : []), periodText(period, old))] : [];
   return [...(counted + now === 0 ? [] : stopTotal({ old: counted, new: now, change }, years)), ...dated, ...line];
 }
 
@@ -348,9 +348,9 @@ function drawComparison({ map, stops }: Loaded, views: View[], years: [number, n
     ]),
     group([`${departuresName(views)}, ${both}`], views, ({ summary }) => oldAndNew(years, departures(summary, summary.old), departures(summary, summary.new))),
     group(["Haltestellen"], views, ({ summary }) => [departures(summary, stopsInBar(summary))]),
-    ...(views.some(({ summary }) => summary.partly > 0) ? [group([ringKey("fewer"), ringKey("more"), "Änderungen, die nicht das ganze Jahr gelten"], views, ({ summary }) => [number(summary.partly)])] : []),
+    ...(views.some(({ summary }) => summary.partly > 0) ? [group([ringKey("fewer"), ringKey("more"), "Änderungen ab oder bis zu einem Datum"], views, ({ summary }) => [number(summary.partly)])] : []),
     ...(views.some(({ summary }) => summary.missing > 0) ? [group([`Haltestellen nicht gezählt, ${gapName(map)}`], views, ({ summary }) => [number(summary.missing)])] : []),
-    ...(views.some(({ summary }) => summary.not_compared > 0) ? [group(["Haltestellen noch nicht verglichen"], views, ({ summary }) => [number(summary.not_compared)])] : []),
+    ...(views.some(({ summary }) => summary.not_compared > 0) ? [group(["Haltestellen nicht verglichen"], views, ({ summary }) => [number(summary.not_compared)])] : []),
     ...(views.some(({ summary }) => summary.on_demand > 0) ? [group(["Haltestellen nur auf Bestellung, nicht mitgezählt"], views, ({ summary }) => [number(summary.on_demand)])] : []),
     group([`Grösste Rückgänge, ${years[0]} und ${years[1]}`], views, ({ losses }) => [stopList(stops, years, losses)]),
     group([`Grösste Zunahmen, ${years[0]} und ${years[1]}`], views, ({ gains }) => [stopList(stops, years, gains)]),

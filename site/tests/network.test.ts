@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NO_FILTERS } from "../src/lib/address.ts";
 import { Place } from "../src/lib/direct.ts";
-import { HALTS, SHARED_WAY, STRAIGHT_WAY, inventedMap } from "./invented-map.ts";
-import type { PlaceFile, StopColumns } from "../src/lib/map-types.ts";
-import { Network, drawnBefore, levelOf, sectionsWithGaps, strandKind, strandWidth, strandsOn, strokeWidth, strokesOf, trace, type LinkFile, type OwnTrips, type SectionFile, type Strand } from "../src/lib/network.ts";
+import { HALTS, SHARED_WAY, STRAIGHT_WAY, WITHOUT_WAY, inventedMap } from "./invented-map.ts";
+import type { Mode, PlaceFile, StopColumns } from "../src/lib/map-types.ts";
+import { Network, cableCars, drawnBefore, levelOf, sectionsWithGaps, strandKind, strandWidth, strandsOn, strokeWidth, strokesOf, trace, type LinkFile, type LinkKind, type OwnTrips, type SectionFile, type Strand } from "../src/lib/network.ts";
 
 const files = inventedMap();
 const stops = files.get("stops.json") as StopColumns;
@@ -149,21 +149,32 @@ test("sections keep the word of the data: straight, uneven, one day type", () =>
   assert.equal(strandsOn(file, "weekday", none)[straight]!.kind, "open");
 });
 
-test("a cable car is a thin grey line on every width of trips, because it is not compared", () => {
+test("a compared cable car has the width and the colour of any other line, and one without numbers is thin and grey", () => {
   const file = structuredClone(sections("ZH"));
   const position = file.sections.path.findIndex((path) => path[0] === SHARED_WAY.from[0]);
-  file.sections.kind[position] = "cable";
-  file.sections.old.weekday[position] = 700;
-  file.sections.new.weekday[position] = 90;
-  const strokes = strokesOf([strandsOn(file, "weekday", new Set())[position]!]);
-  assert.deepEqual(strokes.map((stroke) => [stroke.kind, strokeWidth(stroke, 200)]), [["open", 0.7]]);
-  assert.deepEqual(strokesOf(network().strandsOf([{ ...trips("Testwil, Post", "Testwil, Kirche", 700, 90), mode: "cable" }])).map(({ kind, level }) => [kind, level]), [["open", 0]]);
-  const own = new Network({ ZH: file.first, TG: sections("TG").first, rail: sections("rail").first });
-  own.useSections("ZH", file);
-  own.useSections("TG", sections("TG"));
-  own.useLinks(links("TG"));
-  own.useLinks(links("ZH"));
-  assert.deepEqual(shared(own.strandsOf([trips("Weitwil, Dorf", "Testwil, Post", 700, 90)])).map(({ kind, level }) => [kind, level]), [["open", 0]]);
+  const drawn = (kind: LinkKind, old: number | null, now: number | null) => {
+    file.sections.kind[position] = kind;
+    file.sections.old.weekday[position] = old;
+    file.sections.new.weekday[position] = now;
+    return strokesOf([strandsOn(file, "weekday", new Set())[position]!]).map((stroke) => [stroke.kind, strokeWidth(stroke, 200)]);
+  };
+  assert.deepEqual(drawn("cable", 700, 90), drawn("bus", 700, 90));
+  assert.deepEqual(drawn("cable", 700, 90).map(([kind]) => kind), ["same", "fewer"]);
+  assert.deepEqual(drawn("cable", 0, 0), [["none", 0.7]]);
+  assert.deepEqual(drawn("cable", null, null), [["open", 0.7]]);
+  const own = (mode: Mode) => strokesOf(network().strandsOf([{ ...trips(WITHOUT_WAY[0]!, WITHOUT_WAY[1]!, 700, 90), mode }])).map(({ kind, level }) => [kind, level]);
+  assert.deepEqual(own("cable"), own("bus"));
+});
+
+test("cable cars are counted by installation, joined by their stops, and one section without numbers leaves the whole installation out", () => {
+  const file = structuredClone(sections("TG"));
+  const numbers = [8, 8, null, 0, 8];
+  file.sections.old.weekday = numbers;
+  const row = (from: number, to: number, kind: LinkKind, section: number): LinkFile["links"][number] => [from, to, kind, [section]];
+  const cars = (...links: LinkFile["links"]) => cableCars([file], [{ links }]);
+  assert.deepEqual(cars(row(1, 2, "cable", 0), row(5, 6, "cable", 2), row(3, 4, "cable", 1), row(2, 3, "cable", 3)), { compared: 1, not_compared: 1 });
+  assert.deepEqual(cars(row(1, 2, "cable", 0), row(3, 4, "cable", 2), row(2, 3, "cable", -2)), { compared: 0, not_compared: 1 });
+  assert.deepEqual(cars(row(1, 2, "bus", 2), row(3, 4, "cable", 4)), { compared: 1, not_compared: 0 });
 });
 
 test("a section at a stop from a gap in the file is not called more or fewer", () => {

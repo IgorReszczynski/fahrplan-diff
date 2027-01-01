@@ -50,10 +50,10 @@ test("the country is the plain sum of its stops, of its cantons and of its munic
 
 test("the changes that do not hold all year are counted for each region and day type, and a stop with a gap is not", () => {
   const partly = (stops: StopColumns, region: Region, dayType?: DayType) => sum(stops, region, dayType, dated).partly;
-  assert.deepEqual([COUNTRY, place(9001), place(9002), place(9050), canton("TG")].map((region) => partly(complete, region)), [3, 2, 1, 0, 3]);
+  assert.deepEqual([COUNTRY, place(9001), place(9002), place(9050), canton("TG")].map((region) => partly(complete, region)), [2, 2, 0, 0, 2]);
   assert.deepEqual([partly(complete, COUNTRY, "saturday"), partly(complete, COUNTRY, "sunday")], [1, 0]);
-  assert.equal(partly(withGap("Testwil, Post"), COUNTRY), 2);
-  assert.equal(partlyText(1250), "1’250 davon nicht das ganze Jahr");
+  assert.equal(partly(withGap("Testwil, Post"), COUNTRY), 1);
+  assert.equal(partlyText(1250), "1’250 davon ab oder bis zu einem Datum");
 });
 
 test("departures moved over the border of a municipality are named and stay in the sum of each side", () => {
@@ -92,20 +92,35 @@ test("a stop with a cable car or a bus on demand only is counted in a line of it
   assert.deepEqual([country.not_compared, country.on_demand, country.silent, stopsInBar(country)], [1, 1, 0, HALTS.length]);
   assert.deepEqual([country.old, country.new, country.counted], [417, 409, 18]);
   assert.deepEqual([isLeftOut(village), isLeftOut(mixed), isLeftOut(country)], [true, false, false]);
-  assert.deepEqual(leftOutLines(village), ["1 Haltestelle noch nicht verglichen", "1 Haltestelle nur auf Bestellung, nicht mitgezählt"]);
-  assert.deepEqual(leftOutLines({ not_compared: 1200, on_demand: 2 }), ["1’200 Haltestellen noch nicht verglichen", "2 Haltestellen nur auf Bestellung, nicht mitgezählt"]);
+  assert.deepEqual(leftOutLines(village), ["1 Haltestelle nicht verglichen", "1 Haltestelle nur auf Bestellung, nicht mitgezählt"]);
+  assert.deepEqual(leftOutLines({ not_compared: 1200, on_demand: 2 }), ["1’200 Haltestellen nicht verglichen", "2 Haltestellen nur auf Bestellung, nicht mitgezählt"]);
   assert.deepEqual([mixed.not_compared, sum(stops, place(9050), "sunday").not_compared], [0, 1]);
   const state = (at: number, dayType: DayType = "weekday") => stopNumbers(stops, changesOn(stops, dayType), dayType, at).state;
   const { cable, onDemand, mixed: both } = LEFT_OUT_STOPS;
   assert.deepEqual([state(cable), state(onDemand), state(both), state(both, "sunday"), state(index("Gleichwil, Ende"), "sunday")], ["not_compared", "on_demand", "sure", "not_compared", "silent"]);
 });
 
-test("what is not counted at a stop is named with its mode or its line, and with the year if only one has it", () => {
+test("what is not counted at a stop is named with its mode or its line, and with the reason or the year", () => {
   const trips = { weekday: 3, saturday: 0, sunday: 0 };
   const stop = { i: 0, stop_number: 1, name: "Probe", lines: [] };
-  assert.deepEqual(leftOutTexts({ ...stop, not_compared: [{ mode: "bus", old: true, new: true }, { mode: "other", old: true, new: false }], on_demand: [{ name: "700", operator: "Erfunden AG", old: null, new: trips }] }, [2026, 2027]), [
-    "Bus, noch nicht verglichen",
-    "Anderes Verkehrsmittel, noch nicht verglichen, nur 2026",
+  const both = { old: true, new: true };
+  const not_compared: NonNullable<CantonStop["not_compared"]> = [
+    { mode: "cable", old: true, new: false, reasons: ["one_year"] },
+    { mode: "cable", old: false, new: true, reasons: ["one_year"] },
+    { mode: "cable", ...both, reasons: ["season"] },
+    { mode: "cable", ...both, reasons: ["stops"] },
+    { mode: "cable", ...both, reasons: ["continuous"] },
+    { mode: "ship", ...both, reasons: ["interval"] },
+    { mode: "other", ...both, reasons: ["interval"] },
+  ];
+  assert.deepEqual(leftOutTexts({ ...stop, not_compared, on_demand: [{ name: "700", operator: "Erfunden AG", old: null, new: trips }] }, [2026, 2027]), [
+    "Seilbahn, nicht verglichen. Sie steht nur in der Datei für 2026.",
+    "Seilbahn, nicht verglichen. Sie steht nur in der Datei für 2027.",
+    "Seilbahn, nicht verglichen. In einer der beiden Dateien fehlt sie 13 Wochen oder länger.",
+    "Seilbahn, nicht verglichen. Die beiden Dateien nennen andere Halte oder Richtungen.",
+    "Seilbahn, nicht verglichen. Nur eine der beiden Dateien nennt jede Minute eine Fahrt.",
+    "Schiff, nicht verglichen. Die Datei nennt einen Takt statt der Zeiten.",
+    "Anderes Verkehrsmittel, nicht verglichen. Die Datei nennt einen Takt statt der Zeiten.",
     "Rufbus 700, auf Bestellung, nicht mitgezählt, nur 2027",
   ]);
   assert.deepEqual(leftOutTexts(stop, [2026, 2027]), []);

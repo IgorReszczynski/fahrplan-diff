@@ -141,23 +141,23 @@ test("the bar is drawn in the colours of the map, and its parts are as long as t
 test("a place with a cable car only never reads as 0 stops without departures", async () => {
   for (const [name, content] of packed(withLeftOut())) await page.route(`${served.url}/karte/${name}`, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(content) }));
   await open();
-  assert.ok((await text(".region-note")).includes("1 Haltestelle noch nicht verglichen"));
+  assert.ok((await text(".region-note")).includes("1 Haltestelle nicht verglichen"));
   assert.ok((await text(".region-note")).includes("1 Haltestelle nur auf Bestellung, nicht mitgezählt"));
   await show("municipality", 9051);
   await title("Ohnehalt");
-  assert.deepEqual(await text(".region-change"), ["noch nicht verglichen"]);
-  assert.deepEqual(await text(".region-note"), ["1 Haltestelle noch nicht verglichen", "1 Haltestelle nur auf Bestellung, nicht mitgezählt"]);
-  assert.equal((await text(".region-tab-change"))[0] ?? (await page.locator(".region-tab-change").textContent()), "noch nicht verglichen");
+  assert.deepEqual(await text(".region-change"), ["nicht verglichen"]);
+  assert.deepEqual(await text(".region-note"), ["1 Haltestelle nicht verglichen", "1 Haltestelle nur auf Bestellung, nicht mitgezählt"]);
+  assert.equal((await text(".region-tab-change"))[0] ?? (await page.locator(".region-tab-change").textContent()), "nicht verglichen");
   const body = (await text(".region-body")).join(" ");
   assert.doesNotMatch(body, /keine|0 Haltestellen|2027 0/);
   assert.deepEqual(await text(".region-averages tbody tr"), ["Ohnehalt – –", "Schweiz 23.2 22.7"]);
   await accessible();
   const { cable, onDemand, mixed } = LEFT_OUT_STOPS;
   for (const [stop, name, day, row] of [
-    [cable, "Talstation", "weekday", "Seilbahn, noch nicht verglichen"],
+    [cable, "Talstation", "weekday", "Seilbahn, nicht verglichen. In einer der beiden Dateien fehlt sie 13 Wochen oder länger."],
     [onDemand, "Weiler", "weekday", "Rufbus 700, auf Bestellung, nicht mitgezählt"],
-    [mixed, "Dorf", "sunday", "Seilbahn, noch nicht verglichen, nur 2027"],
-    [mixed, "Dorf", "weekday", "Seilbahn, noch nicht verglichen, nur 2027"],
+    [mixed, "Dorf", "sunday", "Seilbahn, nicht verglichen. Sie steht nur in der Datei für 2027."],
+    [mixed, "Dorf", "weekday", "Seilbahn, nicht verglichen. Sie steht nur in der Datei für 2027."],
   ] as const) {
     await show("stop", stop, day);
     await title(name);
@@ -170,9 +170,9 @@ test("a place with a cable car only never reads as 0 stops without departures", 
   await emit("gebiet", { level: "municipality", id: 9051, dayType: "weekday", compared: [place(9051), place(9001)], focus: false });
   await title("Vergleich");
   const rows = await text(".region-table tbody tr");
-  assert.equal(rows[rows.indexOf("Haltestellen noch nicht verglichen") + 1], "1 0 1");
+  assert.equal(rows[rows.indexOf("Haltestellen nicht verglichen") + 1], "1 0 1");
   assert.equal(rows[rows.indexOf("Haltestellen") + 1], "– 4 18");
-  assert.deepEqual((await text(".region-table .region-change"))[0], "noch nicht verglichen");
+  assert.deepEqual((await text(".region-table .region-change"))[0], "nicht verglichen");
   assert.deepEqual(problems, []);
 });
 

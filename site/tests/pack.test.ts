@@ -13,7 +13,7 @@ const rich: PlaceFile = {
   other_dates: [[1, "saturday", 3, 4]],
   moved: [[0, 1, [1], 80, 4, 2, 1]],
   patterns: [
-    { ...first!, no_alight: [0], linked_from: 2, wait: [[1, 9]] },
+    { ...first!, no_alight: [0], linked_from: 2, line_at: [[0, 0], [2, 1]], wait: [[1, 9]] },
     { ...second!, departures: { weekday: [1700, 300, 300], saturday: [], sunday: [0] } },
     ...others,
   ],
@@ -39,6 +39,6 @@ test("what the packing does not know stops the build and names the file", () => 
 });
 
 test("a file packed in another way is an error and not an empty place", () => {
-  assert.throws(() => unpack({ ...pack(rich), packed: 2 }), /anders gepackt \(2\)/);
+  assert.throws(() => unpack({ ...pack(rich), packed: 1 }), /anders gepackt \(1\)/);
   assert.throws(() => unpack(rich as unknown as PackedPlace), /anders gepackt \(undefined\)/);
 });

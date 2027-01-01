@@ -75,7 +75,12 @@ interface Dated {
   outside: number;
 }
 
-export type Period = { holds: [number, number] } | (Dated & { from: string | null; to: string | null }) | (Dated & { pause: [string, string] });
+export type DatedPeriod =
+  | (Dated & { from: string | null; to: string | null; outside_until: string | null; outside_from: string | null })
+  | (Dated & { pause: [string, string]; holds_until: string; holds_from: string });
+export type Period = { holds: [number, number] } | DatedPeriod;
+
+export type Reason = "one_year" | "season" | "stops" | "continuous" | "interval";
 
 export interface Move extends PerDay<number> {
   i: number;
@@ -111,7 +116,7 @@ export interface CantonStop {
   period?: Partial<PerDay<Period>>;
   lines_differ?: DayType[];
   year?: Partial<PerDay<[number, number]>>;
-  not_compared?: (LeftOutSides & { mode: Mode })[];
+  not_compared?: (LeftOutSides & { mode: Mode; reasons: Reason[] })[];
   on_demand?: { name: string; operator: string; old: PerDay<number> | null; new: PerDay<number> | null }[];
   lines: StopLine[];
 }
@@ -157,6 +162,7 @@ export interface Pattern {
   board: number[];
   no_alight?: number[];
   linked_from?: number;
+  line_at?: [number, number][];
   wait?: [number, number][];
   departures: PerDay<number[]>;
 }
