@@ -526,7 +526,7 @@ def load_hops(con):
               SELECT t, label, day_type
               FROM {feed}.trip JOIN {feed}.line_label USING (line) JOIN {feed}.service_date USING (service_id)
               JOIN (SELECT DISTINCT day_type, date FROM {feed}.chosen) USING (date)
-              ANTI JOIN (SELECT t, date FROM {feed}.copied JOIN (SELECT t, min(seq) AS seq FROM {feed}.call GROUP BY t) USING (t) WHERE from_seq <= seq) whole USING (t, date)
+              ANTI JOIN (SELECT t, date FROM {feed}.copied WHERE whole) c USING (t, date)
             )
             SELECT label, before, stop_number, after, count(*) AS n
             FROM running JOIN (

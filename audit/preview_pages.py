@@ -430,6 +430,7 @@ def load_calls(con, work, feed, wanted):
         FROM '{base}/stop_times.parquet' JOIN {feed}.trip USING (trip_id) SEMI JOIN {feed}.used USING (t) JOIN {feed}.stop USING (stop_id)
         """
     )
+    share_rights(con, feed)
 
 
 def load_departures(con, feed):
@@ -447,20 +448,46 @@ def load_departures(con, feed):
     )
 
 
-def load_repeated(con, feed):
-    first, days = con.execute(f"SELECT min(date), date_diff('day', min(date), max(date)) FROM {feed}.service_date").fetchone()
-    con.execute(
-        f"""
-        CREATE TEMP TABLE same_way AS
+def same_ways(feed, rights):
+    here, ahead = (", can_board", ", can_board, can_alight") if rights else ("", "")
+    return f"""
         WITH ahead AS (
-          SELECT t, seq, stop_number, dep_s, sum(hash(stop_number, arr_s)) OVER following AS content, count(*) OVER following AS calls
+          SELECT t, seq, stop_number, dep_s, can_board, can_alight, sum(hash(stop_number, arr_s{ahead})) OVER following AS content, count(*) OVER following AS calls
           FROM {feed}.call WINDOW following AS (PARTITION BY t ORDER BY seq ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
         )
-        SELECT t, seq, hash(name, stop_number, dep_s, content, calls) AS way
-        FROM ahead JOIN {feed}.trip USING (t) JOIN {feed}.line USING (line) WHERE calls > 0
-        QUALIFY count(*) OVER (PARTITION BY way) > 1
-        """
+        SELECT t, seq, service_id, can_board, can_alight, CASE WHEN calls > 0 THEN hash(name, stop_number, dep_s{here}, content, calls) END AS way
+        FROM ahead JOIN {feed}.trip USING (t) JOIN {feed}.line USING (line)
+    """
+
+
+def share_rights(con, feed):
+    first, days = con.execute(f"SELECT min(date), date_diff('day', min(date), max(date)) FROM {feed}.service_date").fetchone()
+    con.execute(
+        f"CREATE TEMP TABLE runs AS SELECT service_id, bitstring_agg(date_diff('day', DATE '{first}', date), 0, {days}) AS dates FROM {feed}.service_date GROUP BY 1"
     )
+    con.execute(f"CREATE TEMP TABLE way_of AS SELECT *, lag(way) OVER (PARTITION BY t ORDER BY seq) AS came FROM ({same_ways(feed, False)})")
+    shared = {}
+    for right, way in (("can_board", "way"), ("can_alight", "came")):
+        con.execute(
+            f"""
+            CREATE TEMP TABLE lacking AS
+            WITH mixed AS (SELECT {way} FROM way_of WHERE {way} IS NOT NULL GROUP BY 1 HAVING bool_or({right}) AND NOT bool_and({right})),
+            giving AS (SELECT {way}, bit_or(dates) AS given FROM way_of SEMI JOIN mixed USING ({way}) JOIN runs USING (service_id) WHERE {right} GROUP BY 1)
+            SELECT t, seq, bit_count(dates & given) AS covered, bit_count(dates) AS dates FROM way_of JOIN giving USING ({way}) JOIN runs USING (service_id) WHERE NOT {right}
+            """
+        )
+        con.execute(f"UPDATE {feed}.call SET {right} = true FROM lacking l WHERE call.t = l.t AND call.seq = l.seq AND covered = l.dates")
+        shared[right] = con.execute("SELECT count(*) FILTER (covered = dates), count(*) FILTER (covered > 0 AND covered < dates) FROM lacking").fetchone()
+        con.execute("DROP TABLE lacking")
+    con.execute("DROP TABLE way_of")
+    con.execute("DROP TABLE runs")
+    for right, (whole, part) in shared.items():
+        print(f"{feed}: calls that take {right} from a copy of the trip {whole}, with a copy on some of the dates only and kept apart {part}")
+
+
+def load_repeated(con, feed):
+    first, days = con.execute(f"SELECT min(date), date_diff('day', min(date), max(date)) FROM {feed}.service_date").fetchone()
+    con.execute(f"CREATE TEMP TABLE same_way AS SELECT t, seq, way FROM ({same_ways(feed, True)}) WHERE way IS NOT NULL QUALIFY count(*) OVER (PARTITION BY way) > 1")
     con.execute(
         f"""
         CREATE TEMP TABLE same_time AS
@@ -474,12 +501,13 @@ def load_repeated(con, feed):
         f"""
         CREATE TABLE {feed}.copied AS
         WITH ranked AS (
-          SELECT t, row_number() OVER (ORDER BY goes_on DESC, calls DESC, t) AS place
-          FROM (SELECT t, count(*) AS calls FROM {feed}.call GROUP BY t) JOIN (SELECT t, t IN (SELECT from_t FROM {feed}.link) AS goes_on FROM {feed}.trip) USING (t)
+          SELECT t, first_seq, row_number() OVER (ORDER BY goes_on DESC, t) AS place
+          FROM (SELECT t, min(seq) AS first_seq FROM {feed}.call GROUP BY t)
+          JOIN (SELECT t, t IN (SELECT from_t FROM {feed}.link) AS goes_on FROM {feed}.trip) USING (t)
         )
-        SELECT t, date, min(seq) AS from_seq
+        SELECT t, date, min(seq) AS from_seq, arg_min(kept_t, seq) AS kept_t, min(seq) = min(first_seq) AS whole
         FROM (
-          SELECT t, date, seq FROM same_way SEMI JOIN same_time USING (way) JOIN ranked USING (t) JOIN {feed}.trip USING (t) JOIN {feed}.service_date USING (service_id)
+          SELECT t, date, seq, first_seq, first_value(t) OVER (PARTITION BY way, date ORDER BY place) AS kept_t FROM same_way SEMI JOIN same_time USING (way) JOIN ranked USING (t) JOIN {feed}.trip USING (t) JOIN {feed}.service_date USING (service_id)
           QUALIFY row_number() OVER (PARTITION BY way, date ORDER BY place) > 1
         )
         GROUP BY t, date
@@ -591,6 +619,13 @@ def load_linked(con, feed):
         JOIN {feed}.trip x ON x.t = from_t JOIN {feed}.service_date a ON a.service_id = x.service_id
         JOIN {feed}.trip y ON y.t = to_t JOIN {feed}.service_date b ON b.service_id = y.service_id AND b.date = a.date
         WHERE pair.service_id IS NULL OR EXISTS (FROM {feed}.service_date c WHERE c.service_id = pair.service_id AND c.date = a.date)
+        """
+    )
+    con.execute(
+        f"""
+        DELETE FROM {feed}.linked USING {feed}.copied c
+        WHERE c.t = to_t AND c.date = linked.date AND c.whole
+          AND EXISTS (FROM {feed}.linked other WHERE other.from_t = linked.from_t AND other.date = linked.date AND other.to_t = c.kept_t)
         """
     )
 
