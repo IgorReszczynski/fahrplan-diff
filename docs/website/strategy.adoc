@@ -16,21 +16,100 @@ Written on 31 December 2026, before any design. Two later steps build on it: the
 
 No office has been interviewed yet. That they print the page is a guess.
 
+[#only-map]
 == Pages
 
-[%header,cols="2,3,5"]
+Decided by the owner on 1 January 2027: *the site is the map.* No page with a headline and text around it, no page per municipality. One help page says how it was made. The state with one page per municipality is kept under the git tag `municipality-pages`.
+
+[%header,cols="2,8"]
 |===
-|Page |Its one job |Blocks in order, with source
-|Map `/` |Show where something changes, and lead to one's own place |1. Headline and search field. 2. The map of Switzerland, see <<map>>. 3. What a municipality shows when it is chosen. 4. All municipalities by canton as plain links or names, which also work without a script. 5. Footer. The example of Ostermundigen stays on "So funktioniert es".
-|Municipality `/g/{bfs_nr}/` |Answer "what changes here, and is it certain?" |See the next section. One address per municipality, both comparisons on it.
-|"So funktioniert es" |Explain why a draft alone misleads |1. How to read the graphic. 2. Ostermundigen: line 10 gone, line 15 missing from the file, 65 % fewer departures in the draft. Text: "Neu fährt die Linie 15, mit 963’875 Abfahrten an den gleichen Haltestellen. Sie stand aber nicht in der Datei." and "Die Linie 15 fährt nur bis Bern, Bahnhof. Wer nach Köniz Zentrum oder Schliern will, steigt neu um." The page never says that one line replaces the other. About single trips it says: "Einzelne Fahrten zeigen wir noch nicht." 3. "31 von 80". 4. What "bestätigt", "unbekannt" and "kein Angebot" mean. Fixed text. Its figures come from link:../data-audit-results.adoc[the audit] and link to it.
-|"Quellen und Grenzen" |Let a reader check us |1. Files with date and hash (`timetables`). 2. Attribution (`sources`). 3. What is not included. 4. `data_version` and corrections.
-|"Über das Projekt und Datenschutz" |Say who is behind it and what is stored |1. `notice`. 2. Name and contact of the publisher, *missing, owner decides*. 3. No accounts, no tracking, no storage. The host's log of IP addresses is named once the host is chosen.
+|Page |What it holds
+|Map `/` |The map fills the whole window, and the page itself does not scroll. Everything else lies on the map, see the next section.
+|Help `/hilfe/`, "So ist die Karte gemacht" |One plain page, in this order: how to read the map; how we count (normal day, confirmed by the year, moved stops, both dates in one season, links between trips); what is not included; files with date and hash; sources and attribution; who is behind it, no tracking, no storage. "Quellen und Grenzen" and "Über das Projekt" go into it.
 |===
 
-A page for wrong addresses has only the search field. Later: comment draft (v1.0), French and Italian, a page per line. The preview has no empty places for them.
+A wrong address shows one sentence and a link to the map. Later: comment draft (v1.0), French and Italian.
+
+=== What lies on the map
+
+Decided by the owner on 1 January 2027 after the first look: too much text, and the map was a small part of the page. *Only the map, a search field, filters and one box with the numbers of what one sees.* No sentences, no long list.
+
+* *The map* fills the window edge to edge. The mouse wheel zooms at the pointer, two fingers zoom, dragging moves. The page does not scroll.
+* *Search field,* top left, one line. Words and behaviour: <<search>>.
+* *Colours on the map,* decided on 1 January 2027, because blue-grey and plum ran into each other: fewer and gone is orange `#D9480F`, more and new is blue `#1560D4`, stops without a change are light grey `#A9AFB8`, lakes `#DFE9F2`. Orange and blue stay apart with red-green colour blindness, and ring and disc carry the meaning without colour. Everything else on the map is grey or black.
+* *The map scales.* It always fills the window, also when its size changes, and marks grow a little while zooming in.
+* *Filters,* one row of small controls beside or under the search field. Without a place only the day type. With a place also "Alle", "Weg", "Neu", time, stop, means of transport, line. The name of the place stands in the search field, with an x that leads back to the whole country.
+* *Key,* one small line in the corner: ring "weniger", disc "mehr", no sentence. With a place: "weg", "neu", "bleibt". About 12 px type.
+* *Plus, minus and whole country:* small buttons, bottom right.
+* *Bottom edge,* about 11 px: "Inoffizielle Vorschau · opentransportdata.swiss · ©swisstopo · Hilfe".
+* *Numbers appear only on demand.* Pointing at or touching a stop shows a small label: name, departures old and new, lines. It closes by itself.
+* *The list exists, but closed.* A small button "Liste" opens it, because the map alone cannot be used with a screen reader or printed in black and white. It is never open by itself.
+* *On a phone* the same: search field at the top, filters in one row that can be pushed sideways, the rest is map.
+* What needs a sentence (normal day, uneven stops, number of checked municipalities, two dates, no changes of train) stands on the help page.
+
+[#search]
+=== Search
+
+* Municipalities and stops in one field. A result has one line: the matching part in bold, the canton or the municipality in grey, and a small sign that tells a place from a stop.
+* Order: exact name, then beginning of the name, then beginning of a word in it, then anywhere. Within a group the place before the stop and the one with more departures first, so that "zür" gives Zürich and not a hamlet.
+* "zuerich", "zurich" and "Zürich" are the same. One wrong letter still finds the name, but stands below every correct match.
+* The arrow keys, Enter, Escape and a click work as in any search field. "/" jumps into it.
+* Moving over a result shows on the map where it lies, before it is chosen.
+* Nothing is stored, so there are no recent searches.
+
+[#network]
+=== A network instead of loose dots
+
+Decided by the owner on 1 January 2027: dots alone do not make sense, lines end in nothing, and the connections of one station are chaotic.
+
+* *Trains run on the tracks, buses on the roads.* Two stops that follow each other are joined along the railway or the road of swissTLMRegio, not by a straight line. Where no plausible way is found, the line is straight and dashed thin.
+* *One line per track or road.* All trips over the same section are added up. The width is the number of trips a day, the colour is the change: orange fewer, blue more, grey the same. Ten S-Bahn lines on one track are one line, not ten.
+* *Railways without any trip* are drawn as a hairline, so that the network never stops in the middle of nowhere.
+* *What is visible depends on the zoom.* Country: railways, larger lakes, names of large towns, no dots. Canton: buses as well, stations as dots. Municipality: every stop, roads as a pale background, names of stops.
+* The way between two stops is computed, not delivered by the timetable. The help page says so.
+
+[#levels]
+=== Country, canton, municipality, station
+
+* A click goes one level deeper, and *only the chosen region stays*: Zürich fills the window, everything outside its border is blank paper with a hint of the lakes and the railways leading out. No other region can be clicked by accident.
+* The path is always visible under the search field and every part can be clicked: "Schweiz › Zürich (Kanton) › Zürich". The x beside the name is a real button, at least 44 px, dark on white.
+* *Municipality:* its own map with its changes. The button "Verbindungen ab hier" greys out the rest of the country and shows where one gets directly.
+* *Station:* only its own lines, on the network, with the card of <<station>>. Only the ends of the lines and the stops that change carry a name.
+
+[#box]
+=== The box
+
+One box at the right edge, about 300 px wide, closable. It tells what the map shows, for the level one is on.
+
+* *Large:* departures a day, old and new, and the change in percent. Percent is allowed here, because regions of different size are compared.
+* *One bar:* how many stops have fewer, the same, more, and how many are not classified.
+* *Average per stop,* old and new, and beside it the value for all of Switzerland as a measure.
+* *The three largest losses and the three largest gains* in the region. A click goes there.
+* Below the numbers only labels, no sentences. If a region has known gaps in the files, one short line says so.
+
+[#compare]
+=== Compare regions
+
+The button "Vergleichen" in the box. A second and a third region can be searched or clicked. The box then has one column per region with the same rows, and Switzerland as the last column. The bars have the same scale. The map shows the regions next to each other, each in its own frame. Cantons, municipalities and mixed pairs are possible. No list of the best or worst regions.
+
+[#station]
+=== When a station is clicked
+
+Decided by the owner on 1 January 2027: a click on a station shows what it loses, and all ways of getting there.
+
+A small card opens at the station. It closes with x, Escape or a click beside it. It has numbers and line signs, no sentences.
+
+* *First line:* name, departures a day old and new on the seam, and the difference.
+* *Without a chosen place:* the lines that stop there, each with old and new. One button "Von hier" chooses the station as the start.
+* *With a chosen place:* the ways from there to this station, the best first. A way is a row: the signs of its lines in order, the station where one changes, the shortest journey time, how many times a day old and new. The way is drawn on the map while the row is pointed at. A click on the row opens the departure times of both years.
+* *Direct ways first, then ways with one change.* Until the data for changes is there, the card shows direct ways only and says "nur direkt". If nothing goes directly: "nicht direkt".
+* *A way with a change counts* only if no other way leaves later and arrives earlier or at the same time. Otherwise a detour would count as a connection. The time to change comes from the timetable file, no value is made up.
+* Both parts of a way run on the same date. So all municipalities need the same two dates, if the measurement shows that this is possible.
+* The filters apply here too.
 
 == Municipality page
+
+*Not built since 1 January 2027, see <<only-map>>.* The section stays because the rules for lists, for links and for stops and lines are used on the map too.
 
 The order follows link:../parts/publish-and-website.adoc[the publishing design]. Two blocks are added: the graphic (3) and the look back (5).
 
@@ -259,7 +338,7 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 * A difference, arrow or old outline beside an unconfirmed draft value. Words such as "Gemeinde", "Kanton" or "öv-info" in the site name.
 
 [#map]
-== The map of the start page
+== The map
 
 *What it shows.* Every stop in Switzerland at its place. A stop that changes is a mark: a ring in the colour of the old timetable if it has fewer departures, a filled disc in the colour of the new one if it has more. The area of the mark is the number of departures a day that are gone or new. A stop that does not change is a small grey point, and all of them together draw the country. Ring and disc carry the meaning without colour. Neither colour means good or bad. No area is coloured, because a large municipality in the mountains would outweigh a town.
 
@@ -275,7 +354,7 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 
 * Three day types as on the municipality page. Switching changes the marks and nothing else.
 * Choosing a municipality or a stop, on the map or in the search field, leads to <<place,the connections from there>>.
-* On a phone the whole country is 328 px wide. The first tap goes to a canton, the second to a municipality. Plus, minus and "Ganze Schweiz" are buttons. The wheel scrolls the page and does not zoom, unless Ctrl is held.
+* On a phone the whole country is about 360 px wide. The first tap goes to a canton, the second to a municipality.
 * The address holds the chosen municipality, so it can be shared and the back button works.
 * The search finds municipalities, former names and stops: "Glattbrugg" leads to Opfikon.
 * Without a script there is a fixed picture of the country and the list by canton. A screen reader gets the list and the entry, not 26,000 marks.
@@ -305,7 +384,7 @@ Decided by the owner on 1 January 2027: the rest of the map turns grey, and only
 
 If the filters leave nothing, the page says so and offers "Filter zurücksetzen".
 
-*The list beside the map* (below it on a phone) says the same in words and carries the numbers: first the stops that are gone, then those with fewer trips, then new ones, then more. Each row has the stop, its municipality, trips a day old and new on the seam, and the lines. Five rows per group, the rest closed, as on the municipality page. Stops of one line in one municipality share a row: "Köniz: Zentrum, Schloss, Brühlplatz und Liebefeld".
+*The list behind the button "Liste"* says the same in words and carries the numbers: first the stops that are gone, then those with fewer trips, then new ones, then more. Each row has the stop, its municipality, trips a day old and new on the seam, and the lines. Five rows per group, the rest closed, as on the municipality page. Stops of one line in one municipality share a row: "Köniz: Zentrum, Schloss, Brühlplatz und Liebefeld".
 
 *Rules against a false loss.*
 
@@ -316,13 +395,13 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 * *Both dates lie in the same season.* They are chosen as a pair, at most 21 days apart in the year, the limit of ADR 0004. Chosen one by one, they lay more than 60 days apart on weekdays in 127 of 2,069 municipalities, so a summer boat looked new and a ski bus looked gone.
 * A destination that is missing on the chosen date, but is reached directly from the place on at least half as many dates of that year as in the other year, is not called gone. It belongs to "nicht vergleichbar" with the words "an anderen Tagen direkt erreichbar". The same holds for new ones.
 * A connection that runs only in another season than the chosen dates is not shown. The page says so: "Gezeigt ist ein normaler Tag. Saisonale Fahrten können fehlen."
-* Only connections without a change. The page says so above the list: "Verbindungen mit Umsteigen sind nicht enthalten." A search with changes needs walking times and transfer times and comes later.
+* Only connections without a change. The page says so above the list: "Verbindungen mit Umsteigen sind nicht enthalten." Ways with one change come with the card of a station, see <<station>>.
 
-*Words.* "Direkt ab {Ort}". "{n} Haltestellen sind nicht mehr direkt erreichbar, {m} sind neu." If none: "Alle Haltestellen, die {A} direkt erreichbar waren, sind es auch {N}." Link to the page of the municipality if it has one.
+*Words.* "Direkt ab {Ort}". "{n} Haltestellen sind nicht mehr direkt erreichbar, {m} sind neu." If none: "Alle Haltestellen, die {A} direkt erreichbar waren, sind es auch {N}."
 
 === Words and borders of the map
 
-*Words.* Headline "Wo ändert der Fahrplan {N} etwas?" Sentence: "Jeder Punkt ist eine Haltestelle. Ring: weniger Abfahrten als {A}. Scheibe: mehr. Je grösser, desto mehr Abfahrten pro Tag." Below the map: "Verglichen sind die definitiven Fahrpläne {A} und {N} an einem normalen Tag. Nachgeprüft sind erst {n} Gemeinden. Fehler sind möglich." No ranking of municipalities or cantons.
+*Words.* The heading "Wo ändert der Fahrplan {N} etwas?" exists only for screen readers and as the title of the window. On the help page: "Jeder Punkt ist eine Haltestelle. Ring: weniger Abfahrten als {A}. Scheibe: mehr. Je grösser, desto mehr Abfahrten pro Tag." and "Verglichen sind die definitiven Fahrpläne {A} und {N} an einem normalen Tag. Nachgeprüft sind erst {n} Gemeinden. Fehler sind möglich." No ranking of municipalities or cantons.
 
 *Borders* come from swissBOUNDARIES3D and name "©swisstopo". No coat of arms, no flag, no cross.
 
@@ -348,7 +427,13 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 
 == Checklist for the review
 
-Each question is answered with yes or no. Yes is right.
+Each question is answered with yes or no. Yes is right. The questions about the municipality page, the main statement and the look back do not apply while these pages are not built.
+
+. Does the map fill the window at 1440 x 900 and 360 x 740 px, and does the page itself never scroll?
+. Is nothing on the start page except map, search field, filters, key, small buttons and the bottom line, and is there no sentence?
+. Does the mouse wheel zoom at the pointer?
+. Is the chosen place with its connections never hidden under the controls?
+. Are source, independence and preview note visible without a click?
 
 . Does the municipality page show the main statement and both departure figures at 360 x 740 px without scrolling?
 . Is the old value left of the new one everywhere, also in tables and lists?

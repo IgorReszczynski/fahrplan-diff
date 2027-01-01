@@ -114,7 +114,7 @@ Bus 1 leaves at 07:00 from Monday to Friday. In the new file one trip covers Mon
 |Compare segments, not stations |Lines that only meet at a station stay apart |A line that skips many stops loses overlap |Labelled pairs show more errors
 |Exclude public holidays per canton, keep school holidays and building sites |They are normal weekdays for many riders. They appear as groups of their own. |Service on public holidays is not compared |Users ask for holidays
 |A line in several cantons uses a shared calendar. Dates on which the cantons disagree are excluded. |No canton is preferred |Fewer compared dates |Many excluded dates
-|Shared statistic for a day type: for counts, the median over the dates, confirmed by the mean (link:../adr/0010-normal-day-confirmed-by-the-year.adoc[ADR 0010]). For clock times, the most common value with the share of dates. |A bus with 6 trips on Wednesday and Friday counts 2.4 per weekday in both years. The most common value alone would be 0. |Two kinds of numbers |Offices misread the mean
+|Shared statistic for a day type: for counts, the median over the dates, confirmed by the mean (link:../adr/0010-normal-day-confirmed-by-the-year.adoc[ADR 0010]). For clock times, the most common value with the share of dates. |The median ignores a few dates with a closure. A bus with 6 trips on Wednesday and Friday has a median of 0 and a mean of 2.4, so the mean shows if it is cut. |Two kinds of numbers |Offices misread the mean
 |Interval service in only one file is `interval_in_one_feed` |The same cable car can be 1 row or 510 departures |No statement for such lines |Both files use the same form
 |===
 
