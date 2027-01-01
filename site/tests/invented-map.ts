@@ -212,7 +212,13 @@ export function inventedMap(): Map<string, unknown> {
     comparison_id: "alt-definitiv",
     timetables: { old: feed(FEEDS.old), new: feed(FEEDS.final) },
     boundaries: { edition: "erfunden", credit: "©swisstopo" },
+    sources: [{ id: "erfunden", attribution: "Quelle: erfunden", url: "https://data.example", terms_url: "https://data.example/terms" }],
+    checked_by_hand: 0,
     near_m: NEAR,
+    lines_differ: perDay(() => 0),
+    no_normal_day: perDay(() => 0),
+    incomplete: [],
+    links_left_out: { old: 0, new: 0 },
     extent: [ORIGIN, ORIGIN, ORIGIN + COLUMNS * CELL, ORIGIN + ROWS * CELL],
     uneven: perDay((day) => HALTS.filter((halt) => uneven(halt, day)).length),
     cantons: cantons.map((code) => ({ code, name: CANTON[code], bbox: box(inCanton(code)) })),
@@ -240,6 +246,7 @@ export function inventedMap(): Map<string, unknown> {
     new: column((halt, day) => halt.new[day]!),
     moved: column((halt, day) => halt.moved?.[day] ?? 0),
     uneven: column(uneven),
+    incomplete: HALTS.map(() => 0),
   };
   const search: SearchFile = HALTS.map(({ name }, index) => [name, index]);
   const files = new Map<string, unknown>([["map.json", map], ["stops.json", stops], ["search.json", search], ["borders.topojson", topology(GRID, true)]]);

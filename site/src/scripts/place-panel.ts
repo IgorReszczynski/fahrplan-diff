@@ -36,7 +36,6 @@ interface Years {
 
 interface Events {
   filter: (filters: Filters) => void;
-  close: () => void;
   say: (text: string) => void;
 }
 
@@ -52,7 +51,6 @@ export class PlacePanel {
   readonly #more = find(".more-filters", HTMLElement);
   #moreOpen = false;
   readonly #reset = find("[data-reset]", HTMLButtonElement);
-  readonly #closing = find("[data-close]", HTMLButtonElement);
   readonly #form = find(".filters", HTMLFormElement);
   readonly #fields = find(".place-filters", HTMLElement);
   readonly #announcement = find(".place-announcement", HTMLElement);
@@ -61,7 +59,7 @@ export class PlacePanel {
   readonly #years: Years;
   #filters: Filters = NO_FILTERS;
 
-  constructor(years: Years, { filter, close, say }: Events) {
+  constructor(years: Years, { filter, say }: Events) {
     this.#years = years;
     this.#say = say;
     this.#form.addEventListener("submit", (event) => event.preventDefault());
@@ -70,7 +68,6 @@ export class PlacePanel {
       filter({ ...NO_FILTERS, dayType: this.#filters.dayType });
       find("input[name=zeigen]", HTMLInputElement, this.#form).focus();
     });
-    this.#closing.addEventListener("click", close);
     this.#moreButton.addEventListener("click", () => {
       this.#moreOpen = this.#more.hidden !== false;
       this.#showMore();
@@ -137,7 +134,6 @@ export class PlacePanel {
       part.hidden = canton !== null && part.dataset["canton"] !== canton;
       if (canton !== null && !part.hidden) part.open = true;
     }
-    this.#closing.hidden = !own;
     this.#fields.hidden = true;
     this.heading.textContent = own ? `Direkt ab ${own.name}` : "";
     this.#sentence.textContent = "";

@@ -148,14 +148,15 @@ Name on the left (16 px, bold), "Karte" on the right, 52 px high. From 1064 px a
 
 === Search field and suggestions
 
-* *Anatomy:* a visible label above, 18 px bold. Field 52 px high, border 1 px `--control`, lower border 3 px ink, 480 px wide at most. The list touches the field, border 1 px. One suggestion: 44 px at least, name on the left, canton on the right in 14 px, below it the stop or the former name that was found, if it is not the name itself. A municipality appears once, however many of its stops match.
-* *States:* empty, typing, chosen (white on ink), no match (headline and sentence below the field, no box, no colour), focus. At most 8 suggestions, names that begin with the input first. "ue" also finds "ü".
+* *Anatomy:* field 48 px high with a lens, the words "Ort oder Haltestelle" in `--ink-soft` and, as soon as there is text, an x of 48 px. In the strip of the map it has no border of its own and is 360 px wide, on a phone as wide as the window allows. The label is only for a screen reader. The list lies over the map, border 1 px `--control`. One suggestion: 44 px, a sign for municipality or stop, the name with the typed part bold, on the right the canton or the municipality in 14 px.
+* *States:* empty, typing, pointed at, chosen with the keys (white on ink), "Nichts gefunden", focus.
 * *Loading:* `search.json` comes when the field gets the focus. Enter before that says "Die Liste wird geladen." and opens the place as soon as the list is there.
-* *Result:* on the start page the map chooses the place, and a stop becomes the stop of departure. On any other page the field leads to `/#` and the number.
-* *Keyboard:* pattern combobox with a list. Down and Up move, Enter opens the municipality, Escape closes the list and keeps the text, Tab leaves. The focus stays in the field, `aria-activedescendant` names the suggestion.
-* *Screen reader:* suggestion as "Testwil, Thurgau" (invented). "No match" is in a region with `role="status"` that exists from the start.
-* Without a script the field is absent and the two lists below the map do the work: first the municipalities with a page of their own, one column at 360 px, three at 1100 px, 44 px per link, then all municipalities in one `details` per canton.
-* *Do not* use the placeholder as a label, or open a page while the user types.
+* *Result:* the map goes to the municipality or the stop, and the field keeps the name. On any other page the field leads to `/#` and the number. While a suggestion is pointed at, the map shows it with one ink ring and does not move.
+* *The x:* empties the field. If a place was chosen, the map goes one step up: from a stop to its municipality, from there to the canton. The whole country is reached by the path.
+* *Keyboard:* pattern combobox with a list. "/" goes to the field. Down and Up move, Enter opens the first or the chosen suggestion. Escape closes the list and keeps the text, a second Escape does the same as the x. Tab leaves. The focus stays in the field, `aria-activedescendant` names the suggestion.
+* *Screen reader:* "Gemeinde" or "Haltestelle" stands before the place on the right. The number of results is in a region with `role="status"` that exists from the start.
+* Without a script and in print the field is absent and the list by canton does the work.
+* *Do not* open a page while the user types.
 
 === Map
 

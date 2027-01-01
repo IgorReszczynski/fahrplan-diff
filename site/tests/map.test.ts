@@ -416,7 +416,7 @@ test("search.json comes only when the field gets the focus, and a place only whe
   await page.locator("#gemeinde").focus();
   await page.waitForResponse("**/search.json");
   await page.locator("#gemeinde").fill("Gleichwil, E");
-  await page.getByRole("option", { name: "Gleichwil Thurgau Gleichwil, Ende" }).click();
+  await page.getByRole("option", { name: "Gleichwil, Ende Haltestelle, Gleichwil" }).click();
   await settled("Gleichwil");
   assert.deepEqual(asked.filter((path) => path.includes("/places/")), ["/karte/places/9002.json"]);
   page.removeAllListeners("request");

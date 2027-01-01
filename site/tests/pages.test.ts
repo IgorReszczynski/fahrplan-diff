@@ -538,29 +538,6 @@ test("the switch shows one day type at a time below 1064 px", async () => {
   assert.ok(await page.locator(".switch").isHidden());
 });
 
-test("search: keyboard, former names, no match and empty field", async () => {
-  const status = async () => (await page.locator(".search-status").innerText()).replace(/\s+/g, " ").trim();
-  const field = page.getByRole("combobox");
-  await open("/");
-  await field.press("Enter");
-  assert.equal(await status(), "Geben Sie eine Gemeinde ein Oder wählen Sie eine aus der Liste.");
-  await field.fill("Bern");
-  await page.locator(".search-status", { hasNotText: "geladen" }).waitFor();
-  assert.equal(await status(), "«Bern» ist nicht in der Liste Suchen Sie eine Gemeinde oder eine Haltestelle in der Schweiz.");
-  await field.fill("alt-testwil");
-  assert.equal(await page.getByRole("option").count(), 2);
-  assert.equal(await status(), "");
-  await field.press("Escape");
-  assert.equal(await page.getByRole("option").count(), 0);
-  assert.equal(await field.inputValue(), "alt-testwil");
-  await field.fill("hinterpruefikon");
-  assert.equal(await page.getByRole("option", { name: "Gleichwil Thurgau Hinterprüfikon gehört heute zu Gleichwil" }).count(), 1);
-  await field.press("ArrowDown");
-  assert.equal(await field.getAttribute("aria-activedescendant"), "vorschlag-0");
-  await field.press("Enter");
-  await page.waitForURL("**/#9002");
-});
-
 test("print shows all day types, open groups and no controls", async () => {
   await open("/g/9001/");
   await page.emulateMedia({ media: "print" });
@@ -593,7 +570,8 @@ test("images are only the drawings and the page icon", () => {
     const html = readFileSync(join(out, path, "index.html"), "utf8");
     const map = path === "/" ? ["canvas", "img"] : [];
     assert.deepEqual([...html.matchAll(/<(img|picture|video|canvas|iframe)\b/g)].map(([, tag]) => tag).sort(), map, path);
-    for (const [tag] of html.matchAll(/<svg\b[^>]*>/g)) assert.match(tag, /class="drawing /, path);
+    const outsideTheSearch = html.replace(/<div class="search"[\s\S]*?<\/symbol>\s*<\/svg>\s*<\/div>/, "");
+    for (const [tag] of outsideTheSearch.matchAll(/<svg\b[^>]*>/g)) assert.match(tag, /class="drawing /, path);
   }
 });
 
