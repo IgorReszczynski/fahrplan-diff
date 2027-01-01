@@ -371,6 +371,14 @@ def gains_nearby(changes, moves, metres):
     return nearby
 
 
+def moves_of_lines(moves):
+    found = defaultdict(lambda: defaultdict(lambda: all_day_types({})))
+    for (label, day_type), rows in moves.items():
+        for lost, gained, metres, n in rows:
+            found[label][lost, gained, metres][day_type] = n
+    return {label: [(*pair, tuple(n.values())) for pair, n in sorted(rows.items())] for label, rows in found.items()}
+
+
 def measure_distances(changes, distances):
     patterns = defaultdict(lambda: defaultdict(dict))
     for (label, day_type), found in changes.items():
@@ -1123,12 +1131,14 @@ def dates_reached(con, feed, candidates):
     return {(bfs, stop, day_type): n for bfs, stop, day_type, n in rows}
 
 
-def find_other_dates(con, result, taken):
-    missing = {}
+def find_other_dates(con, result, taken, moved):
+    missing, known = {}, set()
     for bfs, patterns in result.items():
         found = destinations(patterns)
-        for day_type in pages.DAY_TYPES:
+        pairs = [(lost, gained, n) for label, _ in patterns.lines for lost, gained, _, n in moved.get(label, ())]
+        for position, day_type in enumerate(pages.DAY_TYPES):
             old, new = (found[side, day_type] for side in SIDES)
+            known |= {(bfs, stop, day_type) for lost, gained, n in pairs if n[position] and lost in old and gained in new for stop in (lost, gained)}
             missing |= {(bfs, stop, day_type): "gone" for stop in old - new} | {(bfs, stop, day_type): "new" for stop in new - old}
     if not missing:
         return {}
@@ -1142,6 +1152,7 @@ def find_other_dates(con, result, taken):
         absent, present = (new, old) if kind == "gone" else (old, new)
         is_other = absent >= OTHER_DATES_SHARE * present
         taken[day_type, kind, is_other] += 1
+        taken[day_type, kind, "moved"] += not is_other and (bfs, stop, day_type) in known
         if is_other:
             other[bfs].append((stop, day_type, old, new))
     return other
@@ -1163,11 +1174,15 @@ def stop_rows(used, stops, elsewhere):
     return rows
 
 
+def moved_rows(patterns, used, moved):
+    return [[used[lost], used[gained], line, metres, *n] for line, (label, _) in enumerate(patterns.lines) for lost, gained, metres, n in moved.get(label, ()) if lost in used and gained in used]
+
+
 def departures_sorted(departures):
     return {"departures": {day_type: sorted(found) for day_type, found in departures.items()}}
 
 
-def place_document(bfs, days, unusual, patterns, stops, elsewhere, names, other):
+def place_document(bfs, days, unusual, patterns, stops, elsewhere, names, other, moved):
     used = {}
     listed = []
     for (side, line, calls, minutes, board, no_alight, linked_from, wait), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:6], item[0][6] or 0, item[0][7])):
@@ -1180,10 +1195,10 @@ def place_document(bfs, days, unusual, patterns, stops, elsewhere, names, other)
     lines = [{**names[label], "mode": mode} for label, mode in patterns.lines]
     other_dates = [[used[stop], day_type, old, new] for stop, day_type, old, new in other]
     head = {"bfs_nr": bfs, "days": days} | ({"unusual": {day_type: True for day_type in pages.DAY_TYPES if day_type in unusual}} if unusual else {})
-    return {**head, "stops": stop_rows(used, stops, elsewhere), "lines": lines, "patterns": listed, "other_dates": other_dates}
+    return {**head, "stops": stop_rows(used, stops, elsewhere), "lines": lines, "patterns": listed, "other_dates": other_dates, "moved": moved_rows(patterns, used, moved)}
 
 
-def arrival_document(bfs, patterns, stops, elsewhere, names):
+def arrival_document(bfs, patterns, stops, elsewhere, names, moved):
     used = {}
     listed = []
     for (side, line, calls, minutes, alight, no_board, wait, linked_from, line_at), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:7], item[0][7] or 0, item[0][8])):
@@ -1194,7 +1209,7 @@ def arrival_document(bfs, patterns, stops, elsewhere, names):
         entry |= {"linked_from": linked_from, "line_at": line_at} if linked_from is not None else {}
         listed.append({**entry, **departures_sorted(departures)})
     lines = [{**names[label], "mode": mode} for label, mode in patterns.lines]
-    return {"bfs_nr": bfs, "stops": stop_rows(used, stops, elsewhere), "lines": lines, "patterns": listed}
+    return {"bfs_nr": bfs, "stops": stop_rows(used, stops, elsewhere), "lines": lines, "patterns": listed, "moved": moved_rows(patterns, used, moved)}
 
 
 def trips_from_patterns(document):
@@ -1249,7 +1264,7 @@ def show_sizes(kind, paths, municipalities):
         print(f"  {municipalities[bfs]['name']} {size}, {packed} with gzip")
 
 
-def write_places(con, folder, stops, elsewhere, municipalities, checked, days, unusual, say):
+def write_places(con, folder, stops, elsewhere, municipalities, checked, days, unusual, moved, say):
     shapes = {}
     for side, feed in SIDES.items():
         load_rides(con, feed, f"{side}_twin")
@@ -1265,10 +1280,10 @@ def write_places(con, folder, stops, elsewhere, municipalities, checked, days, u
         for side, feed in SIDES.items():
             collect_patterns(con, side, feed, canton, shapes[side], home, leaving)
             collect_arrivals(con, side, feed, canton, shapes[side], home, coming)
-        other = find_other_dates(con, leaving, taken)
+        other = find_other_dates(con, leaving, taken, moved)
         for bfs in sorted(found for found in home if municipalities[found]["canton"] == canton):
-            document = place_document(bfs, days, unusual.get(bfs, set()), leaving[bfs], stops, elsewhere, names, other.get(bfs, ()))
-            arrivals = arrival_document(bfs, coming[bfs], stops, elsewhere, names)
+            document = place_document(bfs, days, unusual.get(bfs, set()), leaving[bfs], stops, elsewhere, names, other.get(bfs, ()), moved)
+            arrivals = arrival_document(bfs, coming[bfs], stops, elsewhere, names, moved)
             for kind, content in (("places", document), ("arrivals", arrivals)):
                 path = folder / kind / f"{bfs}.json"
                 pages.write(path, content)
@@ -1285,7 +1300,7 @@ def write_places(con, folder, stops, elsewhere, municipalities, checked, days, u
         raise SystemExit(f"the patterns do not give the direct trips of the chosen dates, {len(wrong)} cases\n" + "\n".join(wrong[:20]))
     print(f"direct trips of {checked} on the chosen dates: patterns and calls agree")
     for day_type in pages.DAY_TYPES:
-        print(f"{day_type}: destinations of all places reached on the chosen date of one year only: " + ", ".join(f"{kind} {taken[day_type, kind, False]}, on other dates and not called {kind} {taken[day_type, kind, True]}" for kind in ("gone", "new")))
+        print(f"{day_type}: destinations of all places reached on the chosen date of one year only: " + ", ".join(f"{kind} {taken[day_type, kind, False]}, {taken[day_type, kind, 'moved']} of them because a line moved to a stop nearby, on other dates and not called {kind} {taken[day_type, kind, True]}" for kind in ("gone", "new")))
     for kind, paths in written.items():
         show_sizes(kind, paths, municipalities)
     check_arrivals(folder, sorted(home), checked)
@@ -1626,7 +1641,7 @@ def run(arguments):
     default = default_change_time(files)
     load_change_times(con, files, spill)
     elsewhere = {stop["stop_number"]: stop for stop in abroad + nowhere}
-    met = write_places(con, staging, stops, elsewhere, municipalities, checked, days, unusual, say)
+    met = write_places(con, staging, stops, elsewhere, municipalities, checked, days, unusual, moves_of_lines(moves), say)
     pages.write(staging / "changes.json", change_document(con, default, stops, elsewhere, met))
     con.close()
     replace_folder(arguments.target, staging)
