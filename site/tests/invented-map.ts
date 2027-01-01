@@ -1,5 +1,5 @@
 import { CANTON, DAY_TYPES } from "../src/lib/labels.ts";
-import type { CantonFile, Geometry, MapFile, Pattern, PlaceFile, PlaceStop, SearchFile, StopColumns, Topology } from "../src/lib/map-types.ts";
+import type { CantonFile, Geometry, MapFile, Pattern, PerDay, Period, PlaceFile, PlaceStop, SearchFile, StopColumns, Topology } from "../src/lib/map-types.ts";
 import type { LinkFile, LinkKind, RoadFile, SectionFile, TrackFile } from "../src/lib/network.ts";
 import type { Canton, DayType } from "../src/lib/types.ts";
 import { FEEDS, NOTICE, PLACES, VERSION } from "./invented.ts";
@@ -381,6 +381,22 @@ export function inventedMap(): Map<string, unknown> {
   for (const { bfs_nr } of MUNICIPALITIES) if (!WITHOUT_STOPS.includes(bfs_nr)) files.set(`places/${bfs_nr}.json`, placeFile(bfs_nr));
   const places = MUNICIPALITIES.filter(({ bfs_nr }) => !WITHOUT_STOPS.includes(bfs_nr)).map(({ bfs_nr }) => placeFile(bfs_nr));
   for (const [name, content] of network(cantons, places)) files.set(name, content);
+  return files;
+}
+
+const PERIODS: Record<string, Partial<PerDay<Period>>> = {
+  "Testwil, Post": { weekday: { holds: [150, 250], side: "new", from: "2027-03-15", to: "2027-10-19", outside: 38 } },
+  "Testwil, Kirche": { weekday: { holds: [190, 250], side: "old", from: null, to: "2026-09-25", outside: 29 } },
+  "Gleichwil, Ende": { weekday: { holds: [160, 250] } },
+  "Weitwil, Dorf": { saturday: { holds: [37, 52], side: "new", from: "2027-04-03", to: null, outside: 2 } },
+};
+export const PARTLY = { weekday: ["Testwil, Post", "Testwil, Kirche", "Gleichwil, Ende"], saturday: ["Weitwil, Dorf"], sunday: [] };
+
+export function withDates(files = inventedMap()): Map<string, unknown> {
+  for (const [name, content] of files) {
+    if (!name.startsWith("stops/")) continue;
+    files.set(name, { stops: (content as CantonFile).stops.map((stop) => (PERIODS[stop.name] ? { ...stop, period: PERIODS[stop.name]! } : stop)) } satisfies CantonFile);
+  }
   return files;
 }
 

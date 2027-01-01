@@ -12,9 +12,10 @@ import tracksSchema from "../schema/map-tracks.schema.json" with { type: "json" 
 import mapSchema from "../schema/map.schema.json" with { type: "json" };
 import { leavingMinutes } from "./direct.ts";
 import { DAY_TYPES } from "./labels.ts";
-import type { Box, CantonFile, Geometry, MapFile, PlaceFile, SearchFile, StopColumns, Topology } from "./map-types.ts";
+import type { Box, CantonFile, CantonStop, Geometry, MapFile, MapStops, PlaceFile, SearchFile, StopColumns, Topology } from "./map-types.ts";
 import { LEFT_OUT, countsByMunicipality, isMark, changeAt } from "./marks.ts";
 import { sectionOf, sectionsWithGaps, type LinkFile, type NetworkIndex, type RoadFile, type SectionFile, type TrackFile } from "./network.ts";
+import { withPeriods } from "./period.ts";
 import { DataError, ajv, demand, read } from "./read.ts";
 import { arcsOf, type Line } from "./topology.ts";
 
@@ -22,7 +23,7 @@ export interface MapData {
   root: string;
   files: string[];
   map: MapFile;
-  stops: StopColumns;
+  stops: MapStops;
   borders: Topology;
   rail: SectionFile;
   tracks: TrackFile;
@@ -110,9 +111,31 @@ function checkStops(path: string, stops: StopColumns, map: MapFile): void {
   }
 }
 
-function checkCantons(root: string, map: MapFile, stops: StopColumns): Map<number, string> {
+function checkPeriods(path: string, { i, name, period = {} }: CantonStop, stops: StopColumns): void {
+  for (const dayType of DAY_TYPES) {
+    const found = period[dayType];
+    if (!found) continue;
+    const where = `${name}, ${dayType}`;
+    const change = stops.incomplete[i] === 1 ? 0 : changeAt(stops, dayType, i);
+    demand(change !== 0, path, `${where}: ein Zeitraum ohne Änderung`);
+    const [dates, all] = found.holds;
+    demand(dates <= all, path, `${where}: die Änderung gilt an ${dates} von ${all} Tagen`);
+    if (!("side" in found)) {
+      demand(dates < all, path, `${where}: die Änderung gilt an allen Tagen und hat trotzdem einen Eintrag`);
+      continue;
+    }
+    const [first, last] = "pause" in found ? found.pause : [found.from, found.to];
+    demand(first === null || last === null || first <= last, path, `${where}: ${first} liegt nach ${last}`);
+    const moved = stops.moved[dayType][i]!;
+    const without = found.side === "new" ? stops.old[dayType][i]! + moved : stops.new[dayType][i]! - moved;
+    demand(2 * Math.abs(found.outside - without) < Math.abs(change), path, `${where}: ausserhalb fahren ${found.outside}, das passt nicht zu ${without}`);
+  }
+}
+
+function checkCantons(root: string, map: MapFile, stops: StopColumns): { names: Map<number, string>; withPeriod: CantonStop[] } {
   const cantonOf = new Map(map.municipalities.map(({ bfs_nr, canton }) => [bfs_nr, canton]));
   const named = new Map<number, string>();
+  const withPeriod: CantonStop[] = [];
   const means = new Map<number, CantonFile["stops"][number]["year"]>();
   const incomplete = new Set<number>();
   const leftOut = { not_compared: new Set<number>(), on_demand: new Set<number>() };
@@ -124,6 +147,8 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): Map<numbe
       demand(cantonOf.get(stops.bfs[i]!) === code, path, `${name} liegt nicht im Kanton ${code}`);
       demand(!named.has(i), path, `${name}: die Haltestelle ${i} steht zweimal`);
       named.set(i, name);
+      checkPeriods(path, stop, stops);
+      if (stop.period) withPeriod.push(stop);
       means.set(i, year);
       if (lines.some((line) => line.incomplete !== undefined)) incomplete.add(i);
       for (const kind of LEFT_OUT) {
@@ -150,7 +175,7 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): Map<numbe
     const wrong = stops.uneven[dayType].findIndex((uneven, index) => (uneven === 1) !== (means.get(index)?.[dayType] !== undefined));
     demand(wrong < 0, join(root, "stops"), `Haltestelle ${wrong}, ${dayType}: Jahresmittel und uneven in stops.json passen nicht zusammen`);
   }
-  return named;
+  return { names: named, withPeriod };
 }
 
 function checkBorders(path: string, topology: Topology, map: MapFile, canton: string | null): void {
@@ -278,7 +303,7 @@ export function loadMap(folder: string | undefined): MapData {
   checkMap(at("map.json"), map);
   const stops = read<StopColumns>(at("stops.json"), validators.stops);
   checkStops(at("stops.json"), stops, map);
-  const names = checkCantons(root, map, stops);
+  const { names, withPeriod } = checkCantons(root, map, stops);
   for (const [name, index] of read<SearchFile>(at("search.json"), validators.search)) {
     demand(names.get(index) === name, at("search.json"), `${name}: die Haltestelle ${index} heisst ${names.get(index) ?? "nirgends so"}`);
   }
@@ -292,5 +317,5 @@ export function loadMap(folder: string | undefined): MapData {
     const path = at(`places/${bfs_nr}.json`);
     if (count > 0) checkPlace(path, bfs_nr, stops, read<PlaceFile>(path, validators.place));
   }
-  return { root, files, map, stops, borders, ...checkNetwork(root, map, stops) };
+  return { root, files, map, stops: withPeriods(stops, withPeriod), borders, ...checkNetwork(root, map, stops) };
 }

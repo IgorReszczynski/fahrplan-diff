@@ -1,5 +1,5 @@
 ---
-import { SIGN_LENGTH, SIGN_THICKNESS, type MarkKind } from "../lib/marks.ts";
+import { RING_THICKNESS, SIGN_LENGTH, SIGN_THICKNESS, looksOf, type MarkKind } from "../lib/marks.ts";
 
 interface Props {
   kind: Exclude<MarkKind, "end">;
@@ -7,8 +7,10 @@ interface Props {
 }
 
 const { kind, line = false } = Astro.props;
-const changed = kind === "fewer" || kind === "more";
+const looks = looksOf(kind);
+const changed = looks !== null;
 const radius = changed ? 6 : 3;
+const ring = looks?.ring ? Math.round(radius * RING_THICKNESS * 2) / 2 : 0;
 const half = Math.round((radius * SIGN_LENGTH) / 2);
 ---
 
@@ -20,8 +22,8 @@ const half = Math.round((radius * SIGN_LENGTH) / 2);
     </svg>
   ) : (
     <svg class:list={["mark", `mark-${kind}`]} viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-      <circle cx="7" cy="7" r={kind === "same" ? radius - 0.5 : radius} />
-      {changed && <path d={`M${7 - half} 7h${2 * half}${kind === "more" ? `M7 ${7 - half}v${2 * half}` : ""}`} stroke-width={Math.round(radius * SIGN_THICKNESS)} />}
+      <circle cx="7" cy="7" r={kind === "same" ? radius - 0.5 : radius - ring / 2} stroke-width={ring || undefined} />
+      {changed && <path d={`M${7 - half} 7h${2 * half}${looks?.way === "more" ? `M7 ${7 - half}v${2 * half}` : ""}`} stroke-width={Math.round(radius * SIGN_THICKNESS)} />}
     </svg>
   )
 }

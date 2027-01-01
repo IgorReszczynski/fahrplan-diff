@@ -1,6 +1,6 @@
 import { number } from "./format.ts";
 import { CANTON } from "./labels.ts";
-import type { MapFile, StopColumns } from "./map-types.ts";
+import type { MapFile, MapStops, StopColumns } from "./map-types.ts";
 import { isMark, leftOutAt, type Changes, type LeftOut } from "./marks.ts";
 import { search, searchIndex, type SearchIndex } from "./search.ts";
 import type { Canton, DayType, Side } from "./types.ts";
@@ -26,6 +26,7 @@ export interface Summary {
   not_compared: number;
   on_demand: number;
   moved: number;
+  partly: number;
 }
 
 export interface StopNumbers {
@@ -93,8 +94,8 @@ export function membersOf(map: MapFile, stops: StopColumns, { level, id }: Regio
   return (index) => own.has(stops.bfs[index]!);
 }
 
-export function summarise(stops: StopColumns, { change }: Changes, dayType: DayType, belongs: Belongs): Summary {
-  const sum: Summary = { old: 0, new: 0, counted: 0, kinds: { fewer: 0, same: 0, more: 0, open: 0 }, uneven: 0, missing: 0, silent: 0, not_compared: 0, on_demand: 0, moved: 0 };
+export function summarise(stops: MapStops, { change }: Changes, dayType: DayType, belongs: Belongs): Summary {
+  const sum: Summary = { old: 0, new: 0, counted: 0, kinds: { fewer: 0, same: 0, more: 0, open: 0 }, uneven: 0, missing: 0, silent: 0, not_compared: 0, on_demand: 0, moved: 0, partly: 0 };
   stops.x.forEach((_, index) => {
     if (!belongs(index)) return;
     const [old, now, own] = [stops.old[dayType][index]!, stops.new[dayType][index]!, change[index]!];
@@ -111,6 +112,7 @@ export function summarise(stops: StopColumns, { change }: Changes, dayType: DayT
       sum[leftOutAt(stops, dayType, index) ?? "silent"] += 1;
       return;
     } else sum.kinds[isMark(own) ? (own < 0 ? "fewer" : "more") : "same"] += 1;
+    sum.partly += stops.partly[dayType][index]!;
     sum.counted += 1;
     sum.old += old;
     sum.new += now;

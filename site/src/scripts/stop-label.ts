@@ -10,6 +10,7 @@ interface Content {
   old: number;
   new: number;
   instead?: string;
+  period?: string;
 }
 
 export class StopLabel {
@@ -29,9 +30,9 @@ export class StopLabel {
     this.#key = key;
     this.#timer = window.setTimeout(
       () =>
-        void load().then(({ name, old, new: now, instead = `${number(old)} → ${number(now)}` }) => {
+        void load().then(({ name, old, new: now, instead = `${number(old)} → ${number(now)}`, period }) => {
           if (this.#key !== key) return;
-          this.#box.replaceChildren(element("b", "", name), ` ${instead}`);
+          this.#box.replaceChildren(element("b", "", name), ` ${instead}`, ...(period === undefined ? [] : [element("span", "period", period)]));
           this.#box.hidden = false;
           this.#move(at, size);
         }),

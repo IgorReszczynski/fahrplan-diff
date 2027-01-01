@@ -79,10 +79,12 @@ export interface Mark {
   new: number;
   state: MarkState;
   key: boolean;
+  partly: boolean;
   pointed?: number;
 }
 
-export type MarkKind = "fewer" | "more" | "same" | "open" | "end";
+export type ChangeKind = "fewer" | "more" | "fewer_partly" | "more_partly";
+export type MarkKind = ChangeKind | "same" | "open" | "end";
 
 export interface Circle {
   x: number;
@@ -100,6 +102,7 @@ export const LARGE_FROM = 50;
 export const SIGN_FROM = 4.5;
 export const SIGN_LENGTH = 1.1;
 export const SIGN_THICKNESS = 0.28;
+export const RING_THICKNESS = 0.22;
 export const HALO = { signed: 1.5, plain: 1 } as const;
 export const YIELDED = 2;
 export const END = 4.5;
@@ -115,7 +118,7 @@ const RADII = {
 } as const;
 const DOT = { far: 1.5, middle: 2, near: 3 } as const;
 const CHANGED = [...new Set([YIELDED, ...Object.values(RADII).flat()])].sort((a, b) => a - b);
-export const STAMPS: Record<MarkKind, readonly number[]> = { fewer: CHANGED, more: CHANGED, same: Object.values(DOT), open: Object.values(DOT), end: [END] };
+export const STAMPS: Record<MarkKind, readonly number[]> = { fewer: CHANGED, more: CHANGED, fewer_partly: CHANGED, more_partly: CHANGED, same: Object.values(DOT), open: Object.values(DOT), end: [END] };
 const GAP = 2;
 const CELL = 2 * LARGEST_RADIUS + GAP;
 const BUCKETS = 4096;
@@ -133,11 +136,22 @@ export function dotRadius(scale: number): number {
   return DOT[nearness(scale)];
 }
 
+export function kindOfChange({ change, partly }: Pick<Mark, "change" | "partly">): ChangeKind {
+  const way = change < 0 ? "fewer" : "more";
+  return partly ? `${way}_partly` : way;
+}
+
+export function looksOf(kind: MarkKind): { way: "fewer" | "more"; ring: boolean } | null {
+  if (kind === "fewer" || kind === "fewer_partly") return { way: "fewer", ring: kind === "fewer_partly" };
+  if (kind === "more" || kind === "more_partly") return { way: "more", ring: kind === "more_partly" };
+  return null;
+}
+
 export function pointedMark<M extends Mark>(mark: M, scale: number): Placed<M> {
   const { x, y, state, change, key, pointed = 0 } = mark;
   const changed = state === "fewer" || state === "more";
   const radius = key ? END : changed ? markRadius(Math.abs(change), scale) : dotRadius(scale);
-  const kind = changed ? state : key ? "end" : state === "same" ? "same" : "open";
+  const kind = changed ? kindOfChange(mark) : key ? "end" : state === "same" ? "same" : "open";
   return { x, y, kind, mark, radius: Math.min(LARGEST_POINTED, Math.max(radius, key && changed ? markRadius(Math.abs(change), scale) : 0) + GROWTH * pointed) };
 }
 
@@ -201,14 +215,14 @@ export function placeMarks<M extends Mark>(marks: readonly M[], scale: number): 
     .sort((a, b) => Number(b.key) - Number(a.key) || Math.abs(b.change) - Math.abs(a.change));
   const yielded: M[] = [];
   for (const mark of order) {
-    const { x, y, state, change, key } = mark;
+    const { x, y, change, key } = mark;
     const radius = isChanged(mark) ? markRadius(Math.abs(change), scale) : END;
-    if (key || taken.isFree(x, y, radius, GAP)) put({ x, y, mark, kind: state === "fewer" || state === "more" ? state : "end", radius: key ? Math.max(radius, END) : radius });
+    if (key || taken.isFree(x, y, radius, GAP)) put({ x, y, mark, kind: isChanged(mark) ? kindOfChange(mark) : "end", radius: key ? Math.max(radius, END) : radius });
     else yielded.push(mark);
   }
   for (const mark of yielded) {
-    const { x, y, state } = mark;
-    if (taken.isFree(x, y, YIELDED, GAP)) put({ x, y, mark, kind: state as "fewer" | "more", radius: YIELDED });
+    const { x, y } = mark;
+    if (taken.isFree(x, y, YIELDED, GAP)) put({ x, y, mark, kind: kindOfChange(mark), radius: YIELDED });
   }
   const radius = dotRadius(scale);
   for (const mark of marks) {

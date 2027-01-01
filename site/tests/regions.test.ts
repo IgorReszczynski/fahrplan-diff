@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DAY_TYPES } from "../src/lib/labels.ts";
-import type { CantonStop, MapFile, StopColumns } from "../src/lib/map-types.ts";
+import type { CantonFile, CantonStop, MapFile, StopColumns } from "../src/lib/map-types.ts";
 import { leftOutTexts, nowOnDemand, onDemandText } from "../src/lib/left-out.ts";
 import { changesOn, countsByMunicipality } from "../src/lib/marks.ts";
+import { partlyText, withPeriods } from "../src/lib/period.ts";
 import { COUNTRY, average, difference, findRegions, gapText, isLeftOut, largest, leftOutLines, membersOf, regionName, share, stopNumbers, stopsInBar, summarise, type Region } from "../src/lib/regions.ts";
 import type { DayType } from "../src/lib/types.ts";
-import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
+import { HALTS, LEFT_OUT_STOPS, inventedMap, withDates, withLeftOut } from "./invented-map.ts";
 
 const files = inventedMap();
 const map: MapFile = { ...(files.get("map.json") as MapFile), incomplete_operators: [{ operator: "Erfunden AG", side: "old", first: "2025-12-14", last: "2026-03-31" }] };
@@ -14,7 +15,8 @@ const complete: StopColumns = { ...(files.get("stops.json") as StopColumns), inc
 const index = (name: string) => HALTS.findIndex((one) => one.name === name);
 const place = (id: number): Region => ({ level: "municipality", id });
 const canton = (id: string): Region => ({ level: "canton", id });
-const sum = (stops: StopColumns, region: Region, dayType: DayType = "weekday") => summarise(stops, changesOn(stops, dayType), dayType, membersOf(map, stops, region));
+const dated = [...withDates()].filter(([name]) => name.startsWith("stops/")).flatMap(([, content]) => (content as CantonFile).stops);
+const sum = (stops: StopColumns, region: Region, dayType: DayType = "weekday", named: CantonStop[] = []) => summarise(withPeriods(stops, named), changesOn(stops, dayType), dayType, membersOf(map, stops, region));
 const withGap = (...names: string[]): StopColumns => ({ ...complete, incomplete: HALTS.map(({ name }) => Number(names.includes(name))) });
 
 test("the country adds the departures of all stops, and every stop is in the bar once", () => {
@@ -44,6 +46,14 @@ test("the country is the plain sum of its stops, of its cantons and of its munic
       for (const key of ["old", "new", "counted", "silent", "uneven", "missing", "moved"] as const) assert.equal(parts.reduce((total, part) => total + part[key], 0), whole[key], `${key} ${dayType}`);
     }
   }
+});
+
+test("the changes that do not hold all year are counted for each region and day type, and a stop with a gap is not", () => {
+  const partly = (stops: StopColumns, region: Region, dayType?: DayType) => sum(stops, region, dayType, dated).partly;
+  assert.deepEqual([COUNTRY, place(9001), place(9002), place(9050), canton("TG")].map((region) => partly(complete, region)), [3, 2, 1, 0, 3]);
+  assert.deepEqual([partly(complete, COUNTRY, "saturday"), partly(complete, COUNTRY, "sunday")], [1, 0]);
+  assert.equal(partly(withGap("Testwil, Post"), COUNTRY), 2);
+  assert.equal(partlyText(1250), "1’250 davon nicht das ganze Jahr");
 });
 
 test("departures moved over the border of a municipality are named and stay in the sum of each side", () => {

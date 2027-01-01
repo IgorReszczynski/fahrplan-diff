@@ -2,9 +2,10 @@ import { number } from "../lib/format.ts";
 import { nearestServed } from "../lib/frequency.ts";
 import { DAY_NAME } from "../lib/labels.ts";
 import { Place } from "../lib/direct.ts";
-import type { CantonFile, MapFile, SearchFile, StopColumns } from "../lib/map-types.ts";
+import type { CantonFile, CantonStop, MapFile, MapStops, SearchFile, StopColumns } from "../lib/map-types.ts";
 import { leftOutTexts, nowOnDemand } from "../lib/left-out.ts";
 import { changesOn, type Changes } from "../lib/marks.ts";
+import { partlyText, periodText } from "../lib/period.ts";
 import {
   COUNTRY,
   KINDS,
@@ -37,7 +38,7 @@ import { leftOutGroup, linesOf, shortName, stopTotal } from "./stop-panel.ts";
 
 interface Loaded {
   map: MapFile;
-  stops: StopColumns;
+  stops: MapStops;
 }
 
 interface View {
@@ -145,15 +146,21 @@ function key(kind: (typeof KINDS)[number]): HTMLElement {
   return created;
 }
 
+function ringKey(kind: "fewer" | "more"): HTMLElement {
+  const created = key(kind);
+  created.classList.add("partly");
+  return created;
+}
+
 function goTo(target: Region): void {
   send("gebiet-waehlen", target);
 }
 
-function stopRow(stops: StopColumns, years: [number, number], index: number): HTMLElement {
+function stopRow(stops: MapStops, years: [number, number], index: number): HTMLElement {
   const button = element(
     "button",
     "region-stop",
-    element("span", "name", nameOf(index)),
+    element("span", "name", nameOf(index), ...(stops.partly[dayType][index] === 1 ? [" ", element("i", "", "nicht das ganze Jahr")] : [])),
     element("span", "old", hidden(`, ${years[0]}: `), number(stops.old[dayType][index]!)),
     element("span", "new", hidden(`, ${years[1]}: `), number(stops.new[dayType][index]!)),
   );
@@ -162,7 +169,7 @@ function stopRow(stops: StopColumns, years: [number, number], index: number): HT
   return element("li", "", button);
 }
 
-function stopList(stops: StopColumns, years: [number, number], found: number[]): HTMLElement {
+function stopList(stops: MapStops, years: [number, number], found: number[]): HTMLElement {
   if (!names) return element("p", "region-wait", "Wird geladen");
   return found.length === 0 ? element("p", "region-wait", "keine") : element("ul", "region-stops", ...found.map((index) => stopRow(stops, years, index)));
 }
@@ -177,6 +184,10 @@ function departuresName(views: View[]): string {
 
 function gapNote(map: MapFile, missing: number): HTMLElement[] {
   return missing === 0 ? [] : [element("p", "region-note", gapText(map, missing))];
+}
+
+function partlyNote({ partly }: Summary): HTMLElement[] {
+  return partly === 0 ? [] : [element("p", "region-partly", ringKey("fewer"), ringKey("more"), partlyText(partly))];
 }
 
 const OPEN_NOTE = "Nicht eingestuft: wechselnde Tage";
@@ -224,13 +235,17 @@ function drawRegion({ map, stops }: Loaded, view: View, country: View, years: [n
   const legend = element("ul", "region-legend", ...KINDS.map((kind) => element("li", "", key(kind), element("span", "", KIND_NAME[kind]), " ", element("b", "", number(summary.kinds[kind])))));
   return [
     block(departuresName([view]), changeLine(differenceOf(summary), "region-change"), pair(years, [number(summary.old), number(summary.new)])),
-    ...(total + summary.silent === 0 ? [] : [block(`${number(total)} ${total === 1 ? "Haltestelle" : "Haltestellen"}`, bar(summary), legend, ...gapNote(map, summary.missing))]),
+    ...(total + summary.silent === 0 ? [] : [block(`${number(total)} ${total === 1 ? "Haltestelle" : "Haltestellen"}`, bar(summary), legend, ...partlyNote(summary), ...gapNote(map, summary.missing))]),
     element("section", "region-block", averages(view, country, years)),
     listBlock("Grösste Rückgänge", years, stopList(stops, years, view.losses)),
     listBlock("Grösste Zunahmen", years, stopList(stops, years, view.gains)),
     ...(summary.silent > 0 ? [element("p", "region-note", `${number(summary.silent)} weitere ohne Abfahrten an diesem Tag`)] : []),
     ...notes(summary),
   ];
+}
+
+async function cantonStop(all: Loaded, index: number): Promise<CantonStop | undefined> {
+  return (await file<CantonFile>(`stops/${ownerOf(all, index).canton}.json`)).stops.find(({ i }) => i === index);
 }
 
 async function drawStop({ map, stops }: Loaded, index: number, years: [number, number]): Promise<Node[]> {
@@ -240,14 +255,17 @@ async function drawStop({ map, stops }: Loaded, index: number, years: [number, n
   if (state === "silent") return [element("p", "region-note", "An diesem Tag keine Abfahrt")];
   if (state === "missing") return [block(heading, changeLine("nicht vergleichbar", "region-change"), pair(years, [number(old), number(now)])), element("p", "region-note", gapText(map, 1))];
   if (state === "uneven") {
-    const code = map.municipalities.find(({ bfs_nr }) => bfs_nr === stops.bfs[index])!.canton;
-    const mean = (await file<CantonFile>(`stops/${code}.json`)).stops.find(({ i }) => i === index)?.year?.[dayType];
+    const mean = (await cantonStop({ map, stops }, index))?.year?.[dayType];
     if (!mean) throw new Error(`Für die Haltestelle ${index} fehlt das Mittel des Jahres`);
     return [block("Abfahrten pro Tag, Mittel des Jahres", changeLine("nicht eingestuft", "region-change"), pair(years, [number(mean[0]), number(mean[1])])), element("p", "region-note", "Wechselnde Tage")];
   }
   const line = moved === 0 ? [] : [element("p", "region-note", moved < 0 ? `${number(-moved)} Abfahrten an eine Haltestelle daneben verlegt, nicht gezählt` : `${number(moved)} der Abfahrten ${years[0]} hielten an der Haltestelle daneben`)];
   const counted = old + moved;
-  return [...(counted + now === 0 ? [] : stopTotal({ old: counted, new: now, change }, years)), ...line];
+  const shownDay = dayType;
+  const period = stops.partly[shownDay][index] === 1 ? (await cantonStop({ map, stops }, index))?.period?.[shownDay] : undefined;
+  if (stops.partly[shownDay][index] === 1 && !period) throw new Error(`Für die Haltestelle ${index} fehlt der Zeitraum der Änderung`);
+  const dated = period ? [element("p", "stop-period", ringKey(change < 0 ? "fewer" : "more"), periodText(period, shownDay, old))] : [];
+  return [...(counted + now === 0 ? [] : stopTotal({ old: counted, new: now, change }, years)), ...dated, ...line];
 }
 
 function ownerOf({ map, stops }: Loaded, index: number): MapFile["municipalities"][number] {
@@ -261,7 +279,7 @@ async function linesAt(all: Loaded, index: number, years: [number, number]): Pro
   const owner = ownerOf(all, index);
   const shownDay = dayType;
   const { old, new: now, moved, state } = stopNumbers(stops, changesNow(stops), shownDay, index);
-  const own = (await file<CantonFile>(`stops/${owner.canton}.json`)).stops.find(({ i }) => i === index);
+  const own = await cantonStop(all, index);
   const leftOut = own ? leftOutTexts(own, years) : [];
   if (old + now === 0) return leftOutGroup(leftOut);
   const data = await placeFile(owner.bfs_nr);
@@ -320,6 +338,7 @@ function drawComparison({ map, stops }: Loaded, views: View[], years: [number, n
     ]),
     group([`${departuresName(views)}, ${both}`], views, ({ summary }) => oldAndNew(years, departures(summary, summary.old), departures(summary, summary.new))),
     group(["Haltestellen"], views, ({ summary }) => [departures(summary, stopsInBar(summary))]),
+    ...(views.some(({ summary }) => summary.partly > 0) ? [group([ringKey("fewer"), ringKey("more"), "Änderungen, die nicht das ganze Jahr gelten"], views, ({ summary }) => [number(summary.partly)])] : []),
     ...(views.some(({ summary }) => summary.missing > 0) ? [group([`Haltestellen nicht gezählt, ${gapName(map)}`], views, ({ summary }) => [number(summary.missing)])] : []),
     ...(views.some(({ summary }) => summary.not_compared > 0) ? [group(["Haltestellen noch nicht verglichen"], views, ({ summary }) => [number(summary.not_compared)])] : []),
     ...(views.some(({ summary }) => summary.on_demand > 0) ? [group(["Haltestellen nur auf Bestellung, nicht mitgezählt"], views, ({ summary }) => [number(summary.on_demand)])] : []),
@@ -531,7 +550,7 @@ document.addEventListener("gebiet-dazu", (event) => {
   add((event as CustomEvent<Region>).detail);
 });
 
-Promise.all([file<MapFile>("map.json"), file<StopColumns>("stops.json")]).then(([map, stops]) => {
+Promise.all([file<MapFile>("map.json"), file<MapStops>("stops.json")]).then(([map, stops]) => {
   loaded = { map, stops };
   root.hidden = false;
   open(matchMedia(WIDE).matches);

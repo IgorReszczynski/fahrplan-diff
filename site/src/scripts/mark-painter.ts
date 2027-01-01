@@ -1,4 +1,4 @@
-import { HALO, LARGEST_RADIUS, SIGN_FROM, SIGN_LENGTH, SIGN_THICKNESS, STAMPS, placeMarks, pointedMark, type Mark, type MarkKind, type MarkLevel, type Placed } from "../lib/marks.ts";
+import { HALO, LARGEST_RADIUS, RING_THICKNESS, SIGN_FROM, SIGN_LENGTH, SIGN_THICKNESS, STAMPS, looksOf, placeMarks, pointedMark, type Mark, type MarkKind, type MarkLevel, type Placed } from "../lib/marks.ts";
 
 export interface MarkView {
   scale: number;
@@ -9,7 +9,7 @@ export interface MarkView {
 const TOKENS = { paper: "--paper", ink: "--ink", fewer: "--old", more: "--new", dot: "--stop" } as const;
 const DOT_LINE = 1;
 const END_LINE = 1.75;
-const LAYERS: MarkKind[] = ["open", "same", "more", "fewer", "end"];
+const LAYERS: MarkKind[] = ["open", "same", "more", "more_partly", "fewer", "fewer_partly", "end"];
 
 type Colors = Record<keyof typeof TOKENS, string>;
 
@@ -49,7 +49,7 @@ function whole(length: number, like: number): number {
 }
 
 function sizeOf(kind: MarkKind, radius: number, density: number): { across: number; halo: number; thickness: number } {
-  const changed = kind === "fewer" || kind === "more";
+  const changed = looksOf(kind) !== null;
   const signed = changed && radius >= SIGN_FROM;
   const thickness = signed ? Math.max(1, Math.round(radius * SIGN_THICKNESS * density)) : 0;
   const across = signed ? whole(2 * radius * density, thickness) : Math.max(2, Math.round(2 * radius * density));
@@ -58,30 +58,36 @@ function sizeOf(kind: MarkKind, radius: number, density: number): { across: numb
 
 function stamp(context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, left: number, top: number, kind: MarkKind, radius: number, density: number, { paper, ink, fewer, more, dot }: Colors): void {
   const { across, halo, thickness } = sizeOf(kind, radius, density);
+  const looks = looksOf(kind);
+  const color = looks?.way === "fewer" ? fewer : more;
   const middle = top + across / 2 + halo + 1;
   const centre = left + across / 2 + halo + 1;
-  const disc = (diameter: number, color: string) => {
+  const disc = (diameter: number, fill: string) => {
     context.beginPath();
     context.arc(centre, middle, diameter / 2, 0, 2 * Math.PI);
-    context.fillStyle = color;
+    context.fillStyle = fill;
     context.fill();
+  };
+  const ring = (line: number, stroke: string) => {
+    context.beginPath();
+    context.arc(centre, middle, (across - line) / 2, 0, 2 * Math.PI);
+    context.strokeStyle = stroke;
+    context.lineWidth = line;
+    context.stroke();
   };
   if (halo > 0) disc(across + 2 * halo, paper);
   if (kind === "open") disc(across, dot);
-  else if (kind === "same" || kind === "end") {
-    const line = Math.max(1, Math.round((kind === "end" ? END_LINE : DOT_LINE) * density));
+  else if (looks && !looks.ring) disc(across, color);
+  else {
     disc(across, paper);
-    context.beginPath();
-    context.arc(centre, middle, (across - line) / 2, 0, 2 * Math.PI);
-    context.strokeStyle = kind === "end" ? ink : dot;
-    context.lineWidth = line;
-    context.stroke();
-  } else disc(across, kind === "fewer" ? fewer : more);
+    if (looks) ring(Math.max(1, Math.round(radius * RING_THICKNESS * density)), color);
+    else ring(Math.max(1, Math.round((kind === "end" ? END_LINE : DOT_LINE) * density)), kind === "end" ? ink : dot);
+  }
   if (thickness > 0) {
     const length = whole(radius * SIGN_LENGTH * density, thickness);
-    context.fillStyle = paper;
+    context.fillStyle = looks?.ring ? color : paper;
     context.fillRect(centre - length / 2, middle - thickness / 2, length, thickness);
-    if (kind === "more") context.fillRect(centre - thickness / 2, middle - length / 2, thickness, length);
+    if (looks?.way === "more") context.fillRect(centre - thickness / 2, middle - length / 2, thickness, length);
   }
 }
 

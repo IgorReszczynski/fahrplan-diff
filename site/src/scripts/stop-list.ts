@@ -2,6 +2,7 @@ import { number } from "../lib/format.ts";
 import type { CantonStop, StopColumns } from "../lib/map-types.ts";
 import { leftOutTexts } from "../lib/left-out.ts";
 import { changeAt, leftOutAt } from "../lib/marks.ts";
+import { periodText } from "../lib/period.ts";
 import type { DayType } from "../lib/types.ts";
 import { element, find } from "./files.ts";
 import { means } from "./place-panel.ts";
@@ -70,12 +71,13 @@ export class StopList {
   }
 
   #row(stop: CantonStop, stops: StopColumns, dayType: DayType): HTMLElement {
-    const { i, name, year } = stop;
+    const { i, name, year, period } = stop;
+    const dated = period?.[dayType];
     const counts = leftOutAt(stops, dayType, i) === null;
     const half = (side: "old" | "new") =>
       element("p", `half ${side}`, element("span", "hidden", `${this.#years[side]}: `), element("span", "row-value", number(stops[side][dayType][i]!)));
     const mean = year?.[dayType];
-    const notes = [...(mean ? [means(mean)] : []), ...(stops.incomplete[i] === 1 ? ["In der Datei fehlen Fahrten."] : []), ...leftOutTexts(stop, [this.#years.old, this.#years.new])];
+    const notes = [...(dated ? [periodText(dated, dayType, stops.old[dayType][i]!)] : []), ...(mean ? [means(mean)] : []), ...(stops.incomplete[i] === 1 ? ["In der Datei fehlen Fahrten."] : []), ...leftOutTexts(stop, [this.#years.old, this.#years.new])];
     const button = element("button", "station-link", name);
     button.type = "button";
     button.addEventListener("click", () => this.#choose(i));
