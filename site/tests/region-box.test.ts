@@ -272,6 +272,9 @@ test("a screen reader gets headers and names, and every text has enough contrast
   await open();
   await page.locator(".region-stop").first().waitFor();
   await accessible();
+  await show("municipality", 9002);
+  await page.locator(".region-change.fewer", { hasText: "−12 weniger" }).waitFor();
+  await accessible();
   await page.getByRole("button", { name: "Vergleichen" }).click();
   await page.locator("#gebiet-suche").fill("wil");
   await page.locator("#gebiet-vorschlaege li").first().waitFor();
