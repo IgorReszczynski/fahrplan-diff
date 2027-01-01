@@ -657,6 +657,14 @@ def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals
     return {"map.json": head, "stops.json": columns, "search.json": search, **{f"stops/{code}.json": {"stops": found} for code, found in listed.items()}}
 
 
+def check_stop_files(documents):
+    validator = pages.validators()["map-stops"]
+    for name, document in documents.items():
+        found = pages.problems(validator, document) if name.startswith("stops/") else []
+        if found:
+            raise SystemExit(f"{name} does not follow its contract: {found[:5]}")
+
+
 def incomplete_operators(con, stops, lines_of, change):
     operators = pages.operator_names(con, OLD, NEW)
     found = [
@@ -1692,6 +1700,7 @@ def run(arguments):
     incomplete = incomplete_operators(con, stops, lines_of, change)
     documents = map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete, days, unusual, left_out(con, pages.operator_names(con, OLD, NEW)))
     report(con, stops, lines, lines_of, totals, means, net, change, uneven, moves, abroad, nowhere, municipalities)
+    check_stop_files(documents)
     staging = arguments.target.parent / f"{arguments.target.name}-staging"
     shutil.rmtree(staging, ignore_errors=True)
     for name, document in documents.items():
