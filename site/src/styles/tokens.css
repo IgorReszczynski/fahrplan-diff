@@ -167,6 +167,10 @@
 
 @media (forced-colors: active) {
   :root {
+    --paper: Canvas;
+    --ink: CanvasText;
+    --rule: color-mix(in srgb, CanvasText 45%, Canvas);
+    --lake: color-mix(in srgb, CanvasText 18%, Canvas);
     --ink-soft: CanvasText;
     --old-area: GrayText;
     --new: CanvasText;

@@ -24,6 +24,7 @@ let sheet: Sheet | null = null;
 
 function readColors(canvas: HTMLCanvasElement): Colors {
   const probe = document.createElement("span");
+  probe.style.forcedColorAdjust = "none";
   (canvas.parentElement ?? document.body).append(probe);
   const read = Object.fromEntries(
     Object.entries(TOKENS).map(([name, token]) => {

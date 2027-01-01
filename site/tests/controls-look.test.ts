@@ -65,11 +65,11 @@ test("the buttons of the map are free at every width, also beside the open box, 
     const page = await browser.newPage();
     const covered = () =>
       page.evaluate(() =>
-        [...document.querySelectorAll(".map-buttons button, .legend-country")]
+        [...document.querySelectorAll(".map-buttons, .map-edge p")]
           .filter((one) => one.checkVisibility({ visibilityProperty: true }))
           .filter((one) => {
             const { x, y, width, height } = one.getBoundingClientRect();
-            const others = [...document.querySelectorAll(".region-box, .map-bar > *, .strip, .list-panel.open")].filter((other) => other.checkVisibility());
+            const others = [...document.querySelectorAll(".region-box, .map-search, .path, .strip, .list-panel.open, .map-buttons")].filter((other) => other !== one && other.checkVisibility({ visibilityProperty: true }));
             return others.some((other) => {
               const box = other.getBoundingClientRect();
               return box.width > 0 && box.left < x + width && box.right > x && box.top < y + height && box.bottom > y;

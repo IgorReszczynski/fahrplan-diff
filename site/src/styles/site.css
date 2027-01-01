@@ -1897,7 +1897,7 @@ h1.statement + .sentence {
   }
 
   .map-buttons {
-    bottom: 6.5rem;
+    bottom: 7.75rem;
   }
 }
 
@@ -1925,6 +1925,16 @@ h1.statement + .sentence {
   [data-level="direct"] .map-bar {
     width: auto;
     max-width: calc(100% - 2 * var(--edge) - var(--numbers));
+  }
+}
+
+@media screen and (scripting: enabled) and (min-width: 48em) and (max-width: 63.99em) {
+  .map:has(.region-box.open.comparing) .legend {
+    display: none;
+  }
+
+  .map:has(.region-box.open.comparing) .map-edge {
+    bottom: 13rem;
   }
 }
 
