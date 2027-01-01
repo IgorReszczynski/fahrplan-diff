@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { LARGEST_RADIUS, SIGN_FROM, STAMPS, YIELDED, dotRadius, markRadius, placeMarks, type Mark, type Placed } from "../src/lib/marks.ts";
+import { LARGEST_RADIUS, SIGN_FROM, STAMPS, YIELDED, dotRadius, markRadius, placeMarks, pointedMark, type Mark, type Placed } from "../src/lib/marks.ts";
 
 const TOWN = 60;
 const CANTON = 16;
@@ -60,6 +60,13 @@ test("marks have three fixed sizes, grow with the zoom and stop at 9 px", () => 
   }
   for (const amount of [1, 10, 50]) assert.ok(markRadius(amount, COUNTRY) < markRadius(amount, CANTON) && markRadius(amount, CANTON) < markRadius(amount, TOWN));
   assert.ok(markRadius(1, TOWN) >= SIGN_FROM);
+});
+
+test("a mark that is pointed at grows, keeps its kind and stays within 9 px", () => {
+  const radius = (change: number, pointed: number) => pointedMark(at(0, change, { pointed }), TOWN).radius;
+  assert.ok(radius(5, 1) > radius(5, 0.5) && radius(5, 0.5) > markRadius(5, TOWN));
+  assert.equal(radius(500, 1), 9);
+  assert.deepEqual([-5, 5, 0].map((change) => pointedMark(at(0, change, { pointed: 1 }), TOWN).kind), ["fewer", "more", "same"]);
 });
 
 const css = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");

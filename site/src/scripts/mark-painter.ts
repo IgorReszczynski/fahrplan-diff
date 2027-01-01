@@ -1,4 +1,4 @@
-import { HALO, LARGEST_RADIUS, SIGN_FROM, SIGN_LENGTH, SIGN_THICKNESS, STAMPS, placeMarks, type Mark, type MarkKind, type MarkLevel, type Placed } from "../lib/marks.ts";
+import { HALO, LARGEST_RADIUS, SIGN_FROM, SIGN_LENGTH, SIGN_THICKNESS, STAMPS, placeMarks, pointedMark, type Mark, type MarkKind, type MarkLevel, type Placed } from "../lib/marks.ts";
 
 export interface MarkView {
   scale: number;
@@ -16,6 +16,7 @@ type Colors = Record<keyof typeof TOKENS, string>;
 interface Sheet {
   density: number;
   image: ImageBitmap;
+  colors: Colors;
   at: Map<number, number>;
 }
 
@@ -54,12 +55,13 @@ function sizeOf(kind: MarkKind, radius: number, density: number): { across: numb
   return { across, halo: changed || kind === "open" ? Math.max(1, Math.round((signed ? HALO.signed : HALO.plain) * density)) : 0, thickness };
 }
 
-function stamp(context: OffscreenCanvasRenderingContext2D, left: number, kind: MarkKind, radius: number, density: number, { paper, ink, fewer, more, dot }: Colors): void {
+function stamp(context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, left: number, top: number, kind: MarkKind, radius: number, density: number, { paper, ink, fewer, more, dot }: Colors): void {
   const { across, halo, thickness } = sizeOf(kind, radius, density);
-  const middle = across / 2 + halo + 1;
+  const middle = top + across / 2 + halo + 1;
+  const centre = left + across / 2 + halo + 1;
   const disc = (diameter: number, color: string) => {
     context.beginPath();
-    context.arc(left + middle, middle, diameter / 2, 0, 2 * Math.PI);
+    context.arc(centre, middle, diameter / 2, 0, 2 * Math.PI);
     context.fillStyle = color;
     context.fill();
   };
@@ -69,7 +71,7 @@ function stamp(context: OffscreenCanvasRenderingContext2D, left: number, kind: M
     const line = Math.max(1, Math.round((kind === "end" ? END_LINE : DOT_LINE) * density));
     disc(across, paper);
     context.beginPath();
-    context.arc(left + middle, middle, (across - line) / 2, 0, 2 * Math.PI);
+    context.arc(centre, middle, (across - line) / 2, 0, 2 * Math.PI);
     context.strokeStyle = kind === "end" ? ink : dot;
     context.lineWidth = line;
     context.stroke();
@@ -77,8 +79,8 @@ function stamp(context: OffscreenCanvasRenderingContext2D, left: number, kind: M
   if (thickness > 0) {
     const length = whole(radius * SIGN_LENGTH * density, thickness);
     context.fillStyle = paper;
-    context.fillRect(left + middle - length / 2, middle - thickness / 2, length, thickness);
-    if (kind === "more") context.fillRect(left + middle - thickness / 2, middle - length / 2, thickness, length);
+    context.fillRect(centre - length / 2, middle - thickness / 2, length, thickness);
+    if (kind === "more") context.fillRect(centre - thickness / 2, middle - length / 2, thickness, length);
   }
 }
 
@@ -95,9 +97,9 @@ function newSheet(density: number, colors: Colors): Sheet {
   const at = new Map<number, number>();
   all.forEach(({ kind, radius }, position) => {
     at.set(nameOf(kind, radius), position * cell);
-    stamp(context, position * cell, kind, radius, density, colors);
+    stamp(context, position * cell, 0, kind, radius, density, colors);
   });
-  return { density, image: canvas.transferToImageBitmap(), at };
+  return { density, image: canvas.transferToImageBitmap(), colors, at };
 }
 
 export function paintMarks(context: CanvasRenderingContext2D, marks: readonly Mark[], { scale, level }: MarkView): Placed[] {
@@ -106,7 +108,7 @@ export function paintMarks(context: CanvasRenderingContext2D, marks: readonly Ma
     forget();
     sheet = newSheet(density, readColors(context.canvas));
   }
-  const { image, at } = sheet;
+  const { image, colors, at } = sheet;
   const placed = placeMarks(marks, scale, level);
   const groups = Map.groupBy(placed, ({ kind, radius }) => nameOf(kind, radius));
   context.save();
@@ -119,6 +121,13 @@ export function paintMarks(context: CanvasRenderingContext2D, marks: readonly Ma
     const { across, halo } = sizeOf(kind, radius, density);
     const size = across + 2 * halo + 2;
     for (const { x, y } of group) context.drawImage(image, from, 0, size, size, Math.round(left + x * density - size / 2), Math.round(top + y * density - size / 2), size, size);
+  }
+  for (const mark of marks) {
+    if (!mark.pointed) continue;
+    const { x, y, kind, radius } = pointedMark(mark, scale);
+    const { across, halo } = sizeOf(kind, radius, density);
+    const half = across / 2 + halo + 1;
+    stamp(context, Math.round(left + x * density - half), Math.round(top + y * density - half), kind, radius, density, colors);
   }
   context.restore();
   return placed;

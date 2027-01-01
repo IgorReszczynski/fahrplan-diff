@@ -3,6 +3,7 @@ import { DAY_NAME, DAY_SHORT, DAY_TYPES } from "../lib/labels.ts";
 import { pictureSize } from "../lib/picture.ts";
 import { country } from "../lib/site.ts";
 import CountryList from "./CountryList.astro";
+import Icon from "./Icon.astro";
 import RegionBox from "./RegionBox.astro";
 import Search from "./Search.astro";
 import Sign from "./Sign.astro";
@@ -36,7 +37,7 @@ const shows = [
       <Search />
     </div>
     <nav class="path" aria-label="Gebiet" hidden>
-      <button type="button" data-up aria-label="Eine Ebene zurück" title="Zurück"><span class="back"></span></button>
+      <button type="button" data-up aria-label="Eine Ebene zurück" title="Zurück"><Icon name="back" /></button>
       <ol></ol>
     </nav>
     <form class="filters" aria-label="Filter">
@@ -66,9 +67,9 @@ const shows = [
             }
           </fieldset>
           <select name="ab" aria-label="Ab Haltestelle" autocomplete="off"></select>
-          <button type="button" data-more aria-expanded="false" aria-controls="mehr-filter">Filter</button>
+          <button type="button" data-more aria-expanded="false" aria-controls="mehr-filter"><Icon name="filter" />Filter</button>
         </div>
-        <button type="button" data-list aria-expanded="false" aria-controls="liste">Liste</button>
+        <button type="button" data-list aria-expanded="false" aria-controls="liste"><Icon name="list" />Liste</button>
       </div>
       <div id="mehr-filter" class="more-filters" hidden>
         <select name="von" aria-label="Abfahrt von" autocomplete="off">{hours.slice(0, 24).map((value) => <option value={value}>von {value} Uhr</option>)}</select>
@@ -83,7 +84,7 @@ const shows = [
   <p class="hidden place-announcement" role="status"></p>
   <div class="stop-label" hidden></div>
   <section id="liste" class="list-panel" aria-label="Liste">
-    <button type="button" class="list-close" data-list-close aria-label="Liste schliessen"><span class="cross"></span></button>
+    <button type="button" class="list-close" data-list-close aria-label="Liste schliessen"><Icon name="clear" /></button>
     <div class="own-stops" data-heading hidden>
       <h2 tabindex="-1"></h2>
       <div class="own-stops-list"></div>
@@ -108,12 +109,12 @@ const shows = [
       <span><span class="sign line both" aria-hidden="true"></span>bleibt</span>
       <span class="legend-open" hidden><span class="sign line open" aria-hidden="true"></span>unklar</span>
     </p>
-    <p class="map-foot">Inoffizielle Vorschau · <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> · {map.boundaries.credit} · <a href="/hilfe/">Hilfe</a></p>
+    <p class="map-foot">Inoffizielle Vorschau · <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> · {map.boundaries.credit} · <a class="help" href="/hilfe/"><Icon name="help" />Hilfe</a></p>
   </div>
   <div class="map-buttons">
-    <button type="button" data-zoom="in" aria-label="Näher" title="Näher"><span class="plus"></span></button>
-    <button type="button" data-zoom="out" aria-label="Weiter weg" title="Weiter weg"><span class="minus"></span></button>
-    <button type="button" data-zoom="whole" aria-label="Ganze Schweiz" title="Ganze Schweiz"><span class="whole"></span></button>
+    <button type="button" data-zoom="in" aria-label="Näher" title="Näher"><Icon name="plus" /></button>
+    <button type="button" data-zoom="out" aria-label="Weiter weg" title="Weiter weg"><Icon name="minus" /></button>
+    <button type="button" data-zoom="whole" aria-label="Ganze Schweiz" title="Ganze Schweiz"><Icon name="whole" /></button>
   </div>
 </div>
 

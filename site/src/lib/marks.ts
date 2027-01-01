@@ -94,6 +94,7 @@ export interface Mark {
   new: number;
   state: MarkState;
   key: boolean;
+  pointed?: number;
 }
 
 export type MarkKind = "fewer" | "more" | "same" | "open" | "end";
@@ -114,6 +115,8 @@ export const HALO = { signed: 1.5, plain: 1 } as const;
 export const YIELDED = 2;
 export const END = 4.5;
 export const LARGEST_RADIUS = 8;
+export const LARGEST_POINTED = 9;
+const GROWTH = 2;
 const CANTON_FROM = 10;
 const MUNICIPALITY_FROM = 36;
 const RADII = {
@@ -140,6 +143,14 @@ export function markRadius(amount: number, scale: number): number {
 
 export function dotRadius(scale: number): number {
   return DOT[nearness(scale)];
+}
+
+export function pointedMark(mark: Mark, scale: number): Placed {
+  const { x, y, state, change, key, pointed = 0 } = mark;
+  const changed = state === "fewer" || state === "more";
+  const radius = key ? END : changed ? markRadius(Math.abs(change), scale) : dotRadius(scale);
+  const kind = changed ? state : key ? "end" : state === "same" ? "same" : "open";
+  return { x, y, kind, radius: Math.min(LARGEST_POINTED, Math.max(radius, key && changed ? markRadius(Math.abs(change), scale) : 0) + GROWTH * pointed) };
 }
 
 function isChanged({ state }: Mark): boolean {

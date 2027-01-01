@@ -109,6 +109,12 @@
   --line: 1px;
   --line-strong: 3px;
   --radius: 0;
+  --round: 0.75rem;
+  --round-inner: 0.5rem;
+  --float: 0 1px 6px rgb(27 27 31 / 28%);
+  --pointed: #eef1f5;
+  --pressed: #dde2e9;
+  --move: 150ms;
   --target: 2.75rem;
   --target-inline: 1.5rem;
 
