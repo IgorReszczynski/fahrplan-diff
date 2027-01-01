@@ -1,7 +1,7 @@
 import { lineNumber, natural } from "./format.ts";
 import { DAY_NAME, DAY_TYPES, ON_DAY, reasonText } from "./labels.ts";
 import { isDraft, openDraft } from "./metrics.ts";
-import { leadDay, shownPair, splitRows, type ListRow, type RowDay } from "./rows.ts";
+import { DIFFERS_FROM, leadDay, shownPair, splitRows, type ListRow, type RowDay } from "./rows.ts";
 import type { Destination, MunicipalityFile, Side } from "./types.ts";
 
 function dayOf(row: Destination | undefined, dayType: RowDay["dayType"]): RowDay {
@@ -56,7 +56,9 @@ export function notComparable(file: MunicipalityFile): { reason: string; places:
 
 export function connectionsSentence(file: MunicipalityFile): string {
   if (isDraft(file)) return "";
-  const everyDay = (status: Destination["status"]) => byPlace(file).filter((rows) => rows.length === DAY_TYPES.length && rows.every((row) => row.status === status)).length;
+  const daily = (rows: Destination[], side: Side) => rows.some((row) => (dayOf(row, row.day_type)[side] ?? 0) >= DIFFERS_FROM);
+  const everyDay = (status: Destination["status"], side: Side) =>
+    byPlace(file).filter((rows) => rows.length === DAY_TYPES.length && rows.every((row) => row.status === status) && daily(rows, side)).length;
   const count = (places: number, word: string) =>
     places === 0 ? [] : [`${places === 1 ? "Eine Gemeinde ist" : `${places} Gemeinden sind`} ${word} ohne Umsteigen erreichbar.`];
   const [worst] = splitRows(connectionRows(file)).fewer.filter((row) => row.days.some((day) => day.new !== 0));
@@ -66,5 +68,5 @@ export function connectionsSentence(file: MunicipalityFile): string {
     const on = day.dayType === "weekday" ? "" : `${ON_DAY[day.dayType]} `;
     return `Weniger direkte Fahrten nach ${row.name}: ${on}${left} statt ${lineNumber(day.old ?? 0)}${on ? "" : " pro Tag"}.`;
   };
-  return [...count(everyDay("lost"), "nicht mehr"), ...count(everyDay("gained"), "neu"), ...(worst ? [named(worst)] : [])].join(" ");
+  return [...count(everyDay("lost", "old"), "nicht mehr"), ...count(everyDay("gained", "new"), "neu"), ...(worst ? [named(worst)] : [])].join(" ");
 }

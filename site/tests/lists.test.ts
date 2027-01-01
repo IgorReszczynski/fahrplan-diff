@@ -142,6 +142,8 @@ test("the sentence counts places gone or new on every day type and names the lar
   assert.equal(connectionsSentence(connected(connection("D", [[9, 8.1], [9, 9], [9, 9]]))), "");
   assert.equal(connectionsSentence(connected(connection("D", [[9, 9], [9, 4], [9, 9]]))), "Weniger direkte Fahrten nach D: am Samstag 4 statt 9.");
   assert.equal(connectionsSentence(connected(connection("A", gone, "lost").slice(0, 1))), "");
+  const rare: [number, number][] = [[0.4, 0], [0.9, 0], [0.1, 0]];
+  assert.equal(connectionsSentence(connected(connection("Einmal im Jahr", rare, "lost"), connection("A", gone, "lost"))), "Eine Gemeinde ist nicht mehr ohne Umsteigen erreichbar.");
   assert.equal(connectionsSentence({ ...file(9007, "open"), direct_destinations: connection("A", gone, "lost") }), "");
 });
 
