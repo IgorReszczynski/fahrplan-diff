@@ -510,10 +510,19 @@ def test_a_cable_car_every_minute_is_not_compared_with_a_timetable(make):
     assert not reasons(make.again(always, always[:-4]), A1)
 
 
-def test_a_cable_car_with_one_direction_in_one_year_is_not_compared(make):
-    assert reasons(make(both_ways("7", (8, 9)), cable("7", (8,), [A1, B1])), A1) == ["one_direction"]
+def test_a_cable_car_with_a_direction_or_a_stop_in_one_file_only_is_not_compared(make):
+    assert reasons(make(both_ways("7", (8, 9)), cable("7", (8,), [A1, B1])), A1) == ["stops"]
+    between = make.again(both_ways("7", (8, 9)), cable("7", (8, 9), [A1, A3, B1]) + cable("7", (8, 9), [B1, A3, A1]))
+    assert (reasons(between, A1), reasons(between, A3), between.normal(A3)) == (["stops"], ["stops"], (0, 0, 0))
     lift = cable("7", (8, 9), [A1, B1])
     assert not reasons(make.again(lift, lift), A1)
+
+
+def test_a_cable_car_with_many_departures_does_not_choose_the_dates(make):
+    buses, gondola = rides("5", (8, 9), [A2, B1], "autumn"), both_ways("7", minutes(8, 20, 1), "first_weeks")
+    days = make(buses, buses).map["days"]["weekday"]
+    assert days["new"] < weekdays("final2027")[40]
+    assert make.again(buses + gondola, buses + gondola).map["days"]["weekday"] == days
 
 
 def test_a_cable_car_without_a_quarter_of_the_year_in_one_file_is_not_compared(make):

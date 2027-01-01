@@ -191,14 +191,14 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "description": "interval: a line that is no cable car has intervals instead of times. The others are for cable cars. one_year: only one file has the cable car. continuous: one file has a departure every minute, the other has a timetable. one_direction: one file has both directions, the other has one. season: for a quarter of the year or longer only one file has departures.",
+          "description": "interval: a line that is no cable car has intervals instead of times. The others are for cable cars. one_year: only one file has the cable car. continuous: one file has a departure every minute, the other has a timetable. stops: the two files do not name the same connections between two stops, for example because one of them leaves out a stop on the way or a direction. season: for a quarter of the year or longer only one file has departures.",
           "items": {
             "enum": [
               "continuous",
               "interval",
-              "one_direction",
               "one_year",
-              "season"
+              "season",
+              "stops"
             ]
           }
         },

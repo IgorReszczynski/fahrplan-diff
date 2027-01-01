@@ -120,8 +120,8 @@ def judge_cable(pairs, gaps, weeks):
         return "one_year"
     if any((gaps["old"].get(pair) == CONTINUOUS_S) != (gaps["new"].get(pair) == CONTINUOUS_S) for pair in pairs["old"] & pairs["new"]):
         return "continuous"
-    if len({any((b, a) not in found for a, b in found) for found in pairs.values()}) > 1:
-        return "one_direction"
+    if pairs["old"] != pairs["new"]:
+        return "stops"
     if max(longest_row(weeks["new"] - weeks["old"]), longest_row(weeks["old"] - weeks["new"])) >= SEASON_WEEKS:
         return "season"
     return None
@@ -942,12 +942,16 @@ def choose_dates(con):
         con.execute(
             f"""
             CREATE TABLE {feed}.off AS
-            WITH expected AS (SELECT bfs, day_type, sum(normal)::INT AS normal FROM {feed}.line_normal JOIN on_map USING (stop_number) GROUP BY ALL),
+            WITH cable AS (SELECT DISTINCT label FROM {feed}.line_label WHERE mode = 'cable'),
+            expected AS (
+              SELECT bfs, day_type, sum(normal)::INT AS normal, coalesce(sum(normal) FILTER (label IN (FROM cable)), 0)::INT AS cable_normal
+              FROM {feed}.line_normal JOIN on_map USING (stop_number) GROUP BY ALL
+            ),
             seen AS (
-              SELECT bfs, day_type, date, sum(abs(n - normal) - normal)::INT AS off
+              SELECT bfs, day_type, date, sum(abs(n - normal) - normal)::INT AS off, coalesce(sum(abs(n - normal) - normal) FILTER (label IN (FROM cable)), 0)::INT AS cable_off
               FROM {feed}.line_date JOIN {feed}.line_normal USING (stop_number, label, day_type) JOIN on_map USING (stop_number) GROUP BY ALL
             )
-            SELECT bfs, day_type, date, dayofyear(date) AS place_in_year, coalesce(normal, 0) + coalesce(off, 0) AS distance
+            SELECT bfs, day_type, date, dayofyear(date) AS place_in_year, coalesce(normal, 0) + coalesce(off, 0) AS distance, coalesce(cable_normal, 0) + coalesce(cable_off, 0) AS cable_distance
             FROM (SELECT DISTINCT bfs, canton FROM on_map) JOIN {feed}.day USING (canton)
             LEFT JOIN expected USING (bfs, day_type) LEFT JOIN seen USING (bfs, day_type, date)
             """
@@ -955,7 +959,7 @@ def choose_dates(con):
         con.execute(
             f"""
             CREATE TABLE {feed}.common_day AS
-            SELECT date, any_value(day_type) AS day_type, any_value(place_in_year) AS place_in_year, sum(distance)::BIGINT AS distance
+            SELECT date, any_value(day_type) AS day_type, any_value(place_in_year) AS place_in_year, sum(distance - cable_distance)::BIGINT AS distance
             FROM {feed}.off WHERE date NOT IN ({left_out}) GROUP BY date
             HAVING count(DISTINCT day_type) = 1 AND count(*) = (SELECT count(DISTINCT bfs) FROM on_map)
             """
@@ -978,7 +982,7 @@ def choose_dates(con):
         if changed:
             raise SystemExit(f"{day_type}: the clocks change on the chosen date {changed}, the night has an hour more or less")
         dates[day_type] = {side: str(best[side]) for side in SIDES}
-        print(f"{day_type}: {best['old']} and {best['new']}, {best['distance']} departures away from the normal days of all municipalities")
+        print(f"{day_type}: {best['old']} and {best['new']}, {best['distance']} departures away from the normal days of all municipalities, cable cars not counted")
     if dates.keys() != set(pages.DAY_TYPES):
         raise SystemExit(f"no pair of dates in one season for {set(pages.DAY_TYPES) - dates.keys()}")
     for side, feed in SIDES.items():
