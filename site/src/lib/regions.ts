@@ -182,10 +182,13 @@ function indexOf(map: MapFile): SearchIndex {
 }
 
 export function findRegions(map: MapFile, text: string, taken: Region[]): { region: Region; name: string; note: string }[] {
-  return search(indexOf(map), text)
-    .map(({ number: found, name, where }) => {
-      const region: Region = found < 0 ? { level: "canton", id: map.cantons[-1 - found]!.code } : { level: "municipality", id: found };
-      return found < 0 ? { region, name: where, note: "Kanton" } : { region, name, note: where };
+  const found = search(indexOf(map), text)
+    .map(({ number: place, name: plain, where }) => {
+      const region: Region = place < 0 ? { level: "canton", id: map.cantons[-1 - place]!.code } : { level: "municipality", id: place };
+      return place < 0 ? { plain, region, name: where, note: "Kanton" } : { plain, region, name: plain, note: where };
     })
     .filter(({ region }) => !taken.some((one) => sameRegion(one, region)));
+  const alike = found.findIndex(({ plain, region }) => plain === found[0]!.plain && region.level === taken[0]?.level);
+  if (alike > 0) found.unshift(...found.splice(alike, 1));
+  return found.map(({ region, name, note }) => ({ region, name, note }));
 }

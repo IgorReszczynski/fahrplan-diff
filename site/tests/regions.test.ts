@@ -118,6 +118,14 @@ test("cantons and municipalities are found, without those already chosen", () =>
   assert.deepEqual(found("gibt es nicht"), []);
 });
 
+test("a name that is both a canton and a municipality comes first on the level of the first chosen region", () => {
+  const twin: MapFile = { ...map, municipalities: map.municipalities.map((one) => (one.bfs_nr === 9002 ? { ...one, name: "Graubünden" } : one)) };
+  const levels = (taken: Region[]) => findRegions(twin, "graubünden", taken).map(({ region }) => region.level);
+  assert.deepEqual(levels([place(9001)]), ["municipality", "canton"]);
+  assert.deepEqual(levels([canton("ZH")]), ["canton", "municipality"]);
+  assert.deepEqual(levels([canton("GR")]), ["municipality"]);
+});
+
 test("a region that does not exist is an error and not an empty box", () => {
   assert.throws(() => membersOf(map, complete, place(1)), /Gemeinde 1 gibt es nicht/);
   assert.throws(() => membersOf(map, complete, canton("XX")), /Kanton XX gibt es nicht/);

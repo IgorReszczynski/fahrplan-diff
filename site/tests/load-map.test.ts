@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { DataError, loadSite } from "../src/lib/load.ts";
 import { loadMap } from "../src/lib/load-map.ts";
+import type { LinkRow } from "../src/lib/network.ts";
 import { FEEDS, inventedFiles, write } from "./invented.ts";
 import { HALTS, inventedMap } from "./invented-map.ts";
 import { WORK } from "./support.ts";
@@ -22,6 +23,20 @@ test("the invented country is valid and every file is listed for the site", () =
   const data = load(() => {});
   assert.deepEqual(new Set(data.files), new Set(inventedMap().keys()));
   assert.equal(data.stops.x.length, HALTS.length);
+});
+
+test("the sections at stops from a gap in the file are known to the site, no others", () => {
+  assert.deepEqual(load(() => {}).network.gaps, []);
+  const place = HALTS.findIndex(({ name }) => name === "Freitagen, Dorf");
+  const { network, root: folder } = load((files) => {
+    files.get("stops.json").incomplete[place] = 1;
+    const own = [...files].find(([name, content]) => name.startsWith("stops/") && content.stops.some(({ i }: { i: number }) => i === place))![1];
+    own.stops.find(({ i }: { i: number }) => i === place).lines[0].incomplete = "old";
+  });
+  const rows = Object.keys(network.firsts).flatMap((name) => JSON.parse(readFileSync(join(folder, `network/links/${name}.json`), "utf8")).links as LinkRow[]);
+  const [near, far] = [rows.filter(([from, to]) => from === place || to === place), rows.filter(([from, to]) => from !== place && to !== place)];
+  assert.deepEqual(network.gaps, [...new Set(near.flatMap(([, , , sections]) => sections))].sort((a, b) => a - b));
+  assert.ok(network.gaps.length > 0 && far.length > 0);
 });
 
 test("without the folder of the map there is a clear error", () => {
@@ -87,6 +102,16 @@ const BROKEN: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
   "a pattern with an unknown stop": [/eine Haltestelle fehlt in stops/, (files) => (first(files).calls[1] = 99)],
   "boarding outside the municipality": [/ein Einstieg liegt ausserhalb der Gemeinde/, (files) => (first(files).board = [2])],
   "a link at a call that does not exist": [/einen Halt, den es nicht gibt/, (files) => (first(files).linked_from = 9)],
+  "a network file against the schema": [/rail\.json: verletzt das Schema/, (files) => (files.get("network/rail.json").sections.kind[0] = "rakete")],
+  "a canton without its lines": [/local.TG\.json: fehlt/, (files) => files.delete("network/local/TG.json")],
+  "a canton without its roads": [/roads.TG\.json: fehlt/, (files) => files.delete("network/roads/TG.json")],
+  "section numbers with a gap": [/beginnt mit dem Abschnitt \d+, erwartet ist \d+/, (files) => (files.get("network/local/TG.json").first += 1)],
+  "a section without its number of trips": [/TG\.json: eine Spalte hat nicht \d+ Werte/, (files) => files.get("network/local/TG.json").sections.new.sunday.pop()],
+  "half a coordinate": [/rail\.json: ein Abschnitt hat eine halbe Koordinate/, (files) => files.get("network/rail.json").sections.path[0].pop()],
+  "a bus among the railways": [/rail\.json: Bahn und Nahverkehr sind vermischt/, (files) => (files.get("network/rail.json").sections.kind[0] = "bus")],
+  "a way from a stop that does not exist": [/links.TG\.json: die Haltestelle 99 oder \d+ fehlt in stops\.json/, (files) => (files.get("network/links/TG.json").links[0][0] = 99)],
+  "a way over a section that does not exist": [/links.TG\.json: .*ein Abschnitt fehlt/, (files) => files.get("network/links/TG.json").links[0][3].push(-9999)],
+  "a stop abroad without a name": [/links.rail\.json: .*ein Halt ohne Nummer hat keinen Namen/, (files) => files.get("network/links/rail.json").links.find((link: unknown[]) => link[0] === null || link[1] === null).pop()],
   "a draft": [/ist ein Entwurf, die Karte vergleicht nur definitive/, (files) => (files.get("map.json").timetables.new.file_hash = FEEDS.draft.file_hash)],
   "a timetable no page knows": [/kommt in keiner Gemeindedatei vor/, (files) => (files.get("map.json").timetables.old.file_hash = "e".repeat(64))],
   "a timetable with another date": [/ein anderes Jahr oder Datum/, (files) => (files.get("map.json").timetables.old.published_on = "2025-12-11")],

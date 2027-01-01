@@ -1,12 +1,11 @@
 import type { Box } from "./map-types.ts";
 import type { MapData } from "./load-map.ts";
-import { HOLE, changesOn, discRadius, ringRadius } from "./marks.ts";
+import { THINNEST, drawnBefore, strandsOn, strokeWidth, strokesOf, trace, type StrandKind } from "./network.ts";
 import { Borders, type Line } from "./topology.ts";
 
 const METRES_PER_UNIT = 100;
 const SCREEN_WIDTH = 1040;
 const MARGIN = 0.02;
-const SIZE_STEP = 1;
 
 export function margined([west, south, east, north]: Box): Box {
   const [x, y] = [(east - west) * MARGIN, (north - south) * MARGIN];
@@ -28,7 +27,7 @@ function numbers(values: number[]): string {
   return values.map((value, index) => (index > 0 && value >= 0 ? " " : "") + value).join("");
 }
 
-export function picture({ map, stops, borders: topology }: MapData, css: string): string {
+export function picture({ map, borders: topology, rail, tracks, network }: MapData, css: string): string {
   const [west, , , north] = margined(map.extent);
   const { width, height } = pictureSize(map.extent);
   const place = (east: number, up: number): [number, number] => [Math.round((east - west) / METRES_PER_UNIT), Math.round((north - up) / METRES_PER_UNIT)];
@@ -48,36 +47,11 @@ export function picture({ map, stops, borders: topology }: MapData, css: string)
     path += numbers(steps);
     return steps.length === 0 ? "" : closed ? `${path}z` : path;
   };
-  const points = (indices: number[], before: string, each: string) => {
-    let [x, y] = [0, 0];
-    return indices
-      .map((index, position) => {
-        const [nextX, nextY] = place(stops.x[index]!, stops.y[index]!);
-        const step = numbers([nextX - x, nextY - y]);
-        [x, y] = [nextX, nextY];
-        return `${position === 0 ? before : "m"}${step}${each}`;
-      })
-      .join("");
-  };
-
-  const { order, change } = changesOn(stops, "weekday");
-  const size = (index: number) => {
-    const radius = change[index]! < 0 ? ringRadius(-change[index]!, scale) : discRadius(change[index]!, scale);
-    return Math.round((radius * pixel) / SIZE_STEP) * SIZE_STEP || SIZE_STEP;
-  };
-  const groups = Map.groupBy(order, (index) => `${String(size(index)).padStart(5, "0")} ${change[index]! < 0 ? "ring" : "disc"}`);
-  const sorted = [...groups].sort(([a], [b]) => b.localeCompare(a));
-  const [old, now] = [token(css, "old"), token(css, "new")];
-  const thickness = (radius: number) => Number((radius * (1 - HOLE)).toFixed(1));
-  const marks = sorted.map(([key, indices]) => {
-    const radius = Number(key.slice(0, 5));
-    const near = indices.toSorted((a, b) => stops.x[a]! - stops.x[b]! || stops.y[a]! - stops.y[b]!);
-    if (key.endsWith("disc")) return `<path stroke="${now}" stroke-width="${2 * radius}" d="${points(near, "m", "h0")}"/>`;
-    const line = thickness(radius);
-    const middle = Number((radius - line / 2).toFixed(1));
-    const ring = `a${middle} ${middle} 0 1 0 ${2 * middle} 0a${middle} ${middle} 0 1 0 ${-2 * middle} 0m${middle} 0`;
-    return `<path stroke="${old}" stroke-width="${line}" d="${points(near, "m", `m${-middle} 0${ring}`)}"/>`;
-  });
+  const color: Record<StrandKind, string> = { none: token(css, "rule"), open: token(css, "control"), same: token(css, "control"), more: token(css, "new"), fewer: token(css, "old") };
+  const railways = strokesOf(strandsOn(rail, "weekday", new Set(network.gaps)))
+    .filter(({ straight }) => !straight)
+    .sort(drawnBefore)
+    .map((stroke) => `<path stroke="${color[stroke.kind]}" stroke-width="${(strokeWidth(stroke, scale) * pixel).toFixed(1)}" d="${stroke.lines.map((line) => outline(line, false)).join("")}"/>`);
   const borders = new Borders(topology);
   const lakes = [...borders.polygons("lakes").values()].flat(2).map((ring) => outline(ring, true));
   const lines = (times: 1 | 2) => borders.shared("cantons", times).map((line) => outline(line, false)).join("");
@@ -86,8 +60,9 @@ export function picture({ map, stops, borders: topology }: MapData, css: string)
     `<path fill="${token(css, "lake")}" d="${lakes.join("")}"/>`,
     `<g fill="none" stroke-linejoin="round" stroke-linecap="round">`,
     `<path stroke="${token(css, "rule")}" stroke-width="${(pixel * 0.8).toFixed(1)}" d="${lines(2)}"/>`,
-    `<path stroke="${token(css, "control")}" stroke-width="${pixel.toFixed(1)}" d="${lines(1)}"/>`,
-    ...marks,
+    `<path stroke="${token(css, "rule")}" stroke-width="${(pixel * 1.6).toFixed(1)}" d="${lines(1)}"/>`,
+    `<path stroke="${color.none}" stroke-width="${(THINNEST * pixel).toFixed(1)}" d="${tracks.path.map((line) => outline(trace(line), false)).join("")}"/>`,
+    ...railways,
     "</g></svg>",
   ].join("");
 }
