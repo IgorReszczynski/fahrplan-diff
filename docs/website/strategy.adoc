@@ -92,6 +92,11 @@ One box at the right edge, about 300 px wide, closable. It tells what the map sh
 
 The button "Vergleichen" in the box. A second and a third region can be searched or clicked. The box then has one column per region with the same rows, and Switzerland as the last column. The bars have the same scale. The map shows the regions next to each other, each in its own frame. Cantons, municipalities and mixed pairs are possible. No list of the best or worst regions.
 
+[#locate]
+=== Where the visitor is
+
+Decided by the owner on 1 January 2027: the map opens on the canton of the visitor. The browser asks for permission. The position is compared with the borders inside the browser, it is not stored, not sent and not written into the address. An address with a region wins. Without permission, outside Switzerland, or if the visitor has already moved the map, the whole country stays. A button "Mein Standort" beside the zoom buttons does the same later. No lookup by IP address, because that needs an outside service.
+
 [#station]
 === When a station is clicked
 
