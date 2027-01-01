@@ -20,7 +20,7 @@ Each table has the key columns its metrics need, so the key has no free text and
 |`place_metric` |place, direction |direct journeys, first and last direct connection
 |`place_wait` |place, direction, time band |mean wait in seconds
 |`interval_service` |line |start, end and interval of a lift
-|`direct_destination` |place |set of places: gained, lost, kept
+|`direct_destination` |place |set of places: gained, lost, kept, with the dates served and the direct trips
 |===
 
 All of them share comparison, `ref_date`, municipality and scope. The five result tables also have the day type.
@@ -43,7 +43,8 @@ Constraints reject a single false row. The files in `contracts/checks/` are quer
 |A comparable value holds on enough dates |link:../../contracts/checks/l5_date_share.sql[l5_date_share]
 |The list of lines is the one that follows from the calls, on both sides, through trains included |link:../../contracts/checks/l5_municipality_line.sql[l5_municipality_line]
 |Departures, first and last departure are the ones that follow from the calls |link:../../contracts/checks/l5_departures.sql[l5_departures] computes them again from L2
-|Direct destinations and their dates are the ones that follow from the calls |link:../../contracts/checks/l5_destinations.sql[l5_destinations] computes them again from L2
+|A place has direct trips exactly when it has served dates, and at least one per served date |CHECK on `direct_destination`
+|Direct destinations, their dates and their trips are the ones that follow from the calls |link:../../contracts/checks/l5_destinations.sql[l5_destinations] computes them again from L2
 |A municipality with a line has departures, first and last departure for all three day types, and a lift its hours and interval. A missing value is stored as "unknown" |link:../../contracts/checks/l5_missing_result.sql[l5_missing_result]
 |Only a line with intervals in a timetable is listed as a lift |link:../../contracts/checks/l5_interval_line.sql[l5_interval_line]
 |Every change event belongs to a place |link:../../contracts/checks/l5_event_without_place.sql[l5_event_without_place]
@@ -60,7 +61,7 @@ Constraints reject a single false row. The files in `contracts/checks/` are quer
 . Put each departure on the clock (date plus seconds) and cut the clock into operating days at `day_cut_s`.
 . Compute every value for every date of the year. Exclude the dates L3 excludes.
 . Per day type, store two kinds of value. A count is the total over all dates, with the number of dates: 600 departures on 250 weekdays are 2.4 per weekday. A clock time or a wait is the value that holds on most dates, with the number of these dates and of all dates.
-. Compare, and give the first reason that applies: source missing, outside draft coverage, trips may be missing, replacement not in the draft, unconfirmed, low match confidence, interval only in one feed (lifts), differs between dates (clock times, waits and links). Counts are compared per date, as total divided by dates, because the two years can have a different number of weekdays.
+. Compare, and give the first reason that applies: source missing, outside draft coverage, trips may be missing, replacement not in the draft, unconfirmed, low match confidence, interval only in one feed (lifts), differs between dates (clock times and waits). Counts are compared per date, as total divided by dates, because the two years can have a different number of weekdays.
 
 === Results from a draft
 
@@ -79,6 +80,7 @@ Example data in this section is invented, except St. Urban.
 Last call:: A call is a departure if passengers can board and the same trip has a later call where they can get off. The last call does not count, also if a trip link continues it: the next trip starts at the same stop, and its first call is the departure. The https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/[official GTFS example] gives the last stop of a trip a departure time and allows boarding, so the raw flag is not enough.
 Two lines joined into one:: Line A ends in the village 40 times a day, line B starts there 40 times. Next year they run as one line. Departures stay 40 a day. The number of trips falls from 80 to 40, so "trips serving the municipality" is not a metric here. A direct journey follows `trip_link`, so a renumbered through train stays one journey.
 A link that only one file has:: Bus 837 arrives in Weinfelden at 11:07, and bus 920 leaves at 11:15 for Kreuzlingen, in both years. Only the file for 2027 says that they are one ride. On the PostAuto lines `96-20x` the share of trips with a link rose from 4.5 to 20.8 %. The format matters too: the GTFS draft for 2027 lacks 2,270 of the 16,845 links in the HRDF draft (link:../audit/hrdf-against-gtfs.adoc[check 9]). So a destination that is reached only through a link, and only in one of the two files, is neither gained nor lost. It is not comparable, with the reason `link_only_in_one_feed`.
+Direct trips to a place:: The dates alone hide a loss. From Thal, Gossau (SG) had a direct trip on 253 of 253 weekdays in the timetable for 2026, 18.3 a day. For 2027 it has one on 52 of 253, 0.4 a day. From Ostermundigen, Köniz is served on every weekday in both years, with 297 trips a day before and 74 after. So `direct_destination` stores `old_trips` and `new_trips`, summed over all dates of the day type. The status comes only from the dates, zero or more than zero. No limit on the share of dates applies, because the number of trips shows how rare a connection is. The reason `differs_between_dates` does not exist here. The rule is under <<direct-trips>>.
 Lines that only continue a ride:: A line that is reached through a link and has no stop in the municipality is needed for the direct destinations. The page does not list it, and no event of it is shown.
 Headway:: The key holds a place and one direction. Buses leave at :00 and :30 one way, at :15 and :45 the other way. Next year both leave at :00 and :30. The pooled median interval falls from 15 to 0 minutes. The mean wait per direction stays at 900 seconds.
 Edge of a time band:: The mean wait is the average time until the next departure, over all moments of the band. Departures at :29 and :59; one moves from 08:59 to 09:01. The count for 07:00 to 09:00 falls from 4 to 3. The mean wait goes from 900 to 916 seconds. The next departure may lie after the band or on the next day.
@@ -86,6 +88,27 @@ Stop that moves 40 m:: Both sides get the place of the new position if the stati
 Lifts:: A line with a row in `trip_frequency` in one of the two feeds is left out of departures, journeys, direct destinations and waits on both sides. The view `interval_line` reads this from the timetable and from the matched line, so a wrong row in `interval_service` cannot take a line out of the totals. It is reported as hours of operation with its interval, and its coverage does not block the totals. The GTFS feeds carry these rows only https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/[since February 2026], so many cable cars change from trips to intervals between two years. The reason is then `interval_only_in_one_feed`, and the totals of the municipality stay comparable.
 Station across the border:: The station St. Urban serves a village in the canton of Lucerne and lies 135 m inside Roggwil BE (edition of 1 January 2027). Its departures count for Roggwil. The page of Pfaffnau, the municipality of the village, can show them only with a scope `reachable`, which L6 will add. Until then, the page says that stations outside the municipality are not included.
 After midnight:: 24:15 on Saturday and 00:15 on Sunday are the same moment and fall in the same operating day. The stored value is 87,300 seconds in both cases.
+
+[[direct-trips]]
+=== How direct trips are counted
+
+Per date, municipality and destination:
+
+* A trip counts once if passengers can board at a stop of the municipality and get off later at a stop of the destination. The number of stops it serves in either place does not matter.
+* The ride goes on over `trip_link`, along links of the same service date. It ends where the vehicle comes to a trip that can be boarded in the municipality again on the same operating day. Up to that stop, places still count for the first trip. From there on they count for the later one.
+* If a link splits, the first part is one ride, also if both branches reach the place. Two trains that join and can both be boarded in the municipality are two.
+* A trip that can be boarded on two operating days counts once on each, as it does for the dates.
+
+A renumbered through train is therefore one ride. A bus that comes back to the village and leaves again is a second one, because there is a second chance to board. All three candidates give the same dates. They differ in the number of trips, measured on Ostermundigen, Roggwil (BE), Thundorf, Thal, Opfikon and Uesslingen-Buch as the sum over all destinations and day types:
+
+[cols="3,2,2,2"]
+|===
+|Candidate |Thal, final 2026 and 2027 |Opfikon, final 2026 and 2027 |Other four
+
+|The rule above |507,001 and 465,435 |1,193,908 and 1,203,853 |Same in all three
+|All linked trips of a date are one journey |No difference |0.3 and 0.8 % fewer. Kloten has 522 instead of 536 trips per weekday in 2026, because the vehicle comes back to Opfikon |Same
+|Every trip that can be boarded and reaches the place over any links |7.6 and 9.5 % more. Rorschach has 171 instead of 142 trips per weekday in 2026, because one ride has two trip numbers inside Thal |3.3 and 3.3 % more |Same
+|===
 
 === Last direct connection
 
@@ -107,7 +130,8 @@ The contract knows only the scope `inside`. A row for stations outside could not
 
 |Counts are totals with the number of dates |A mean of 2.4 departures per weekday is no whole number. Two integers lose nothing |The page has to divide |Nothing found so far
 |Clock times and waits: most frequent value with its share of dates |It is a real timetable value and points to source rows. A mean of two clock times can be a time at which nothing leaves |A change on few dates shows only as a lower share |Many comparable values with a hidden change in the backtest
-|`min_date_share` above 0.5, `min_destination_share` below 0.2 |Above half, two values cannot tie. Below a fifth, a bus on one weekday still counts as a link |Bounds only, the values are open |Nothing, this is arithmetic
+|`min_date_share` above 0.5 |Above half, two values cannot tie |A bound only, the value is open |Nothing, this is arithmetic
+|Direct destinations carry their number of trips and need no share of dates |A limit called Gossau (SG) "kept" from Thal with 18.3 trips a day before and 0.4 after, and hid the same loss on Sundays |A place served on one date a year is listed as kept, lost or gained. The page has to order by trips |The page names many places with one trip a year
 |Mean wait replaces median headway and longest gap |A shift of two minutes moves it by seconds. The other two can jump at the edge of a band |Less familiar than "every 30 minutes" |Offices do not understand it in a test
 |No numbers over the complete lines only |In Ostermundigen the draft for 2027 cut line 10 and lacked line 15, which replaces it. Read alone, it lost 65 % of the departures (link:../data-audit-results.adoc[audit]) |One unconfirmed line empties the totals of the whole municipality |Coverage per trip
 |Places replace a separate list of foreign stops |One key for Weinfelden and Konstanz |Foreign stations need a place list of their own |A licence-free list of foreign municipalities
@@ -121,7 +145,6 @@ The contract knows only the scope `inside`. A row for stations outside could not
 
 |`joint_stop_shift_m` |Distance between matched stations, final 2026 to final 2027. Measured in link:../audit/stops-lines-days.adoc#stops[check 5]: 151 of 25,169 stations moved by more than 50 m, 64 by more than 100 m. Ten changed their municipality, by moves of 11 to 245 m, so no limit separates them cleanly. Of the register positions, 18,933 of 25,164 are whole metres. Near a boundary it matters: 23 of 816 Thurgau stops lie within 40 m of one (https://data.geo.admin.ch/api/stac/v1/collections/ch.bav.haltestellen-oev/items/haltestellen-oev[stops of 27 December 2026], edition of 1 January 2027) |L5
 |`min_date_share` |Distribution of the share per metric and day type, final 2026 and final 2027 |L5, owner
-|`min_destination_share` |Distribution of served dates per destination |L5, owner
 |`day_cut_s` |Departures per clock minute, all dates. Take the emptiest minute |L5
 |Limits of the time bands |Interviews, and the bands the canton uses |Owner
 |Boat landings |Six landings lie in the polygon of a lake, which is no municipality: Mammern, Ermatingen, Güttingen and Uttwil in "Bodensee (TG)", Greifensee and Fällanden in "Greifensee" (link:../audit/stops-lines-days.adoc#places[check 10]). Each needs its municipality by hand |L5, by hand
@@ -153,7 +176,7 @@ The owner chooses. `regional_centre` stores the list with its source, so more th
 
 |1. Load boundaries and register (v0.3) |In: swissBOUNDARIES3D editions, https://www.agvchapp.bfs.admin.ch/file/txt/dz-b-00.04-hgv-01.zip[BFS register file]. Out: `municipality`, `municipality_crosswalk`, `place` for Switzerland |Editions 2026-01 and 2027-01 load with 2,110 and 2,098 municipalities, only the object type `Gemeindegebiet` is taken, so lakes are left out, Moutier leads from 700 to 6831 |Foreign places |L0
 |2. Place the stations (v0.3) |In: `stop`, `stop_match`, `place`. Out: `municipal_status`, `stop_place`, foreign places, report on `joint_stop_shift_m` |Three L5 checks (status date, unassigned stop, joint stop) are empty for final 2026 to final 2027, all stations in Liechtenstein have a foreign place, St. Urban lies in Roggwil BE, and differences from the municipality number in the federal stop list are explained. This is probably no independent check: with the boundaries of 2026 all 30,872 numbers agree, so the register seems to take them from the same polygons |Walking distance |1, L3 stops
-|3. Values per date (v0.3) |In: calls, trip links, frequencies, day types. Out: one value per date and metric, report on `day_cut_s` and both shares |Each case under "Definitions that avoid a false loss" is a test with two small feeds, and a feed compared with itself shows no difference. `place_metric`, `place_wait` and `interval_service` are computed again from L2 by a check, as departures and destinations are now |Comparison |2, L3 day types
+|3. Values per date (v0.3) |In: calls, trip links, frequencies, day types. Out: one value per date and metric, report on `day_cut_s` and `min_date_share` |Each case under "Definitions that avoid a false loss" is a test with two small feeds, and a feed compared with itself shows no difference. `place_metric`, `place_wait` and `interval_service` are computed again from L2 by a check, as departures and destinations are now |Comparison |2, L3 day types
 |4. Comparison and destinations (v0.3) |In: values per date, `coverage`, thresholds the owner has set. Out: `municipality_line`, the five result tables and `evidence` |All L5 checks are empty, swapping the feeds swaps gained and lost, and the owner has read ten municipalities |Web output |3, L4 coverage
 |5. Numbers from a draft (v0.4) |In: archived draft 2027 and final 2027, coverage from L4. Out: draft results with their confirmation, report on false losses |l5_line_coverage is empty. No number is comparable, because nobody confirmed lines for 2027. A second run treats every line in the draft as confirmed, and each loss it shows is found in the final timetable or explained |Asking the operators |4, L4 confirmations
 |6. Regional centres (v0.4) |In: the list the owner chose. Out: `regional_centre` |Every Thurgau municipality has a centre or a recorded reason why not |Last way home with a change |1, owner decision

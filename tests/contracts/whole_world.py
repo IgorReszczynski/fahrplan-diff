@@ -19,7 +19,6 @@ RUNS = {"daily": range(1, 8), "weekdays": range(1, 6), "saturdays": [6], "sunday
 DAY_TYPES = ("weekday", "saturday", "sunday")
 DAY_CUT_S = 14_400
 MIN_DATE_SHARE = 0.8
-MIN_DESTINATION_SHARE = 0.05
 MADE = {"pipeline_version": "test"}
 MUNICIPALITIES = {1: "Musterwil", 2: "Zentrum", 3: "Nachbardorf"}
 TABLES = [
@@ -98,7 +97,7 @@ class World:
         )
         self.add(
             "municipal_status", comparison_id="c", ref_date=EDITION, as_of=dt.date(2027, 5, 25), boundary_file_hash=file_hash("boundaries"),
-            joint_stop_shift_m=50, day_cut_s=DAY_CUT_S, min_date_share=MIN_DATE_SHARE, min_destination_share=MIN_DESTINATION_SHARE, **MADE,
+            joint_stop_shift_m=50, day_cut_s=DAY_CUT_S, min_date_share=MIN_DATE_SHARE, **MADE,
         )
         for number, name in MUNICIPALITIES.items():
             self.add("municipality", bfs_nr=number, ref_date=EDITION, name=name, canton="TG", geom_wkb=b"\x00", **self.source("boundaries"))
@@ -179,12 +178,12 @@ class World:
         )
         self.intervals[side].add(self.trips[side][uid]["line"])
 
-    def link(self, side, first, second, stop):
+    def link(self, side, first, second, stop, kind="through"):
         self.add(
             "trip_link", feed_id=FEED[side], from_trip_uid=first, to_trip_uid=second, at_stop_uid=stop,
-            service_uid=self.trips[side][first]["runs"], kind="through", **self.source(side),
+            service_uid=self.trips[side][first]["runs"], kind=kind, **self.source(side),
         )
-        self.links[side][first] = second
+        self.links[side].setdefault(first, []).append(second)
 
     def confirm(self, line, by="operator", on=dt.date(2027, 5, 24), replacement=None):
         key = {"old_feed_id": "f27", "old_line_uid": line, "draft_feed_id": "f28", "confirmed_by": by, "confirmed_on": on}
@@ -266,8 +265,9 @@ class World:
         return any(partner in self.intervals["new" if side == "old" else "old"] for partner in partners)
 
     def chain(self, side, uid):
-        while uid := self.links[side].get(uid):
-            yield uid
+        for part in self.links[side].get(uid, []):
+            yield part
+            yield from self.chain(side, part)
 
     def serving(self, side):
         served = defaultdict(set)
@@ -279,22 +279,39 @@ class World:
                     served[self.places[side][stop]].add(self.trips[side][part]["line"])
         return served
 
+    def reached(self, side, uid, place, later, on_board=None):
+        goals = set()
+        calls = self.trips[side][uid]["calls"]
+        for seq, (stop, clock) in enumerate(calls):
+            here = self.places[side][stop]
+            if here == place and seq < len(calls) - 1 and (clock - DAY_CUT_S) // 86_400 == later:
+                if on_board and uid != on_board:
+                    return goals
+                on_board = uid
+            elif on_board and seq > 0 and here != place:
+                goals.add(here)
+        for part in self.links[side].get(uid, []):
+            goals |= self.reached(side, part, place, later, on_board)
+        return goals
+
     def departures(self, side):
         found = defaultdict(list)
-        reached = set()
+        rides = Counter()
         for uid, trip in self.trips[side].items():
             if self.is_interval(side, trip["line"]):
                 continue
-            beyond = {self.places[side][stop] for part in self.chain(side, uid) for stop, _ in self.trips[side][part]["calls"][1:]}
-            for seq, (stop, clock) in enumerate(trip["calls"][:-1]):
+            starts = set()
+            for stop, clock in trip["calls"][:-1]:
                 place = self.places[side][stop]
                 later = (clock - DAY_CUT_S) // 86_400
-                goals = {self.places[side][other] for other, _ in trip["calls"][seq + 1:]} | beyond
+                starts.add((place, later))
                 for date in self.running(side, uid):
                     day = date + dt.timedelta(days=later)
                     found[place, day].append(clock - 86_400 * later)
-                    reached |= {(place, day, goal) for goal in goals - {place}}
-        return found, reached
+            for place, later in starts:
+                for goal in self.reached(side, uid, place, later):
+                    rides.update((place, date + dt.timedelta(days=later), goal) for date in self.running(side, uid))
+        return found, rides
 
     def has_unclear_lift(self, place):
         lifts = {(side, line) for side in SIDES for line in self.serving(side)[place] if self.is_interval(side, line)}
@@ -359,15 +376,15 @@ class World:
     def destinations(self, key, place, found, days):
         for number in MUNICIPALITIES:
             goal = f"bfs:{number}"
-            old, new = (sum((place, day, goal) in found[side][1] for day in days[side]) for side in SIDES)
+            trips = {side: [found[side][1][place, day, goal] for day in days[side]] for side in SIDES}
+            old, new = (sum(map(bool, trips[side])) for side in SIDES)
             if not old and not new:
                 continue
-            shares = [served / len(days[side]) for side, served in (("old", old), ("new", new)) if served]
-            confirmation, reason = self.judged(place, min(shares) < MIN_DESTINATION_SHARE)
+            confirmation, reason = self.judged(place, False)
             status = "not_comparable" if reason else "kept" if old and new else "lost" if old else "gained"
             self.add(
                 "direct_destination", **key, place_id=goal, old_dates_served=old, old_dates_total=len(days["old"]), new_dates_served=new,
-                new_dates_total=len(days["new"]), status=status, reason=reason, confirmation=confirmation, evidence_id="rows", **MADE,
+                new_dates_total=len(days["new"]), old_trips=sum(trips["old"]), new_trips=sum(trips["new"]), status=status, reason=reason, confirmation=confirmation, evidence_id="rows", **MADE,
             )
 
     def lift(self, key, side, line):

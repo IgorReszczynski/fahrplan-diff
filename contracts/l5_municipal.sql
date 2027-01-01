@@ -32,7 +32,6 @@ CREATE TABLE municipal_status (
   joint_stop_shift_m INTEGER NOT NULL CHECK (joint_stop_shift_m >= 0),
   day_cut_s INTEGER NOT NULL CHECK (day_cut_s BETWEEN 0 AND 86399),
   min_date_share DOUBLE NOT NULL CHECK (min_date_share > 0.5 AND min_date_share <= 1),
-  min_destination_share DOUBLE NOT NULL CHECK (min_destination_share > 0 AND min_destination_share < 0.2),
   pipeline_version TEXT NOT NULL,
   PRIMARY KEY (comparison_id, ref_date),
   CHECK (ref_date <= as_of)
@@ -286,12 +285,14 @@ CREATE TABLE direct_destination (
   place_id TEXT NOT NULL,
   old_dates_served INTEGER CHECK (old_dates_served >= 0),
   old_dates_total INTEGER,
+  old_trips BIGINT,
   new_dates_served INTEGER CHECK (new_dates_served >= 0),
   new_dates_total INTEGER,
+  new_trips BIGINT,
   status TEXT NOT NULL CHECK (status IN ('gained', 'lost', 'kept', 'not_comparable')),
   reason TEXT CHECK (reason IN (
     'source_missing', 'outside_draft_coverage', 'trips_may_be_missing', 'replacement_not_in_draft', 'unconfirmed',
-    'low_match_confidence', 'link_only_in_one_feed', 'differs_between_dates'
+    'low_match_confidence', 'link_only_in_one_feed'
   )),
   confirmation TEXT NOT NULL CHECK (confirmation IN ('final', 'not_confirmed', 'confirmed')),
   evidence_id TEXT NOT NULL,
@@ -305,6 +306,12 @@ CREATE TABLE direct_destination (
   CHECK ((new_dates_served IS NULL) = (new_dates_total IS NULL)),
   CHECK (old_dates_served <= old_dates_total),
   CHECK (new_dates_served <= new_dates_total),
+  CHECK ((old_dates_served IS NULL) = (old_trips IS NULL)),
+  CHECK ((new_dates_served IS NULL) = (new_trips IS NULL)),
+  CHECK ((old_dates_served = 0) = (old_trips = 0)),
+  CHECK ((new_dates_served = 0) = (new_trips = 0)),
+  CHECK (old_trips >= old_dates_served),
+  CHECK (new_trips >= new_dates_served),
   CHECK (old_dates_total > 0),
   CHECK (new_dates_total > 0),
   CHECK ((status = 'not_comparable') = (reason IS NOT NULL)),

@@ -46,7 +46,7 @@ ONE = [A1, A2, B1, B2, C1]
 BASE = [trip("1", "workday", start, ONE) for start in (8, 9, 10)] + [trip("1", "daily", start, ONE) for start in (6, 20)]
 
 
-def write_feed(work, feed, trips, interval=()):
+def write_feed(work, feed, trips, interval=(), names=None, platforms=None):
     folder = work / feed
     folder.mkdir(parents=True)
     con = duckdb.connect()
@@ -65,7 +65,7 @@ def write_feed(work, feed, trips, interval=()):
     table("agency", "agency_id TEXT, agency_name TEXT", [(number, OPERATORS[number]) for number in sorted({"1", *(t.get("operator", "1") for t in trips)})])
     table("routes", "route_id TEXT, agency_id TEXT, route_short_name TEXT, route_type INT", sorted({(route(t["line"]), t.get("operator", "1"), t.get("name", t["line"]), t.get("type", 700)) for t in trips}))
     table("trips", "trip_id TEXT, route_id TEXT, service_id TEXT", [(f"t{i}", route(t["line"]), t["service"]) for i, t in enumerate(trips)])
-    table("stops", "stop_id TEXT, stop_name TEXT, stop_number INT", [(str(stop), f"Halt {stop}", stop) for stop in PLACES])
+    table("stops", "stop_id TEXT, stop_name TEXT, stop_number INT", [(str(stop), (names or {}).get(stop, f"Halt {stop}"), stop) for stop in PLACES] + (platforms or []))
     calls = [
         (f"t{i}", n, str(stop), t["start"] + 300 * n, t["start"] + 300 * n, "1" if stop in t["no_entry"] else "0", "1" if stop in t["no_exit"] else "0")
         for i, t in enumerate(trips)
@@ -112,9 +112,9 @@ def write_store(store, links):
 
 @pytest.fixture
 def start(tmp_path):
-    def run(old, draft, final, links=None, municipalities=(1,), quiet=None, interval=None):
+    def run(old, draft, final, links=None, municipalities=(1,), quiet=None, interval=None, names=None, platforms=None):
         for feed, trips in zip(PERIODS, (old, draft, final)):
-            write_feed(tmp_path / "work", feed, trips, (interval or {}).get(feed, ()))
+            write_feed(tmp_path / "work", feed, trips, (interval or {}).get(feed, ()), (names or {}).get(feed), (platforms or {}).get(feed))
         write_store(tmp_path / "raw", links or {})
         command = [sys.executable, "-I", str(SCRIPT), str(tmp_path / "raw"), str(tmp_path / "work"), str(tmp_path / "out"), *map(str, municipalities)]
         command += ["--quiet", quiet] if quiet else []
@@ -255,12 +255,13 @@ def test_a_clock_time_that_holds_on_few_dates_is_not_compared(make):
     assert preview_pages.unstable({"dates_holding": 59, "dates_total": 100}) and not preview_pages.unstable({"dates_holding": 60, "dates_total": 100})
 
 
-def test_a_destination_served_on_few_dates_is_not_compared(make):
-    rare = trip("1", "once", 12, [*ONE, D1])
-    page = make(BASE + [rare], BASE, BASE).read("final")
-    row = destinations(page)["Viertwil"]
-    assert (row["status"], row["reason"]) == ("not_comparable", "differs_between_dates")
-    assert row["old"] == {"dates_served": 1, "dates_total": 251}
+@pytest.mark.parametrize("new, status", [([], "lost"), ([trip("1", "once", 12, [*ONE, D1])], "kept")])
+def test_a_destination_served_on_one_date_counts_with_its_trips(make, new, status):
+    rare = [trip("1", "once", start, [*ONE, D1]) for start in (12, 13)]
+    row = destinations(make(BASE + rare, BASE, BASE + new).read("final"))["Viertwil"]
+    assert (row["status"], "reason" in row) == (status, False)
+    assert row["old"] == {"dates_served": 1, "dates_total": 251, "trips": 2}
+    assert row["new"] == {"dates_served": len(new), "dates_total": 254, "trips": len(new)}
 
 
 def test_a_trip_that_continues_reaches_its_next_places(make):
@@ -363,6 +364,82 @@ def test_a_destination_with_one_direct_trip_is_gained_although_others_are_linked
     assert (row["status"], row["new"]["dates_served"]) == ("gained", 254)
 
 
+RIDES = {
+    "two stops here and two stops there": ([], [], {"Zweitwil": 5, "Drittwil": 5}),
+    "a link counts the ride once": ([ONWARD], [("t0", "t5")], {"Zweitwil": 5, "Drittwil": 5, "Viertwil": 1}),
+    "the trip number changes inside the municipality": (
+        [trip("2", "daily", 12, [A1, A2]), trip("3", "daily", 12.1, [A2, A3, B1, D1])], [("t5", "t6")], {"Zweitwil": 6, "Drittwil": 5, "Viertwil": 1},
+    ),
+    "a link that splits": (
+        [trip("2", "daily", 12, [A1, B1]), trip("3", "daily", 12.2, [B1, C1, D1]), trip("4", "daily", 12.2, [B1, C2, D1])],
+        [("t5", "t6"), ("t5", "t7")],
+        {"Zweitwil": 6, "Drittwil": 6, "Viertwil": 1},
+    ),
+    "a bus that comes back and leaves again": (
+        [trip("2", "daily", 12, [A1, B1]), trip("2", "daily", 12.2, [B1, A3, B2]), trip("2", "daily", 12.4, [B2, D1])],
+        [("t5", "t6"), ("t6", "t7")],
+        {"Zweitwil": 7, "Drittwil": 5, "Viertwil": 1},
+    ),
+    "a place before the bus comes back": (
+        [trip("2", "daily", 12, [A1, C1]), trip("2", "daily", 12.2, [C1, D1, A2, B1])], [("t5", "t6")], {"Zweitwil": 6, "Drittwil": 6, "Viertwil": 1},
+    ),
+    "a trip that can be boarded on two operating days": (
+        [trip("2", "daily", 4.3, [A1, A2, A3, D1])], [], {"Zweitwil": 5, "Drittwil": 5, "Viertwil": 2},
+    ),
+    "a trip that the file holds twice": (
+        [trip("1", "daily", 8, ONE), trip("1", "daily", 6, ONE), {**ONWARD, "start": hour(6.5)}], [("t3", "t7"), ("t6", "t7")],
+        {"Zweitwil": 5, "Drittwil": 5, "Viertwil": 1},
+    ),
+}
+
+
+@pytest.mark.parametrize("name", RIDES)
+def test_direct_trips_count_each_ride_once(make, name):
+    more, links, expected = RIDES[name]
+    trips = BASE + more
+    page = make(trips, trips, trips, links={"final2026": links, "final2027": links}).read("final")
+    rows = destinations(page)
+    assert {place: row["old"]["trips"] / 251 for place, row in rows.items()} == expected
+    assert {place: row["new"]["trips"] / 254 for place, row in rows.items()} == expected
+
+
+def by_stop(pages, kind, day_type="weekday"):
+    return {row["stop_number"]: (row["old"]["value"], row["new"]["value"]) for row in times_of(pages, kind)["by_stop"] if row["day_type"] == day_type}
+
+
+def test_departures_are_counted_for_each_stop(make):
+    pages = make(BASE + [trip("2", "sunday", 12, [A3, D1])], BASE, BASE[1:], names={"final2026": {A2: "Halt alt"}})
+    assert by_stop(pages, "final") == {A1: (5 * 251, 4 * 254), A2: (5 * 251, 4 * 254), A3: (0, 0)}
+    assert by_stop(pages, "final", "sunday")[A3] == (52, 0)
+    rows = times_of(pages, "final")["by_stop"]
+    assert rows[3] == {
+        "stop_number": A2, "name": f"Halt {A2}", "day_type": "weekday", "name_old": "Halt alt",
+        "old": {"value": 1255, "dates_total": 251}, "new": {"value": 1016, "dates_total": 254},
+    }
+    assert [row["stop_number"] for row in rows if "name_old" in row] == [A2] * 3
+    assert {row["name"] for row in rows if row["stop_number"] == A3} == {f"Halt {A3}"}
+    page, times = pages.read("final"), times_of(pages, "final")
+    assert preview_pages.wrong_times(page, times) == []
+    times["by_stop"][0]["old"]["value"] -= 1
+    assert preview_pages.wrong_times(page, times) == ["weekday old: the stops do not add up to the total"]
+
+
+def test_one_stop_number_with_two_names_stops_the_run(start):
+    done = start(BASE, BASE, BASE, platforms={"final2027": [(f"{A2}:1", "Halt anders", A2)]})
+    assert done.returncode != 0 and "one stop number with several names" in done.stderr
+
+
+def test_a_first_departure_from_the_night_before_is_marked(make):
+    night = trip("2", "sunday", 4.3, [D1, C1, A1, B1])
+    begins_here = {**trip("3", "sunday", 4, [A1, C1]), "start": night["start"] + 600}
+    after_midnight = trip("2", "daily", 28.3, [D1, C1, A1, B1])
+    pages = make(BASE + [night], BASE + [after_midnight], BASE + [night, begins_here])
+    no, yes = {"old": False, "new": False}, {"old": True, "new": True}
+    assert metric(pages.read("final"), "first_departure", "sunday")["old"]["value"] == night["start"] + 900
+    assert times_of(pages, "final")["first_from_night"] == {"weekday": no, "saturday": no, "sunday": {"old": True, "new": False}}
+    assert times_of(pages, "draft")["first_from_night"] == {"weekday": {"old": False, "new": True}, "saturday": {"old": False, "new": True}, "sunday": yes}
+
+
 def test_an_operator_that_a_person_joined_is_no_absent_operator(make):
     ends = {**trip("2", "daily", 11, [A1, A3, D1, C2]), "operator": "3849"}
     stays = {**trip("3", "daily", 12, [A2, D1, A3, B2]), "operator": "3849"}
@@ -418,6 +495,9 @@ def test_a_broken_file_is_noticed(make):
     invalid = copy.deepcopy(page)
     metric(invalid, "stop_departures")["confirmation"] = "maybe"
     assert preview_pages.problems(check["municipality"], invalid)
+    without_trips = copy.deepcopy(page)
+    destinations(without_trips)["Zweitwil"]["old"]["trips"] = 0
+    assert preview_pages.broken_references(without_trips, proof) == ["Zweitwil weekday old: 0 trips on 251 dates"]
     fewer = copy.deepcopy(proof)
     fewer["evidence"]["stop_departures:weekday"]["old"].pop()
     assert preview_pages.broken_references(page, fewer) == ["weekday old: the evidence rows do not add up to the total"]

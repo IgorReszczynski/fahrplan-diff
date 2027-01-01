@@ -54,7 +54,6 @@ STATUS_DATE = "2026-01-01"
 
 DAY_CUT_S = 4 * 3600 + 29 * 60
 MIN_DATE_SHARE = 0.6
-MIN_DESTINATION_SHARE = 0.1
 MIN_LINE_OVERLAP = 0.5
 MIN_LINE_MARGIN = 0.1
 CANDIDATE_OVERLAP = 0.3
@@ -475,7 +474,7 @@ def load_municipalities(con, work, feed, wanted, twins):
         pass
 
 
-def load_destinations(con, feed, chosen):
+def load_destinations(con, feed, chosen, twins):
     con.execute(
         f"""
         CREATE TABLE {feed}.entry AS
@@ -485,7 +484,7 @@ def load_destinations(con, feed, chosen):
         """
     )
     con.execute(
-        f"CREATE TABLE {feed}.leaving AS SELECT t, place_id, max(seq) AS seq FROM {feed}.call JOIN place USING (stop_number) WHERE can_alight GROUP BY ALL"
+        f"CREATE TABLE {feed}.leaving AS SELECT t, place_id, min(seq) AS first_seq, max(seq) AS seq FROM {feed}.call JOIN place USING (stop_number) WHERE can_alight GROUP BY ALL"
     )
     con.execute(
         f"""
@@ -505,13 +504,17 @@ def load_destinations(con, feed, chosen):
     )
     con.execute(
         f"""
-        CREATE TABLE {feed}.continued AS
-        WITH RECURSIVE chain AS (
-          SELECT from_t AS first_t, to_t AS t, date FROM {feed}.linked SEMI JOIN {feed}.entry ON entry.t = from_t
+        CREATE TABLE {feed}.onward AS
+        WITH RECURSIVE ride AS (
+          SELECT e.bfs, e.t AS first_t, e.shift, l.to_t AS t, l.date
+          FROM {feed}.entry e JOIN {feed}.linked l ON l.from_t = e.t
           UNION
-          SELECT chain.first_t, l.to_t, chain.date FROM chain JOIN {feed}.linked l ON l.from_t = chain.t AND l.date = chain.date
+          SELECT ride.bfs, ride.first_t, ride.shift, l.to_t, ride.date
+          FROM ride
+          JOIN {feed}.linked l ON l.from_t = ride.t AND l.date = ride.date
+          ANTI JOIN {feed}.entry again ON again.bfs = ride.bfs AND again.t = ride.t AND again.shift = ride.shift
         )
-        FROM chain
+        FROM ride
         """
     )
     con.execute(
@@ -524,11 +527,12 @@ def load_destinations(con, feed, chosen):
     con.execute(
         f"""
         CREATE TABLE {feed}.through AS
-        SELECT DISTINCT e.bfs, l.place_id, e.t, e.seq, d.day_type, d.date
+        SELECT DISTINCT e.bfs, l.place_id, e.t, e.seq, e.shift, d.day_type, d.date
         FROM {feed}.entry e
-        JOIN {feed}.continued c ON c.first_t = e.t
-        JOIN {feed}.leaving l ON l.t = c.t AND l.place_id <> 'bfs:' || e.bfs
-        JOIN {feed}.day d ON d.canton = e.canton AND d.date = c.date + e.shift
+        JOIN {feed}.onward o ON o.bfs = e.bfs AND o.first_t = e.t AND o.shift = e.shift
+        LEFT JOIN {feed}.entry again ON again.bfs = o.bfs AND again.t = o.t AND again.shift = o.shift
+        JOIN {feed}.leaving l ON l.t = o.t AND l.place_id <> 'bfs:' || e.bfs AND (again.seq IS NULL OR l.first_seq < again.seq)
+        JOIN {feed}.day d ON d.canton = e.canton AND d.date = o.date + e.shift
         """
     )
     con.execute(
@@ -542,6 +546,41 @@ def load_destinations(con, feed, chosen):
         JOIN {feed}.day d ON d.canton = x.canton AND d.date = s.date + x.shift
         UNION ALL
         SELECT bfs, place_id, day_type, date, false FROM {feed}.through
+        )
+        GROUP BY ALL
+        """
+    )
+    load_direct_trips(con, feed, twins)
+
+
+def load_direct_trips(con, feed, twins):
+    con.execute(
+        f"""
+        CREATE TABLE {feed}.direct_trips AS
+        WITH single AS (
+          SELECT bfs, canton, place_id, service_id, shift, count(*) AS n
+          FROM {feed}.direct JOIN {feed}.trip USING (t, service_id) ANTI JOIN {twins} USING (trip_id)
+          GROUP BY ALL
+        ),
+        ride AS (
+          SELECT bfs, place_id, day_type, d.date, shift, kept_id AS ride_id
+          FROM {feed}.direct x
+          JOIN {feed}.trip USING (t, service_id)
+          JOIN {twins} w USING (trip_id)
+          JOIN {feed}.service_date s ON s.service_id = x.service_id
+          JOIN {feed}.day d ON d.canton = x.canton AND d.date = s.date + x.shift
+          UNION
+          SELECT bfs, place_id, day_type, date, shift, coalesce(kept_id, trip_id)
+          FROM (FROM {feed}.through ANTI JOIN {feed}.direct USING (bfs, place_id, t, shift))
+          JOIN {feed}.trip USING (t)
+          LEFT JOIN {twins} w USING (trip_id)
+        )
+        SELECT bfs, place_id, day_type, sum(n)::BIGINT AS trips
+        FROM (
+          SELECT bfs, place_id, day_type, n
+          FROM single JOIN {feed}.service_date s USING (service_id) JOIN {feed}.day d ON d.canton = single.canton AND d.date = s.date + shift
+          UNION ALL
+          SELECT bfs, place_id, day_type, 1 FROM ride
         )
         GROUP BY ALL
         """
@@ -852,13 +891,15 @@ def make_page(con, files, infos, matches, comparison, bfs, name, canton):
 def make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete, confirmation, absent_means_unknown):
     names = {row[0]: row[1:] for row in con.execute("SELECT place_id, any_value(kind), min(name) FROM place GROUP BY 1").fetchall()}
     totals = {side: {t: by_type(all_dates(con, feed, canton), t) for t in DAY_TYPES} for side, feed in (("old", old), ("new", new))}
-    served, direct, entries = defaultdict(int), defaultdict(int), defaultdict(list)
+    served, direct, trips, entries = defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(list)
     for side, feed in (("old", old), ("new", new)):
         for place, day_type, n, without_a_link in con.execute(
             f"SELECT place_id, day_type, count(*), count(*) FILTER (direct) FROM {feed}.served WHERE bfs = ? GROUP BY ALL", [bfs]
         ).fetchall():
             served[side, place, day_type] = n
             direct[side, place, day_type] = without_a_link
+        for place, day_type, n in con.execute(f"SELECT place_id, day_type, trips FROM {feed}.direct_trips WHERE bfs = ?", [bfs]).fetchall():
+            trips[side, place, day_type] = n
         for place, day_type, t, seq in con.execute(
             f"SELECT place_id, day_type, t, seq FROM {feed}.direct, (SELECT unnest({list(DAY_TYPES)}) AS day_type) WHERE bfs = $1 "
             f"UNION SELECT place_id, day_type, t, seq FROM {feed}.through WHERE bfs = $1",
@@ -869,12 +910,11 @@ def make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete,
     result = []
     for place, day_type in sorted({key[1:] for key in served}, key=lambda key: (key[0], DAY_TYPES.index(key[1]))):
         counts = {side: served[side, place, day_type] for side in ("old", "new")}
-        rare = any(0 < counts[side] < MIN_DESTINATION_SHARE * totals[side][day_type] for side in counts)
         one_sided = (counts["old"] > 0) != (counts["new"] > 0)
         only_a_link = one_sided and not any(direct[side, place, day_type] for side in counts)
-        reason = blocked or ("link_only_in_one_feed" if only_a_link else "differs_between_dates" if rare else None)
+        reason = blocked or ("link_only_in_one_feed" if only_a_link else None)
         status = "not_comparable" if reason else {(True, True): "kept", (True, False): "lost", (False, True): "gained"}[counts["old"] > 0, counts["new"] > 0]
-        sides = {side: {"dates_served": counts[side], "dates_total": totals[side][day_type]} for side in counts}
+        sides = {side: {"dates_served": counts[side], "dates_total": totals[side][day_type], "trips": trips[side, place, day_type]} for side in counts}
         if absent_means_unknown and not counts["new"]:
             sides["new"] = None
         kind, name = names[place]
@@ -957,6 +997,56 @@ def departures_by_name(con, comparison, bfs, dates_total):
     ]
 
 
+def departures_by_stop(con, comparison, bfs, dates_total):
+    values, names = defaultdict(int), {}
+    for side, feed in zip(("old", "new"), COMPARISONS[comparison][:2]):
+        for stop, day_type, n in con.execute(
+            f"SELECT stop_number, day_type, sum(n)::BIGINT FROM {feed}.counted WHERE bfs = ? GROUP BY ALL", [bfs]
+        ).fetchall():
+            values[stop, day_type, side] = n
+        names[side] = {
+            stop: found
+            for stop, found in con.execute(
+                f"SELECT stop_number, list(DISTINCT stop_name) FROM {feed}.stop JOIN {feed}.wanted_stop USING (stop_number) WHERE bfs = ? GROUP BY 1", [bfs]
+            ).fetchall()
+        }
+        several = {stop: found for stop, found in names[side].items() if len(found) > 1}
+        if several:
+            raise SystemExit(f"{feed}: one stop number with several names: {several}")
+    result = []
+    for stop in sorted({key[0] for key in values}):
+        old, new = (names[side].get(stop, [None])[0] for side in ("old", "new"))
+        for day_type in DAY_TYPES:
+            row = {"stop_number": stop, "name": new or old, "day_type": day_type}
+            row |= {"name_old": old} if old and new and old != new else {}
+            row |= {side: {"value": values[stop, day_type, side], "dates_total": dates_total[day_type, side]} for side in ("old", "new")}
+            result.append(row)
+    return result
+
+
+def first_from_night(con, page):
+    bfs, comparison = page["municipality"]["bfs_nr"], page["timetables"]["comparison_id"]
+    result = {day_type: {} for day_type in DAY_TYPES}
+    for row in page["metrics"]:
+        if row["metric"] != "first_departure":
+            continue
+        for side, feed in zip(("old", "new"), COMPARISONS[comparison][:2]):
+            began_before = con.execute(
+                f"""
+                WITH began AS (SELECT t, min(dep_s) AS began_s FROM {feed}.call GROUP BY t)
+                SELECT bool_and(began_s - (dep_s - time_s) < {DAY_CUT_S})
+                FROM (
+                  SELECT DISTINCT c.t, c.time_s, k.dep_s FROM {feed}.counted c JOIN {feed}.call k USING (t, seq)
+                  WHERE bfs = ? AND day_type = ? AND time_s = ?
+                )
+                JOIN began USING (t)
+                """,
+                [bfs, row["day_type"], row[side].get("value")],
+            ).fetchone()[0]
+            result[row["day_type"]][side] = bool(began_before)
+    return result
+
+
 def departure_times(con, page):
     bfs, comparison = page["municipality"]["bfs_nr"], page["timetables"]["comparison_id"]
     totals = {row["day_type"]: row for row in page["metrics"] if row["metric"] == "stop_departures"}
@@ -974,7 +1064,9 @@ def departure_times(con, page):
     hashes = {side: page["timetables"][side]["file_hash"] for side in ("old", "new")}
     dates = {(day_type, side): by_type(all_dates(con, feed, page["municipality"]["canton"]), day_type) for day_type in DAY_TYPES for side, feed in zip(("old", "new"), COMPARISONS[comparison][:2])}
     by_name = departures_by_name(con, comparison, bfs, dates)
-    return {"comparison_id": comparison, "bfs_nr": bfs, "file_hash": hashes, "day_types": day_types, "by_name": by_name}
+    by_stop = departures_by_stop(con, comparison, bfs, dates)
+    head = {"comparison_id": comparison, "bfs_nr": bfs, "file_hash": hashes}
+    return {**head, "day_types": day_types, "first_from_night": first_from_night(con, page), "by_name": by_name, "by_stop": by_stop}
 
 
 def wrong_times(page, times):
@@ -988,11 +1080,12 @@ def wrong_times(page, times):
                 wrong.append(f"{row['day_type']} {side}: unknown in one file only")
             elif listed and sum(dates for _, dates in listed["departures"]) != row[side].get("value", 0):
                 wrong.append(f"{row['day_type']} {side}: the list of departures does not add up to the total")
-            named = [entry[side] for entry in times["by_name"] if entry["day_type"] == row["day_type"]]
-            if sum(entry["value"] for entry in named) != row[side].get("value", 0):
-                wrong.append(f"{row['day_type']} {side}: the line names do not add up to the total")
-            if row[side]["state"] != "unknown" and {entry["dates_total"] for entry in named} - {row[side]["dates_total"]}:
-                wrong.append(f"{row['day_type']} {side}: the line names count other dates than the total")
+            for key, label in (("by_name", "line names"), ("by_stop", "stops")):
+                parts = [entry[side] for entry in times[key] if entry["day_type"] == row["day_type"]]
+                if sum(part["value"] for part in parts) != row[side].get("value", 0):
+                    wrong.append(f"{row['day_type']} {side}: the {label} do not add up to the total")
+                if row[side]["state"] != "unknown" and {part["dates_total"] for part in parts} - {row[side]["dates_total"]}:
+                    wrong.append(f"{row['day_type']} {side}: the {label} count other dates than the total")
     return wrong
 
 
@@ -1008,6 +1101,11 @@ def broken_references(page, proof):
         for number, side in enumerate(("old", "new")):
             if any(position >= len(proof["rows"]) or proof["rows"][position][0] != number for position in entry[side]):
                 wrong.append(f"{name} cites a row of another file")
+    for row in page["direct_destinations"]:
+        for side in ("old", "new"):
+            found = row[side]
+            if found and (found["trips"] < found["dates_served"] or (found["trips"] == 0) != (found["dates_served"] == 0)):
+                wrong.append(f"{row['place']['name']} {row['day_type']} {side}: {found['trips']} trips on {found['dates_served']} dates")
     for row in page["metrics"] + page["direct_destinations"]:
         wrong += [f"unknown line {line}" for line in row["incomplete_lines"] if line not in lines]
     wrong += [f"unknown line {row['line_id']}" for row in page["changes"] if row["line_id"] not in lines]
@@ -1090,7 +1188,7 @@ def run(arguments):
             raise SystemExit(f"no municipality in {arguments.quiet} keeps its lines")
         chosen.append(quiet)
     for feed in FILES:
-        load_destinations(con, feed, ", ".join(map(str, chosen)))
+        load_destinations(con, feed, ", ".join(map(str, chosen)), f"{sides[feed]}_twin")
         missing = con.execute(
             f"SELECT stop_number, any_value(stop_name) FROM {feed}.call SEMI JOIN {feed}.entry USING (t) ANTI JOIN place USING (stop_number) GROUP BY 1 ORDER BY 1"
         ).fetchall()
@@ -1160,6 +1258,16 @@ def report(comparison, bfs, page, times, notes):
         a, b = (row[side]["value"] / row[side]["dates_total"] for side in ("old", "new"))
         if abs(a - b) >= 1:
             print(f"  name {row['operator']} {row['name']} {row['mode']} {row['day_type']} {a:.1f} -> {b:.1f}")
+    for row in times["by_stop"]:
+        a, b = (row[side]["value"] / row[side]["dates_total"] for side in ("old", "new"))
+        if abs(a - b) >= 1 or "name_old" in row:
+            print(f"  stop {row['stop_number']} {row['name']} {row.get('name_old', '')} {row['day_type']} {a:.1f} -> {b:.1f}")
+    print("  first from night", times["first_from_night"])
+    for row in page["direct_destinations"]:
+        if row["old"] and row["new"]:
+            a, b = (row[side]["trips"] / row[side]["dates_total"] for side in ("old", "new"))
+            if abs(a - b) >= 1:
+                print(f"  to {row['place']['name']} {row['day_type']} {a:.1f} -> {b:.1f} {row['status']} {row.get('reason', '')}")
     linked = [row for row in page["direct_destinations"] if row.get("reason") == "link_only_in_one_feed"]
     print("  only linked", [(row["place"]["name"], row["day_type"], row["old"]["dates_served"], row["new"]["dates_served"]) for row in linked])
     print("  unexplained", page["unexplained"] and page["unexplained"]["count"], notes)

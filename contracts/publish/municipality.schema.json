@@ -530,7 +530,10 @@
             "dates_served": {"type": "integer", "minimum": 0},
             "dates_total": {"type": "integer", "minimum": 1},
             "trips": {"type": "integer", "minimum": 0}
-          }
+          },
+          "if": {"properties": {"dates_served": {"const": 0}}},
+          "then": {"properties": {"trips": {"const": 0}}},
+          "else": {"properties": {"trips": {"minimum": 1}}}
         }
       ]
     },
@@ -568,7 +571,7 @@
         "confirmation": {"$ref": "#/$defs/confirmation"},
         "reason": {
           "anyOf": [
-            {"$ref": "#/$defs/reason", "not": {"const": "interval_only_in_one_feed"}},
+            {"$ref": "#/$defs/reason", "not": {"enum": ["interval_only_in_one_feed", "differs_between_dates"]}},
             {"const": "link_only_in_one_feed"}
           ]
         },
