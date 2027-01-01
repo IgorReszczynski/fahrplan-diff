@@ -17,19 +17,20 @@ function pairOf(row: Destination, count: (trips: Trips) => number): Record<Side,
   return shownPair(total("old"), total("new"));
 }
 
-function onlyByLinks(row: Destination): boolean {
+function mostlyByLinks(row: Destination): boolean {
   if (!row.old || !row.new || row.status === "not_comparable") return false;
   const change = ({ old, new: now }: Record<Side, number>) => shownDifference(old, now);
   const all = change(pairOf(row, ({ trips }) => trips));
   const withoutLinks = change(pairOf(row, ({ trips, linked_trips }) => trips - linked_trips));
-  return Math.abs(all) >= DIFFERS_FROM && (Math.abs(withoutLinks) < DIFFERS_FROM || Math.sign(withoutLinks) !== Math.sign(all));
+  const proven = Math.abs(withoutLinks) >= DIFFERS_FROM && Math.sign(withoutLinks) === Math.sign(all) && Math.abs(withoutLinks) > Math.abs(shownDifference(withoutLinks, all));
+  return Math.abs(all) >= DIFFERS_FROM && !proven;
 }
 
 function dayOf(row: Destination | undefined, dayType: DayType): RowDay {
   if (!row) return { dayType, old: 0, new: 0, comparable: true, evidence: [] };
   const shown = pairOf(row, ({ trips }) => trips);
   const side = (name: Side) => (row[name] === null ? null : shown[name]);
-  return { dayType, old: side("old"), new: side("new"), comparable: row.status !== "not_comparable" && !onlyByLinks(row), evidence: [row.evidence] };
+  return { dayType, old: side("old"), new: side("new"), comparable: row.status !== "not_comparable" && !mostlyByLinks(row), evidence: [row.evidence] };
 }
 
 function byPlace(file: MunicipalityFile): Destination[][] {
@@ -58,17 +59,17 @@ function allRows(file: MunicipalityFile): ListRow[] {
     .sort((a, b) => natural(a.name, b.name));
 }
 
-function changesOnlyByLinks(file: MunicipalityFile, row: ListRow): boolean {
+function changesByLinks(file: MunicipalityFile, row: ListRow): boolean {
   if (openDraft(file) || row.days.some((day) => Math.abs(changeOn(day) ?? 0) >= DIFFERS_FROM)) return false;
-  return file.direct_destinations.some((one) => one.place.name === row.name && onlyByLinks(one));
+  return file.direct_destinations.some((one) => one.place.name === row.name && mostlyByLinks(one));
 }
 
 export function connectionRows(file: MunicipalityFile): ListRow[] {
-  return allRows(file).filter((row) => !changesOnlyByLinks(file, row));
+  return allRows(file).filter((row) => !changesByLinks(file, row));
 }
 
 export function rowsByLinks(file: MunicipalityFile): ListRow[] {
-  return allRows(file).filter((row) => changesOnlyByLinks(file, row));
+  return allRows(file).filter((row) => changesByLinks(file, row));
 }
 
 function largest(rows: { name: string; day: RowDay }[]): PlaceChange | null {

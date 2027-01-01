@@ -173,8 +173,10 @@ test("a change that comes only from links is no change, and a through train that
   const turned = connection("Baden", [[20, 22], [9, 9], [9, 9]], "kept", [[0, 5], [0, 0], [0, 0]]);
   const real = connection("Köniz", [[297, 74], [9, 9], [9, 9]], "kept", [[10, 0], [0, 0], [0, 0]]);
   const both = connection("Brugg", [[8, 14], [20, 10], [9, 9]], "kept", [[0, 6], [0, 0], [0, 0]]);
-  const all = connected(more, split, turned, real, both);
-  assert.deepEqual(names(rowsByLinks(all)), ["Baden", "Gachnang"]);
+  const mostly = connection("Wikon", [[11, 27], [7, 7], [7, 7]], "kept", [[0, 14], [0, 0], [0, 0]]);
+  const all = connected(more, split, turned, real, both, mostly);
+  assert.deepEqual(names(rowsByLinks(all)), ["Baden", "Gachnang", "Wikon"]);
+  assert.deepEqual(rowsByLinks(all).at(-1)?.days[0], { dayType: "weekday", old: 11, new: 27, comparable: false, evidence: ["e"] });
   assert.deepEqual(names(splitRows(connectionRows(all)).fewer), ["Köniz", "Brugg"]);
   assert.deepEqual(names(splitRows(connectionRows(all)).more), []);
   assert.deepEqual(names(splitRows(connectionRows(all)).others), ["Zofingen"]);

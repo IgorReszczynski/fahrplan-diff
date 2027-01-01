@@ -23,9 +23,9 @@ const linked = rowsByLinks(file);
       <h2>Direktverbindungen</h2>
       <p class="intro">Gemeinden, die ohne Umsteigen erreichbar sind, mit den direkten Fahrten pro Tag.{reason && ` ${reason}`}</p>
       <Lists comparison={comparison} rows={rows} open={openDraft(file)} level="h3" counted="direkte Fahrten" dative="direkten Fahrten" unit="Fahrt" one="Gemeinde" many="Gemeinden" />
+      {linked.length + open.length > 0 && <h3 class="open-title">Nicht vergleichbar</h3>}
       {linked.length > 0 && (
         <div class="open-places linked">
-          <h3>Nicht vergleichbar</h3>
           <p>Ein Fahrplan nennt öfter als der andere, dass eine Fahrt ohne Umsteigen weitergeht. Ob es wirklich mehr oder weniger direkte Fahrten gibt, wissen wir nicht.</p>
           <details class="rest">
             <summary>{linked.length === 1 ? "Eine Gemeinde" : `${linked.length} Gemeinden`}</summary>
@@ -35,7 +35,6 @@ const linked = rowsByLinks(file);
       )}
       {open.map(({ reason, places }) => (
         <div class="open-places">
-          <h3>Nicht vergleichbar</h3>
           <p>{reason}</p>
           <p>{places.join(", ")}</p>
         </div>
