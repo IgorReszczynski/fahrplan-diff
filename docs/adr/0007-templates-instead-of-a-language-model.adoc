@@ -30,5 +30,5 @@ The limit, one canton per statement, and the two optional fields come from the p
 
 == What would change it
 
-* Municipal staff in the April test cannot use the text even after editing it. A model that runs on the device would be examined first.
+* Municipal staff cannot use the text even after editing it. A model that runs on the device would be examined first.
 * The form shows other fields or another limit on 20 May 2027. Then the limit and the suggestions change, and the decision stays.

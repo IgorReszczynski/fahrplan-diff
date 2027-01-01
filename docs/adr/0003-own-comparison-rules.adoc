@@ -2,7 +2,7 @@
 
 == Status
 
-Proposed. The owner decides at GATE C.
+Proposed. The comparison with the two engines decides.
 
 == Context
 

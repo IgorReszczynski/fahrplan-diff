@@ -43,7 +43,8 @@ export async function sharePicture(country: MapData, css: string): Promise<Buffe
     { text: "Fahrplan-Diff", weight: 700, size: 76, baseline: 104, color: "ink" },
     { text: `Fahrplan ${old.timetable_year} und ${now.timetable_year},`, weight: 400, size: 32, baseline: 158, color: "ink" },
     { text: "Haltestelle für Haltestelle", weight: 400, size: 32, baseline: 198, color: "ink" },
-    { text: "Inoffizielle Vorschau", weight: 400, size: 24, baseline: 590, color: "ink-soft" },
+    { text: "Inoffizielle Vorschau", weight: 400, size: 24, baseline: 562, color: "ink-soft" },
+    { text: "opentransportdata.swiss, ©swisstopo", weight: 400, size: 20, baseline: 590, color: "ink-soft" },
   ];
   const { width, height } = SHARE_SIZE;
   const text = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${words.map((one) => outlined(one, css)).join("")}</svg>`;

@@ -14,7 +14,7 @@ Written on 31 December 2026 and changed on 1 January 2027, when the site became 
 |Regional conference, local press: "Can I quote this?" |Independent project, no official source |Limits, date of the data |Method, files with date and hash |Help page
 |===
 
-No office has been interviewed yet. That they print the map is a guess.
+That offices print the map is a guess.
 
 [#only-map]
 == Pages
