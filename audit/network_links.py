@@ -8,7 +8,7 @@ import duckdb
 sys.path.insert(0, str(Path(__file__).parent))
 import map_data
 import preview_pages as pages
-from draft_coverage import LINE_KEY, lines as load_line_names, repeated_trips
+from draft_coverage import LINE_KEY
 from municipality_by_location import rings
 
 SIDES = map_data.SIDES
@@ -56,7 +56,7 @@ def leave_out_interval_lines(con):
             f"""
             CREATE TABLE {feed}.counted_line AS
             SELECT line, kind, CASE WHEN kind = 'rail' THEN n.agency_id ELSE '' END AS agency_id
-            FROM {feed}.line_kind JOIN {feed}.named n USING (line) ANTI JOIN interval_name USING (name, operator_id)
+            FROM {feed}.line_kind JOIN {feed}.named n USING (line) ANTI JOIN interval_name USING (name, operator_id) WHERE n.mode <> 'on_demand'
             """
         )
 
@@ -75,8 +75,7 @@ def count_hops(con, feed):
         SELECT a, b, kind, agency_id, date, -count(*)::INT AS n
         FROM (
           SELECT least(a, b) AS a, greatest(a, b) AS b, kind, agency_id, date + shift AS date
-          FROM {feed}.hop JOIN {feed}.copied USING (t) JOIN {feed}.trip USING (t) JOIN {feed}.counted_line USING (line) WHERE a <> b
-          QUALIFY dense_rank() OVER (PARTITION BY kept_id, a, b, dep_s, date ORDER BY copied.trip_id) > 1
+          FROM {feed}.hop JOIN {feed}.copied USING (t) JOIN {feed}.trip USING (t) JOIN {feed}.counted_line USING (line) WHERE a <> b AND seq >= from_seq
         )
         GROUP BY ALL
         """
@@ -173,16 +172,13 @@ def load_timetables(con, arguments, spill, say):
     pages.load_places(con, files)
     boundaries = map_data.extract(files, map_data.BOUNDARY_FILE, spill / "boundaries.gpkg")
     cantons, municipalities = map_data.load_areas(con, boundaries)
-    bases = {side: (arguments.work / feed).as_posix() for side, feed in SIDES.items()}
-    load_line_names(con, bases)
-    repeated_trips(con, bases)
-    for side, feed in SIDES.items():
+    for feed in SIDES.values():
         info = pages.load_feed(con, arguments.work, files, feed, spill)
         pages.load_days(con, feed, info)
         pages.load_calls(con, arguments.work, feed, "SELECT bfs FROM place")
         say(f"{feed} calls")
         pages.load_departures(con, feed)
-        pages.load_repeated(con, feed, f"{side}_twin")
+        pages.load_repeated(con, feed)
         load_hops(con, arguments.work, feed)
         say(f"{feed} hops")
     map_data.load_labels(con, {"pairs": {}, "removed": set(), "added": set()})
