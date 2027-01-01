@@ -130,19 +130,24 @@ test("without a map the choice leads to its address", async () => {
   await page.waitForURL("**/#9050");
 });
 
-test("pointing at a result shows it on the map until the pointer leaves, a resting pointer does not", async () => {
+test("pointing at a result shows it on the map until the pointer leaves", async () => {
   await open();
   await type("testwil");
   const { x, y, width, height } = (await options().nth(1).boundingBox())!;
-  await field().fill("");
   await page.mouse.move(x + width / 2, y + height / 2);
-  await type("testwil");
-  await page.waitForTimeout(100);
-  assert.deepEqual(await sent(), []);
-  await page.mouse.move(x + width / 2 + 3, y + height / 2);
   assert.deepEqual(await sent(), [["gemeinde-vorschau", { number: 9001, stop: 2 }]]);
   await page.mouse.move(4, y + height / 2);
   assert.deepEqual(await sent(), [["gemeinde-vorschau", null]]);
+});
+
+test("a finger that pushes the list shows nothing on the map", async () => {
+  await open();
+  await type("testwil");
+  for (const pointerType of ["touch", "mouse"]) await options().nth(1).dispatchEvent("pointermove", { pointerType, bubbles: true });
+  assert.deepEqual(await sent(), [["gemeinde-vorschau", { number: 9001, stop: 2 }]]);
+  await options().nth(1).dispatchEvent("pointermove", { pointerType: "touch", bubbles: true });
+  await options().first().dispatchEvent("pointermove", { pointerType: "touch", bubbles: true });
+  assert.deepEqual(await sent(), []);
 });
 
 test("Escape closes the list, then clears the field, and keeps the key to itself", async () => {
@@ -220,18 +225,20 @@ test("the number of results is announced once, after a pause", async () => {
   await page.evaluate(() => {
     const own = window as unknown as Sent;
     const count = document.querySelector(".search-count")!;
-    new MutationObserver(() => own.sent.push(["count", count.textContent])).observe(count, { childList: true });
+    new MutationObserver(() => own.sent.push([count.textContent, performance.now()])).observe(count, { childList: true });
   });
-  await field().evaluate((one: HTMLInputElement) => {
+  const typed = await field().evaluate((one: HTMLInputElement) => {
     for (const typed of ["t", "te", "weitw"]) {
       one.value = typed;
       one.dispatchEvent(new Event("input"));
     }
+    return performance.now();
   });
   const shown = await options().count();
   await page.waitForFunction(() => document.querySelector(".search-count")!.textContent !== "");
-  const counts = (await sent()).map(([, told]) => told).filter((told) => told !== "");
-  assert.deepEqual(counts, [`${shown} Ergebnisse`]);
+  const counts = (await sent()).filter(([told]) => told !== "");
+  assert.deepEqual(counts.map(([told]) => told), [`${shown} Ergebnisse`]);
+  assert.ok((counts[0]![1] as number) - typed >= 500, `${counts[0]![1]} nach ${typed}`);
   await field().fill("xqzt");
   await page.locator(".search-count", { hasText: "Nichts gefunden" }).waitFor({ state: "attached" });
   assert.equal(await page.locator(".search-status").innerText(), "Nichts gefunden");

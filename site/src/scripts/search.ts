@@ -30,7 +30,6 @@ let failed = false;
 let results: Result[] = [];
 let marked = -1;
 let pointed = -1;
-let pointer = { x: -1, y: -1 };
 let previewed: Result | null = null;
 let place: Place | null = null;
 let typing = false;
@@ -235,9 +234,8 @@ input.addEventListener("keydown", (event) => {
 clearButton.addEventListener("mousedown", (event) => event.preventDefault());
 clearButton.addEventListener("click", clear);
 list.addEventListener("mousedown", (event) => event.preventDefault());
-list.addEventListener("pointermove", ({ target: at, clientX: x, clientY: y, pointerType }) => {
-  if (pointerType === "touch" || (x === pointer.x && y === pointer.y)) return;
-  pointer = { x, y };
+list.addEventListener("pointermove", ({ target: at, pointerType }) => {
+  if (pointerType === "touch") return;
   pointed = at instanceof Element ? [...list.children].indexOf(at.closest("[role=option]")!) : -1;
   preview();
 });

@@ -18,12 +18,13 @@ interface Entry {
   where: string;
   departures: number;
   words: number[];
-  fullNames: Span[];
+  parts: Span[];
 }
 
 export interface SearchIndex {
   vocabulary: Vocabulary;
   entries: Entry[];
+  entriesOfWord: number[][];
 }
 
 export interface Result {
@@ -72,25 +73,32 @@ const SAINT: Record<string, string[]> = {
 const CANTON_AT_END = new RegExp(` \\(?(${Object.keys(CANTON).join("|")})\\)?$`);
 const BRACKET_AT_END = / \([^)]*\)$/;
 const GAP = "\n";
+const NO_PARTS: Span[] = [];
 const collator = new Intl.Collator("de-CH");
 
-const wordsIn = (text: string): RegExpExecArray[] => [...text.matchAll(/[\p{L}\p{N}]+/gu)];
+const WORD = /[\p{L}\p{N}]+/gu;
+const wordsIn = (text: string): string[] => text.match(WORD) ?? [];
+const placedWordsIn = (text: string): RegExpExecArray[] => [...text.matchAll(WORD)];
 const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "");
 const long = (text: string): string => plain(text.replace(/[äöü]/g, (letter) => LONG[letter]!));
 const spellings = (word: string): string[] => [...new Set([plain(word), long(word)])];
 
-function fullNames(name: string, words: number): Span[] {
-  const all: Span[] = [[0, words]];
-  if (name.includes(",")) return all;
+function nameWords(name: string): string[] {
+  if (!name.includes("st.")) return wordsIn(name);
+  return placedWordsIn(name).map(({ 0: word, index }) => (word === "st" && name[index + 2] === "." ? "st." : word));
+}
+
+function partsOf(name: string): Span[] {
+  if (name.includes(",")) return NO_PARTS;
   const base = name.replace(CANTON_AT_END, "").replace(BRACKET_AT_END, "");
-  if (base === name && !name.includes("/")) return all;
+  if (base === name && !name.includes("/")) return NO_PARTS;
   let from = 0;
-  for (const part of base.split("/")) {
+  return base.split("/").map((part) => {
     const to = from + wordsIn(part).length;
-    all.push([from, to]);
+    const span: Span = [from, to];
     from = to;
-  }
-  return all;
+    return span;
+  });
 }
 
 function vocabularyOf(words: string[]): Vocabulary {
@@ -119,11 +127,11 @@ export function searchIndex(
     return number;
   };
   const entry = (kind: Kind, number: number, stop: number | null, name: string, where: string, departures: number): Entry => {
-    const words = wordsIn(name.toLowerCase()).map(({ 0: word, index }) => wordNumber(word === "st" && name[index + 2] === "." ? "st." : word));
-    return { kind, number, stop, name, where, departures, words, fullNames: fullNames(name, words.length) };
+    const words = nameWords(name.toLowerCase()).map(wordNumber);
+    return { kind, number, stop, name, where, departures, words, parts: partsOf(name) };
   };
   const places = new Map(municipalities.map(({ bfs_nr, name, canton }) => [bfs_nr, entry("place", bfs_nr, null, name.normalize("NFC"), `Kanton ${CANTON[canton]}`, 0)]));
-  const entries = names.map(([name, stop]) => {
+  const halts = names.map(([name, stop]) => {
     const number = stops.bfs[stop];
     const place = number === undefined ? undefined : places.get(number);
     const [old, now] = [stops.old.weekday[stop], stops.new.weekday[stop]];
@@ -132,7 +140,10 @@ export function searchIndex(
     place.departures += departures;
     return entry("stop", place.number, stop, name.normalize("NFC"), place.name, departures);
   });
-  return { vocabulary: vocabularyOf([...known.keys()]), entries: [...places.values(), ...entries] };
+  const entries = [...places.values(), ...halts];
+  const entriesOfWord = Array.from(known, (): number[] => []);
+  entries.forEach(({ words }, position) => words.forEach((word) => entriesOfWord[word]!.push(position)));
+  return { vocabulary: vocabularyOf([...known.keys()]), entries, entriesOfWord };
 }
 
 function matchesOf({ spellings: { length }, text, wordAt }: Vocabulary, typed: string[]): Uint8Array {
@@ -147,24 +158,33 @@ function matchesOf({ spellings: { length }, text, wordAt }: Vocabulary, typed: s
   return matches;
 }
 
+function restFits(typed: string, from: number, word: string, at: number): boolean {
+  while (from < typed.length && typed.charCodeAt(from) === word.charCodeAt(at)) {
+    from++;
+    at++;
+  }
+  return from >= typed.length;
+}
+
 export function oneLetterOff(typed: string, word: string): boolean {
   let at = 0;
-  while (at < typed.length && typed[at] === word[at]) at++;
+  while (at < typed.length && typed.charCodeAt(at) === word.charCodeAt(at)) at++;
   if (at === typed.length) return true;
-  const rest = typed.slice(at + 1);
-  const wrong = word.startsWith(rest, at + 1);
-  const missing = word.startsWith(typed.slice(at), at + 1);
-  const added = word.startsWith(rest, at);
-  const swapped = typed[at] === word[at + 1] && typed[at + 1] === word[at] && word.startsWith(typed.slice(at + 2), at + 2);
+  const wrong = restFits(typed, at + 1, word, at + 1);
+  const missing = restFits(typed, at, word, at + 1);
+  const added = restFits(typed, at + 1, word, at);
+  const swapped = typed[at] === word[at + 1] && typed[at + 1] === word[at] && restFits(typed, at + 2, word, at + 2);
   return wrong || missing || added || swapped;
 }
 
 function typosOf({ spellings: words }: Vocabulary, typed: string[], fewestLetters: number): Uint8Array {
   const near = new Uint8Array(words.length);
-  const parts = typed.filter(({ length }) => length >= fewestLetters);
-  words.forEach((own, word) => {
-    if (parts.some((part) => own.some((spelling) => oneLetterOff(part, spelling)))) near[word] = 1;
-  });
+  for (const part of typed) {
+    if (part.length < fewestLetters) continue;
+    for (let word = 0; word < words.length; word++) {
+      for (const spelling of words[word]!) if (oneLetterOff(part, spelling)) near[word] = 1;
+    }
+  }
   return near;
 }
 
@@ -192,7 +212,10 @@ function groupOf(entry: Entry, tokens: Token[]): number | null {
   }
   if (least === INSIDE) return ANYWHERE;
   let group = least === WHOLE && tokens.length === entry.words.length ? START_OF_NAME : START_OF_WORD;
-  for (const [from, to] of entry.fullNames) {
+  const start = inOrderFrom(0, entry, tokens);
+  if (start === WHOLE && tokens.length === entry.words.length) return EXACT_NAME;
+  if (start !== NONE) group = START_OF_NAME;
+  for (const [from, to] of entry.parts) {
     const match = inOrderFrom(from, entry, tokens);
     if (match === WHOLE && tokens.length === to - from) return EXACT_NAME;
     if (match !== NONE) group = START_OF_NAME;
@@ -215,18 +238,27 @@ function keep(best: Found[], found: Found): void {
   if (best.length > MOST_RESULTS) best.pop();
 }
 
-function addTypos({ vocabulary, entries }: SearchIndex, tokens: Token[], best: Found[]): void {
-  const { alone, besideOthers } = FEWEST_LETTERS_FOR_A_TYPO;
-  for (const token of tokens) token.typos = typosOf(vocabulary, token.spellings, tokens.length === 1 ? alone : besideOthers);
-  for (const entry of entries) {
-    let open: Token | null = null;
-    let missing = 0;
-    for (const token of tokens) {
-      if (bestMatch(entry, token) !== NONE) continue;
-      open = token;
-      missing++;
+function entriesWith({ entries, entriesOfWord }: SearchIndex, words: Uint8Array): Entry[] {
+  const seen = new Uint8Array(entries.length);
+  const found: Entry[] = [];
+  for (let word = 0; word < words.length; word++) {
+    if (words[word] === 0) continue;
+    for (const position of entriesOfWord[word]!) {
+      if (seen[position] === 1) continue;
+      seen[position] = 1;
+      found.push(entries[position]!);
     }
-    if (open?.typos && missing === 1 && entry.words.some((word) => open.typos![word] === 1)) keep(best, { entry, group: TYPO });
+  }
+  return found;
+}
+
+function addTypos(index: SearchIndex, tokens: Token[], best: Found[]): void {
+  const { alone, besideOthers } = FEWEST_LETTERS_FOR_A_TYPO;
+  for (const token of tokens) {
+    token.typos = typosOf(index.vocabulary, token.spellings, tokens.length === 1 ? alone : besideOthers);
+    for (const entry of entriesWith(index, token.typos)) {
+      if (tokens.every((one) => (bestMatch(entry, one) === NONE) === (one === token))) keep(best, { entry, group: TYPO });
+    }
   }
 }
 
@@ -243,7 +275,7 @@ function boldIn(word: string, at: number, typed: string[]): Span {
 }
 
 function boldOf(entry: Entry, tokens: Token[]): Span[] {
-  const words = wordsIn(entry.name.toLowerCase());
+  const words = placedWordsIn(entry.name.toLowerCase());
   const taken = new Set<number>();
   const spans = tokens.map(({ spellings: typed, matches, typos }): Span => {
     let best = -1;
@@ -261,13 +293,14 @@ function boldOf(entry: Entry, tokens: Token[]): Span[] {
 }
 
 export function search(index: SearchIndex, text: string): Result[] {
-  const tokens = wordsIn(text.normalize("NFC").toLowerCase()).map(([word]): Token => {
+  const tokens = wordsIn(text.normalize("NFC").toLowerCase()).map((word): Token => {
     const typed = spellings(word);
     return { spellings: typed, matches: matchesOf(index.vocabulary, typed), typos: null };
   });
   if (tokens.length === 0) return [];
   const best: Found[] = [];
-  for (const entry of index.entries) {
+  const longest = tokens.reduce((a, b) => (b.spellings[0]!.length > a.spellings[0]!.length ? b : a));
+  for (const entry of entriesWith(index, longest.matches)) {
     const group = groupOf(entry, tokens);
     if (group !== null) keep(best, { entry, group });
   }

@@ -44,6 +44,10 @@
   appearance: none;
 }
 
+.search #gemeinde:focus-visible {
+  outline-offset: calc(-1 * var(--line));
+}
+
 .search #gemeinde::placeholder {
   color: var(--ink-soft);
   opacity: 1;
@@ -86,7 +90,7 @@
 .search .search-status {
   position: absolute;
   inset-inline: 0;
-  top: calc(100% + var(--focus-offset) + var(--focus-width));
+  top: calc(100% + var(--focus-width) - 2 * var(--line));
   margin: 0;
   border: var(--line) solid var(--control);
   background: var(--paper);
@@ -119,14 +123,15 @@
 }
 
 .search .search-name {
-  flex: 0 1 auto;
+  flex: none;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .search .search-where {
-  flex: 0 1000 auto;
-  min-width: 4rem;
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: auto;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -137,7 +142,7 @@
 
 @media (hover: hover) {
   .search .search-list [role="option"]:hover {
-    background: var(--lake);
+    background: color-mix(in srgb, var(--ink) 8%, var(--paper));
     text-decoration: none;
   }
 }

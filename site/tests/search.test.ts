@@ -70,6 +70,7 @@ test("a canton or a region at the end and each language of a name count as the f
   );
   assert.deepEqual(names(all, "wil"), ["Wil (TG)", "Wil TG", "Wilen"]);
   assert.deepEqual(names(index([[1, "Hof (Testtal)"], [2, "Hofen"]], [["Ort", 2, 9]]), "hof"), ["Hof (Testtal)", "Hofen"]);
+  assert.deepEqual(names(index([[1, "Ort Essaiberg"], [2, "Probe/Essaimont"]], [["Post", 1, 9]]), "essai"), ["Probe/Essaimont", "Ort Essaiberg"]);
   assert.deepEqual(names(all, "essai"), ["Probe/Essai", "Essaimont", "Essai Nord"]);
 });
 
@@ -112,6 +113,10 @@ test("a result says where it lies, so equal names can be told apart", () => {
   assert.deepEqual(where("testwil"), [["place", 1, null, "Testwil", "Kanton Thurgau"], ["stop", 1, 0, "Testwil", "Testwil"]]);
   assert.deepEqual(where("post"), [["stop", 1, 1, "Post", "Testwil"], ["stop", 2, 2, "Post", "Gleichwil"]]);
   assert.deepEqual(where("gleich"), [["place", 2, null, "Gleichwil", "Kanton Bern"]]);
+});
+
+test("a name stands once in the list, however many of its words match", () => {
+  assert.deepEqual(names(index([[1, "Testwil am Testberg"]]), "test"), ["Testwil am Testberg"]);
 });
 
 test("empty input and unknown names give nothing, and the list has a limit", () => {
