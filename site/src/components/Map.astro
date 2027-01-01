@@ -1,0 +1,125 @@
+---
+import { DAY_NAME, DAY_SHORT, DAY_TYPES } from "../lib/labels.ts";
+import { pictureSize } from "../lib/picture.ts";
+import { country } from "../lib/site.ts";
+import CountryList from "./CountryList.astro";
+import Icon from "./Icon.astro";
+import Locate from "./Locate.astro";
+import RegionBox from "./RegionBox.astro";
+import Search from "./Search.astro";
+import Sign from "./Sign.astro";
+
+const { map } = country;
+const { old, new: now } = map.timetables;
+const size = pictureSize(map.extent);
+const hours = Array.from({ length: 25 }, (_, hour) => hour);
+const shows = [
+  { value: "all", text: "Alle" },
+  { value: "gone", text: "Weg" },
+  { value: "new", text: "Neu" },
+];
+---
+
+<div class="map" data-map data-old={old.timetable_year} data-new={now.timetable_year}>
+  <section class="map-frame" aria-label="Karte">
+    <img
+      class="map-picture"
+      src="/karte.svg"
+      width={size.width}
+      height={size.height}
+      alt={`Karte der Schweiz, Montag bis Freitag: Minus in Orange, wo ${now.timetable_year} weniger Abfahrten sind als ${old.timetable_year}, Plus in Blau, wo es mehr sind.`}
+    />
+    <canvas class="map-canvas" tabindex="0" role="application" aria-label="Karte" aria-describedby="karte-hilfe" hidden></canvas>
+    <p id="karte-hilfe" class="hidden">Pfeiltasten verschieben die Karte, Plus und Minus zoomen. Eine Gemeinde wählen Sie mit der Suche. Alles, was die Karte zeigt, steht auch in der Liste.</p>
+  </section>
+  <div class="map-frames" aria-hidden="true"></div>
+  <div class="map-bar">
+    <div class="map-search">
+      <Search />
+    </div>
+    <nav class="path" aria-label="Gebiet" hidden>
+      <button type="button" data-back data-up hidden><Icon name="back" /></button>
+      <ol></ol>
+    </nav>
+    <form class="filters" aria-label="Filter">
+      <div class="strip">
+        <fieldset class="choice">
+          <legend class="hidden">Tag</legend>
+          {
+            DAY_TYPES.map((dayType, position) => (
+              <label title={DAY_NAME[dayType]}>
+                <input type="radio" name="tag" value={dayType} checked={position === 0} aria-label={DAY_NAME[dayType]} autocomplete="off" />
+                <span>{DAY_SHORT[dayType]}</span>
+              </label>
+            ))
+          }
+        </fieldset>
+        <button type="button" data-direct aria-pressed="false" hidden>Verbindungen ab hier</button>
+        <div class="place-filters" hidden>
+          <fieldset class="choice">
+            <legend class="hidden">Zeigen</legend>
+            {
+              shows.map(({ value, text }, position) => (
+                <label>
+                  <input type="radio" name="zeigen" value={value} checked={position === 0} autocomplete="off" />
+                  <span>{text}</span>
+                </label>
+              ))
+            }
+          </fieldset>
+          <button type="button" data-more aria-expanded="false" aria-controls="mehr-filter"><Icon name="filter" />Filter</button>
+        </div>
+        <button type="button" data-list aria-expanded="false" aria-controls="liste"><Icon name="list" />Liste</button>
+      </div>
+      <div id="mehr-filter" class="more-filters" hidden>
+        <button type="button" class="panel-back" data-back hidden><Icon name="back" /><span></span></button>
+        <h2 tabindex="-1">Filter</h2>
+        <select name="von" aria-label="Abfahrt von" autocomplete="off">{hours.slice(0, 24).map((value) => <option value={value}>von {value} Uhr</option>)}</select>
+        <select name="bis" aria-label="Abfahrt bis" autocomplete="off">{hours.slice(1).map((value) => <option value={value} selected={value === 24}>bis {value} Uhr</option>)}</select>
+        <select name="mit" aria-label="Verkehrsmittel" autocomplete="off"></select>
+        <select name="linie" aria-label="Linie" autocomplete="off"></select>
+        <button type="button" data-reset hidden>Zurücksetzen</button>
+      </div>
+    </form>
+    <p class="map-status" role="status"></p>
+  </div>
+  <p class="hidden place-announcement" role="status"></p>
+  <div class="stop-label" hidden></div>
+  <section id="liste" class="list-panel" aria-label="Liste">
+    <button type="button" class="panel-back" data-back hidden><Icon name="back" /><span></span></button>
+    <div class="own-stops" data-heading hidden>
+      <h2 tabindex="-1"></h2>
+      <div class="own-stops-list"></div>
+    </div>
+    <div class="direct" data-heading hidden>
+      <h2 id="ort" tabindex="-1"></h2>
+      <p class="place-sentence"></p>
+      <div class="place-list"></div>
+      <div class="place-uneven"></div>
+      <p class="small place-days"></p>
+    </div>
+    <CountryList />
+  </section>
+  <RegionBox />
+  <div class="map-edge">
+    <p class="legend legend-country">
+      <span><Sign kind="fewer" line /><Sign kind="fewer" />weniger</span> <span><Sign kind="more" line /><Sign kind="more" />mehr</span>
+      <span><Sign kind="same" line /><Sign kind="same" />gleich</span> <span class="legend-stops"><Sign kind="open" />nicht eingestuft</span>
+    </p>
+    <p class="legend legend-place">
+      <span><Sign kind="fewer" line />weniger</span> <span><Sign kind="more" line />mehr</span>
+      <span><Sign kind="same" line />gleich<span class="legend-open" hidden> oder unklar</span></span>
+    </p>
+    <p class="map-foot">Inoffizielle Vorschau · <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> · {map.boundaries.credit} · <a class="help" href="/hilfe/"><Icon name="help" />Hilfe</a></p>
+  </div>
+  <div class="map-buttons">
+    <button type="button" data-zoom="in" aria-label="Näher" title="Näher"><Icon name="plus" /></button>
+    <button type="button" data-zoom="out" aria-label="Weiter weg" title="Weiter weg"><Icon name="minus" /></button>
+    <button type="button" data-zoom="whole" aria-label="Ganze Schweiz" title="Ganze Schweiz"><Icon name="whole" /></button>
+    <Locate />
+  </div>
+</div>
+
+<script>
+  import "../scripts/map.ts";
+</script>

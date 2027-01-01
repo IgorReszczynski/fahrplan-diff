@@ -1,27 +1,18 @@
 ---
 import "../styles/tokens.css";
 import "../styles/site.css";
-import { date } from "../lib/format.ts";
-import { site } from "../lib/site.ts";
-import type { Source } from "../lib/types.ts";
+import { SHARE_SIZE } from "../lib/share-picture.ts";
+import { address } from "../lib/site.ts";
 
 interface Props {
   title: string;
   description: string;
-  sources?: Source[];
+  onlyMap?: boolean;
 }
 
-const { title, description, sources = site.index.sources } = Astro.props;
-const path = Astro.url.pathname;
-const links = [
-  { href: "/so-funktioniert-es/", text: "So funktioniert es" },
-  { href: "/quellen-und-grenzen/", text: "Quellen und Grenzen" },
-  { href: "/ueber-das-projekt/", text: "Über das Projekt und Datenschutz" },
-];
-const current = (href: string) => (href === path ? "page" : undefined);
+const { title, description, onlyMap = false } = Astro.props;
 const policy =
   "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
-const newest = site.comparisons.map(({ file }) => file.published_on).sort().at(-1);
 ---
 
 <!doctype html>
@@ -33,42 +24,40 @@ const newest = site.comparisons.map(({ file }) => file.published_on).sort().at(-
     <meta name="robots" content="noindex" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Fahrplan-Diff" />
+    <meta property="og:locale" content="de_CH" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta name="twitter:card" content="summary_large_image" />
+    {
+      address && (
+        <>
+          <meta property="og:url" content={new URL(Astro.url.pathname, address).href} />
+          <meta property="og:image" content={new URL("vorschau.png", address).href} />
+          <meta property="og:image:width" content={String(SHARE_SIZE.width)} />
+          <meta property="og:image:height" content={String(SHARE_SIZE.height)} />
+          <meta property="og:image:alt" content="Karte der Schweiz mit den Strecken, auf denen sich die Zahl der Fahrten ändert" />
+        </>
+      )
+    }
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/atkinson-hyperlegible-next-400.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/atkinson-hyperlegible-next-700.woff2" as="font" type="font/woff2" crossorigin />
+    <slot name="head" />
   </head>
-  <body>
-    <a class="skip" href="#inhalt">Zum Inhalt</a>
-    <header class="site-header">
-      <div class="wrap">
-        <p class="site-name">Fahrplan-Diff</p>
-        <nav aria-label="Seiten">
-          <a href="/" aria-current={current("/")}>Suche</a>
-          {links.slice(0, 2).map(({ href, text }) => <a class="wide-only" href={href} aria-current={current(href)}>{text}</a>)}
-        </nav>
-      </div>
-    </header>
-    <main id="inhalt" class="wrap" tabindex="-1">
+  <body class:list={[onlyMap && "only-map"]}>
+    {
+      !onlyMap && (
+        <header class="site-header">
+          <div class="wrap">
+            <a href="/">Zur Karte</a>
+          </div>
+        </header>
+      )
+    }
+    <main id="inhalt" class:list={[!onlyMap && "wrap"]} tabindex="-1">
       <slot />
     </main>
-    <footer class="site-footer">
-      <div class="wrap">
-        <div class="footer-text">
-          <p><strong>Vorschau, nicht veröffentlicht.</strong></p>
-          <p>{site.index.notice}</p>
-          {
-            sources.map(({ attribution, url, terms_url }) => (
-              <p>
-                <a href={url}>{attribution}</a>, <a href={terms_url}>Nutzungsbedingungen</a>
-              </p>
-            ))
-          }
-          <p>Datenstand {site.index.data_version}{newest && `, erstellt am`} {newest && <span class="unbroken">{date(newest)}</span>}.</p>
-        </div>
-        <nav aria-label="Über diese Website">
-          {links.map(({ href, text }) => <a href={href} aria-current={current(href)}>{text}</a>)}
-        </nav>
-      </div>
-    </footer>
   </body>
 </html>

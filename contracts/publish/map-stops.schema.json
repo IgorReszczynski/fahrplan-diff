@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:publish:map-stops:1",
+  "description": "The stops of one canton for the map, stops/{canton}.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "stops"
+  ],
+  "properties": {
+    "stops": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stop"
+      }
+    }
+  },
+  "$defs": {
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Place of the stop in the columns of stops.json."
+    },
+    "departures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "weekday",
+        "saturday",
+        "sunday"
+      ],
+      "description": "Departures on a normal day: the median over all days of the type in the timetable year. Trips of one line name that leave at the same time and call at the same following stops at the same times are one departure. On-demand services, cable cars, funiculars and lines with intervals instead of times are not in the number.",
+      "properties": {
+        "weekday": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "saturday": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sunday": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "metres": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Straight distance between the nearest two platforms at which the line can be boarded, the platform of the old year at the stop that loses departures and the platform of the new year at the stop that gains them. It is not the distance between the two points on the map: a point is the mean of all platforms of a stop, weighted by calls. The distances in moved and nearby and in the rows of moved in places/{bfs_nr}.json and arrivals/{bfs_nr}.json are measured this way."
+    },
+    "partner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "i",
+        "metres",
+        "weekday",
+        "saturday",
+        "sunday"
+      ],
+      "description": "Another stop and the number of departures of the line that moved between it and this stop.",
+      "properties": {
+        "i": {
+          "$ref": "#/$defs/index"
+        },
+        "metres": {
+          "$ref": "#/$defs/metres"
+        },
+        "weekday": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "saturday": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sunday": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "operator",
+        "old",
+        "new"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name_old": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operator_old": {
+          "type": "string",
+          "minLength": 1
+        },
+        "old": {
+          "$ref": "#/$defs/departures"
+        },
+        "new": {
+          "$ref": "#/$defs/departures"
+        },
+        "uncertain": {
+          "const": true
+        },
+        "incomplete": {
+          "enum": [
+            "old",
+            "new"
+          ]
+        },
+        "passes": {
+          "const": true
+        },
+        "also_here": {
+          "const": true
+        },
+        "moved_to": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/partner"
+          }
+        },
+        "moved_from": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/partner"
+          }
+        },
+        "nearby": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "description": "Stops at which the line gains departures while it loses some here, mentioned and not subtracted: index, metres, gain on a weekday, a Saturday and a Sunday.",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/index"
+              },
+              {
+                "$ref": "#/$defs/metres"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "items": false,
+            "minItems": 5
+          }
+        }
+      }
+    },
+    "not_compared": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "old",
+        "new"
+      ],
+      "description": "Departures of a mode that are not counted in either year, because the file gives intervals or lists them differently in the two years. old and new say whether the file has such departures here. A stop with this entry has departures even when its numbers are 0.",
+      "properties": {
+        "mode": {
+          "enum": [
+            "bus",
+            "cable",
+            "other",
+            "rail",
+            "ship",
+            "tram"
+          ]
+        },
+        "old": {
+          "type": "boolean"
+        },
+        "new": {
+          "type": "boolean"
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "old": {
+              "const": true
+            }
+          }
+        },
+        {
+          "properties": {
+            "new": {
+              "const": true
+            }
+          }
+        }
+      ]
+    },
+    "on_demand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "operator",
+        "old",
+        "new"
+      ],
+      "description": "A line that runs only when it is ordered. Its possible departures on a normal day are in no other number. null: the line does not call here in that year.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "old": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/departures"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "new": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/departures"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "i",
+        "stop_number",
+        "name",
+        "lines"
+      ],
+      "properties": {
+        "i": {
+          "$ref": "#/$defs/index"
+        },
+        "stop_number": {
+          "type": "integer",
+          "minimum": 8500000,
+          "maximum": 8599999
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name_old": {
+          "type": "string",
+          "minLength": 1
+        },
+        "year": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "Mean departures of the old and the new year where the departures are uneven over the year.",
+          "properties": {
+            "weekday": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "saturday": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "sunday": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "lines_differ": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "weekday",
+              "saturday",
+              "sunday"
+            ]
+          }
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "not_compared": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/not_compared"
+          }
+        },
+        "on_demand": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/on_demand"
+          }
+        }
+      }
+    }
+  }
+}

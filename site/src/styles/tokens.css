@@ -60,13 +60,14 @@
   --paper: #ffffff;
   --ink: #1b1b1f;
   --ink-soft: #5b5f66;
-  --old-area: #6f93ab;
-  --old-text: #3f6780;
-  --new: #4a1942;
+  --old: #e35205;
+  --old-text: #c2410c;
+  --new: #174ea6;
+  --stop: #868c96;
   --seam: #1b1b1f;
-  --hatch: #5b5f66;
   --rule: #c9cdd2;
   --control: #73777f;
+  --lake: #dfe9f2;
 
   --font: "Atkinson Hyperlegible Next", "Substitute Verdana", "Substitute Roboto", sans-serif;
   --regular: 400;
@@ -78,13 +79,9 @@
   --text-xl: 1.375rem;
   --text-name: 1.375rem;
   --text-statement: 1.75rem;
-  --text-figure: 2.5rem;
-  --text-figure-long: 2rem;
-  --text-figure-mini: 0.875rem;
 
   --leading-text: 1.5;
   --leading-tight: 1.2;
-  --leading-figure: 1;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -100,12 +97,15 @@
   --measure: 38rem;
   --measure-text: 34rem;
   --block-gap: var(--space-12);
-  --column-gap: 2.5rem;
   --seam-gap: 0.5rem;
 
   --line: 1px;
-  --line-strong: 3px;
-  --radius: 0;
+  --round: 0.75rem;
+  --round-inner: 0.5rem;
+  --float: 0 1px 6px rgb(27 27 31 / 28%);
+  --pointed: #eef1f5;
+  --pressed: #dde2e9;
+  --move: 150ms;
   --target: 2.75rem;
   --target-inline: 1.5rem;
 
@@ -115,9 +115,6 @@
 
   --seam-width: 1px;
   --mark-thickness: 2px;
-  --day-width: 312px;
-  --mini-width: 104px;
-  --mini-gap: 8px;
 }
 
 @media (min-width: 66.5em) {
@@ -142,27 +139,25 @@
     --text-xl: 13pt;
     --text-name: 11pt;
     --text-statement: 20pt;
-    --text-figure: 20pt;
-    --text-figure-long: 16pt;
     --page-margin: 0;
     --page-width: 182mm;
     --measure-text: 44rem;
     --block-gap: 7mm;
-    --column-gap: 4mm;
-    --text-figure-mini: 7.5pt;
-    --day-width: 58mm;
-    --mini-width: 26mm;
-    --mini-gap: 2mm;
   }
 }
 
 @media (forced-colors: active) {
   :root {
+    --paper: Canvas;
+    --ink: CanvasText;
+    --rule: color-mix(in srgb, CanvasText 45%, Canvas);
+    --lake: color-mix(in srgb, CanvasText 18%, Canvas);
     --ink-soft: CanvasText;
-    --old-area: GrayText;
+    --old: LinkText;
+    --old-text: LinkText;
     --new: CanvasText;
+    --stop: GrayText;
     --seam: CanvasText;
-    --hatch: CanvasText;
   }
 }
 

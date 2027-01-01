@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:site:map-borders:1",
+  "type": "object",
+  "required": ["type", "arcs", "objects"],
+  "properties": {
+    "type": {"const": "Topology"},
+    "transform": {
+      "type": "object",
+      "required": ["scale", "translate"],
+      "properties": {"scale": {"$ref": "#/$defs/position"}, "translate": {"$ref": "#/$defs/position"}}
+    },
+    "arcs": {"type": "array", "items": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/position"}}},
+    "objects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["municipalities", "cantons", "lakes"],
+      "properties": {
+        "municipalities": {"$ref": "#/$defs/collection"},
+        "cantons": {"$ref": "#/$defs/collection"},
+        "lakes": {"$ref": "#/$defs/collection"}
+      }
+    }
+  },
+  "$defs": {
+    "position": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+    "ring": {"type": "array", "minItems": 1, "items": {"type": "integer"}},
+    "collection": {
+      "type": "object",
+      "required": ["type", "geometries"],
+      "properties": {
+        "type": {"const": "GeometryCollection"},
+        "geometries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "arcs"],
+            "properties": {"type": {"enum": ["Polygon", "MultiPolygon"]}, "id": {"type": ["integer", "string"]}},
+            "if": {"properties": {"type": {"const": "Polygon"}}},
+            "then": {"properties": {"arcs": {"type": "array", "items": {"$ref": "#/$defs/ring"}}}},
+            "else": {"properties": {"arcs": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/ring"}}}}}
+          }
+        }
+      }
+    }
+  }
+}

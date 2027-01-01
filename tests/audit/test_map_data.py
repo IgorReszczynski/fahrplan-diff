@@ -316,14 +316,50 @@ def test_a_gain_takes_the_departures_of_one_lost_stop_only(make):
     assert "nearby" not in result.line(A1, "5")
 
 
-def test_cable_cars_and_lines_with_intervals_are_left_out_in_both_years(make):
+def test_cable_cars_and_lines_with_intervals_are_named_and_not_compared(make):
     cable = [{**one, "type": 1300} for one in rides("7", (8, 9), [A1, B1])]
     old = cable + rides("8", (8, 9, 10), [A2, B1]) + rides("5", (8,), [A3, B1])
     new = rides("8", (8,), [A2, B1]) + rides("5", (8,), [A3, B1])
     result = make(old, new, interval=[f"t{len(QUIET)}"])
-    assert A1 not in result.listed and A2 not in result.listed
+    assert result.listed[A1]["not_compared"] == [{"mode": "cable", "old": True, "new": False}]
+    assert result.listed[A2]["not_compared"] == [{"mode": "bus", "old": True, "new": True}]
+    assert "not_compared" not in result.listed[A3]
+    assert [result.normal(stop) for stop in (A1, A2, A3)] == [(0, 0, 0), (0, 0, 0), (1, 1, 0)]
+    assert [result.stops["not_compared"][result.listed[stop]["i"]] for stop in (A1, A2, A3)] == [1, 1, 0]
+    assert (result.municipality(1)["not_compared"], result.municipality(4)["not_compared"], result.map["not_compared"]) == (2, 0, 2)
+    assert result.map["no_normal_day"] == {"weekday": 2, "saturday": 3, "sunday": 3}
     assert result.counts(1) == (0, 0)
     assert [line["name"] for line in Place(result, 1).document["lines"]] == ["5"]
+
+
+def test_a_bus_on_demand_is_listed_and_in_no_number(make):
+    def on_demand(starts):
+        return [{**one, "type": 715} for start in starts for one in (trip("70", "workday", start, [A1, B1]), trip("71", "workday", start, [A2, B1]))]
+
+    bus = rides("5", (8,), [A1, B1])
+    result = make(bus + on_demand([8]), bus + on_demand([8, 9, 10])[:-1])
+    one, two, three, none = ({"weekday": n, "saturday": 0, "sunday": 0} for n in (1, 2, 3, 0))
+    assert result.listed[A1]["on_demand"] == [{"name": "70", "operator": "Bus AG", "old": one, "new": three}]
+    assert result.listed[A2]["on_demand"] == [{"name": "71", "operator": "Bus AG", "old": one, "new": two}]
+    assert (result.normal(A1), result.normal(A2), result.counts(1)) == ((1, 1, 0), (0, 0, 0), (0, 0))
+    assert [line["name"] for line in result.listed[A1]["lines"]] == ["5"] and result.listed[A2]["lines"] == []
+    assert (result.municipality(1)["on_demand"], result.map["on_demand"]) == (2, 2)
+    assert {row["line"] for row in arrivals(result, 2)} == {"5"}
+    assert [line["name"] for line in Place(result, 1).document["lines"]] == ["5"]
+
+
+def test_a_ride_ends_where_the_bus_goes_on_as_a_bus_on_demand(make):
+    trips = [trip("5", "workday", 8, [A1, B1]), {**trip("70", "workday", 8.25, [B1, C1]), "type": 715}, trip("6", "workday", 8.5, [C1, D1])]
+    result = make(trips, trips, links={"final2027": [(0, 1), (1, 2)]})
+    assert [(row["calls"], "linked_from" in row) for row in Place(result, 1).patterns()] == [([A1, B1], False)]
+    assert [row["calls"] for row in arrivals(result, 4) if row["line"] == "6"] == [[C1, D1]]
+
+
+def test_a_stop_file_that_breaks_its_contract_stops_the_run(make, monkeypatch):
+    kept = map_data.left_out
+    monkeypatch.setattr(map_data, "left_out", lambda *arguments: {**kept(*arguments), "not_compared": {D1: [{"mode": "cable"}]}})
+    with pytest.raises(SystemExit, match="does not follow its contract"):
+        make([], [])
 
 
 def test_a_stop_that_differs_from_the_municipality_page_stops_the_run(make, tmp_path):
@@ -393,6 +429,71 @@ def test_copies_of_a_trip_on_the_same_date_are_one_departure(make):
     result = make(line, line)
     assert result.normal(A1) == (1, 1, 0)
     assert Place(result, 1).patterns()[0]["departures"]["weekday"] == [485]
+
+
+def departures(patterns):
+    return sorted(minute for row in patterns for minute in row["departures"]["weekday"])
+
+
+@pytest.mark.parametrize("other", [{"name": "5"}, {"name": "5", "operator": "2"}])
+def test_a_trip_under_a_second_route_or_operator_is_one_departure(make, other):
+    once = rides("5", (8,), [A1, B1, C1])
+    result = make(once, once + [{**trip("5x", "workday", 8, [A1, B1, C1]), **other}])
+    assert [result.normal(stop) for stop in (A1, B1)] == [(1, 1, 0)] * 2
+    assert departures(Place(result, 1).patterns()) == [485]
+    assert departures(row for row in arrivals(result, 3) if row["line"] == "5") == [485]
+    assert result.counts(1) == (0, 0)
+
+
+def test_two_trips_that_share_only_the_end_of_their_way_are_one_departure_there(make):
+    both = [trip("5", "workday", 8, [A1, B1, C1, C2]), trip("5", "workday", 8, [A3, B1, C1, C2])]
+    result = make(both, both)
+    assert [result.normal(stop)[1] for stop in (A1, A3, B1, C1)] == [1, 1, 1, 1]
+    assert departures(Place(result, 1).patterns()) == [485, 485]
+    assert departures(Place(result, 2).patterns()) == [490]
+    found = [row for row in arrivals(result, 3) if row["line"] == "5"]
+    assert sorted((row["calls"][0], row.get("no_board")) for row in found) == [(A1, None), (A3, [1, 2])]
+
+
+def test_a_shorter_copy_that_begins_later_in_the_municipality_is_no_second_ride(make):
+    both = [trip("5", "workday", 8, [A1, A2, A3, B1]), {**trip("5", "workday", 8, [A3, B1]), "start": 8 * 3600 + 600}]
+    result = make(both, both)
+    assert result.normal(A3) == (1, 1, 0)
+    assert [(row["calls"], row["departures"]["weekday"]) for row in Place(result, 1).patterns()] == [([A1, A2, A3, B1], [485])]
+
+
+def test_two_trips_that_meet_inside_the_municipality_can_be_boarded_once_from_there(make):
+    both = [trip("5", "workday", 8, [A1, A3, B1]), trip("5", "workday", 8, [A2, A3, B1])]
+    result = make(both, both)
+    assert result.normal(A3) == (1, 1, 0)
+    assert sorted((row["calls"], row["board"]) for row in Place(result, 1).patterns()) == [([A1, A3, B1], [0, 1]), ([A2, A3, B1], [0])]
+
+
+@pytest.mark.parametrize("line, calls, start", [("6", [A1, B1], 8), ("5", [A1, B2], 8), ("5", [A1, B1, C1], 8), ("5", [A1, B1], 8.05)])
+def test_another_name_way_or_time_is_another_departure(make, line, calls, start):
+    both = [trip("5", "workday", 8, [A1, B1]), trip(line, "workday", start, calls)]
+    assert make(both, both).normal(A1) == (2, 2, 0)
+
+
+def test_two_copies_that_can_be_boarded_at_different_stops_are_one_trip_with_both(make):
+    both = [trip("5", "workday", 8, [A1, A3, B1], no_entry=[A3]), trip("5", "workday", 8, [A1, A3, B1], no_entry=[A1])]
+    result = make(both, both)
+    assert [result.normal(stop) for stop in (A1, A3)] == [(1, 1, 0)] * 2
+    assert [(row["calls"], row["board"]) for row in Place(result, 1).patterns()] == [([A1, A3, B1], [0, 1])]
+
+
+def test_a_copy_on_some_of_the_dates_gives_no_right_for_the_others(make):
+    both = [trip("5", "workday", 8, [A1, A3, B1], no_entry=[A3]), trip("5", "until_march", 8, [A1, A3, B1])]
+    result = make(both, both)
+    assert result.normal(A3) == (0, 0, 0)
+    assert "with a copy on some of the dates only and kept apart 1" in result.output
+
+
+def test_a_trip_linked_to_two_copies_goes_on_once(make):
+    trips = [trip("5", "workday", 8, [A1, B1]), trip("6", "workday", 8.25, [B1, C1]), trip("6", "workday", 8.25, [B1, C1])]
+    result = make(trips, trips, links={"final2027": [(0, 1), (0, 2)]})
+    assert departures(Place(result, 1).patterns(line="5")) == [485]
+    assert departures(row for row in arrivals(result, 3) if row["line"] == "6" and row["calls"][0] == A1) == [485]
 
 
 def test_a_journey_over_a_link_goes_on_and_ends_where_the_vehicle_comes_back(make):

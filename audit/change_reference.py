@@ -13,6 +13,7 @@ DAY = 86400
 DAY_BEGINS = 4 * 3600 + 29 * 60
 STANDARD_S = 120
 CABLE_TYPES = "route_type BETWEEN 1300 AND 1499 OR route_type IN (6, 7)"
+ON_DEMAND = 715
 FEEDS = {"old": ("final2026", "GTFS_FP2026_20251210.zip"), "new": ("final2027", "GTFS_FP2027_20261210.zip")}
 
 
@@ -48,7 +49,7 @@ def load_day(con, base, date):
     con.execute(
         f"""
         CREATE OR REPLACE TABLE running AS
-        SELECT trip_id, ahead FROM '{base}/trips.parquet' JOIN '{base}/routes.parquet' USING (route_id) JOIN runs USING (service_id) WHERE NOT ({CABLE_TYPES})
+        SELECT trip_id, ahead FROM '{base}/trips.parquet' JOIN '{base}/routes.parquet' USING (route_id) JOIN runs USING (service_id) WHERE NOT ({CABLE_TYPES}) AND route_type <> {ON_DEMAND}
         """
     )
     con.execute(

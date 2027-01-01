@@ -1,0 +1,175 @@
+.search {
+  width: min(22.5rem, 100%);
+  max-width: none;
+}
+
+.search .search-box {
+  position: relative;
+  z-index: 2;
+}
+
+.search .search-box > .icon {
+  position: absolute;
+  top: calc(50% - 0.625rem);
+  left: 0.875rem;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+.search #gemeinde {
+  display: block;
+  width: 100%;
+  height: 3rem;
+  padding: 0 2.75rem;
+  border: var(--line) solid var(--control);
+  border-radius: var(--round);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-m);
+  text-overflow: ellipsis;
+  appearance: none;
+}
+
+.search #gemeinde:focus-visible {
+  outline-offset: calc(-1 * var(--line));
+}
+
+.search #gemeinde::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.search .search-clear {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.search .search-clear[hidden] {
+  display: none;
+}
+
+.search .search-clear:hover {
+  color: var(--ink);
+}
+
+.search .search-clear:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.search .search-list,
+.search .search-status {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + var(--space-2));
+  margin: 0;
+  border: var(--line) solid transparent;
+  border-radius: var(--round);
+  background: var(--paper);
+  box-shadow: var(--float);
+}
+
+.search .search-list {
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.search .search-status {
+  padding: 0.625rem 0.75rem 0.625rem 2.75rem;
+}
+
+.search .search-list [role="option"] {
+  display: flex;
+  align-items: center;
+  column-gap: 0.75rem;
+  min-height: var(--target);
+  padding: 0 0.75rem 0 0.625rem;
+  border-radius: var(--round-inner);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.search .search-sign {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--ink-soft);
+}
+
+.search .search-name {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search .search-where {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  font-size: var(--text-s);
+  color: var(--ink-soft);
+}
+
+@media (hover: hover) {
+  .search .search-list [role="option"]:hover {
+    background: var(--pointed);
+    text-decoration: none;
+  }
+}
+
+.search .search-list [aria-selected="true"],
+.search .search-list [aria-selected="true"]:hover,
+.search .search-list [aria-selected="true"] :is(.search-sign, .search-where) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+@media (max-width: 40em) {
+  .search {
+    width: 100%;
+  }
+}
+
+@media (scripting: none) {
+  .search {
+    display: none;
+  }
+}
+
+@media print {
+  .search {
+    display: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .search .search-list [aria-selected="true"],
+  .search .search-list [aria-selected="true"]:hover,
+  .search .search-list [aria-selected="true"] :is(.search-sign, .search-where) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

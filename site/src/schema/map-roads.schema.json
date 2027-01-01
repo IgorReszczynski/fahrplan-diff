@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:site:map-roads:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "main",
+    "small"
+  ],
+  "properties": {
+    "main": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    },
+    "small": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    }
+  },
+  "$defs": {
+    "line": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "integer"
+      }
+    }
+  }
+}

@@ -74,3 +74,8 @@ def test_a_ride_over_a_link_is_direct(calculate):
     result = calculate(trips, trips, links=[("t0", "t1")], changes=[(B1, B1, 3600)])
     assert result["old"]["direct"] == 0
     assert result["new"] == {"count": 1, "direct": 1, "shortest_min": 20, "first": "08:05", "last": "08:05"}
+
+
+def test_a_bus_on_demand_is_no_connection(calculate):
+    result = calculate([DIRECT], [DIRECT, {**trip("70", "workday", 9, [A1, C1]), "type": 715}])
+    assert result["new"] == result["old"]

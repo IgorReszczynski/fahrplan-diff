@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fahrplan-diff:site:map-network:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "first",
+    "sections"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "first": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sections": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "kind",
+        "straight",
+        "old",
+        "new",
+        "uneven"
+      ],
+      "properties": {
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "kind": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "rail",
+              "tram",
+              "bus",
+              "boat",
+              "cable"
+            ]
+          }
+        },
+        "straight": {
+          "type": "array",
+          "items": {
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "old": {
+          "$ref": "#/$defs/counts"
+        },
+        "new": {
+          "$ref": "#/$defs/counts"
+        },
+        "uneven": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "weekday",
+            "saturday",
+            "sunday"
+          ],
+          "properties": {
+            "weekday": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  0,
+                  1
+                ]
+              }
+            },
+            "saturday": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  0,
+                  1
+                ]
+              }
+            },
+            "sunday": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "line": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "integer"
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "weekday",
+        "saturday",
+        "sunday"
+      ],
+      "properties": {
+        "weekday": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "saturday": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "sunday": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

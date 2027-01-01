@@ -123,6 +123,14 @@ def test_trips_of_two_lines_on_one_track_are_one_line(make):
     assert not any(section["straight"] for section in rail) and "1: all " in result.output
 
 
+def test_a_trip_under_two_routes_runs_once_on_its_track_and_a_bus_on_demand_not_at_all(make):
+    once = ride("1", RAIL, [A1, B1])
+    twice = once + [{**one, "name": "1"} for one in ride("1x", RAIL, [A1, B1])]
+    result = make(once, twice + ride("70", 715, [A1, B1]), railway=[TRACK], road=[ROAD])
+    assert [section["weekday"] for section in result.link(A1, B1, "rail")] == [(1, 1)]
+    assert {row[2] for row in result.links if result.index[A1] in row[:2]} == {"rail"}
+
+
 def test_a_section_has_the_normal_day_of_all_its_trips(make):
     halves = ride("1", RAIL, [A1, A3, B1], service="spring") + ride("1", RAIL, [A1, B1], service="autumn")
     result = make(halves, halves, railway=[TRACK])
