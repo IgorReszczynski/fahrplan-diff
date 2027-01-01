@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DAY_TYPES } from "../src/lib/labels.ts";
 import type { MapFile, StopColumns } from "../src/lib/map-types.ts";
+import { leftOutTexts } from "../src/lib/left-out.ts";
 import { changesOn, countsByMunicipality } from "../src/lib/marks.ts";
 import { COUNTRY, average, difference, findRegions, gapText, isLeftOut, largest, leftOutLines, membersOf, regionName, share, stopNumbers, stopsInBar, summarise, type Region } from "../src/lib/regions.ts";
 import type { DayType } from "../src/lib/types.ts";
@@ -87,6 +88,17 @@ test("a stop with a cable car or a bus on demand only is counted in a line of it
   const state = (at: number, dayType: DayType = "weekday") => stopNumbers(stops, changesOn(stops, dayType), dayType, at).state;
   const { cable, onDemand, mixed: both } = LEFT_OUT_STOPS;
   assert.deepEqual([state(cable), state(onDemand), state(both), state(both, "sunday"), state(index("Gleichwil, Ende"), "sunday")], ["not_compared", "on_demand", "sure", "not_compared", "silent"]);
+});
+
+test("what is not counted at a stop is named with its mode or its line, and with the year if only one has it", () => {
+  const trips = { weekday: 3, saturday: 0, sunday: 0 };
+  const stop = { i: 0, stop_number: 1, name: "Probe", lines: [] };
+  assert.deepEqual(leftOutTexts({ ...stop, not_compared: [{ mode: "bus", old: true, new: true }, { mode: "other", old: true, new: false }], on_demand: [{ name: "700", operator: "Erfunden AG", old: null, new: trips }] }, [2026, 2027]), [
+    "Bus, noch nicht verglichen",
+    "Anderes Verkehrsmittel, noch nicht verglichen, nur 2026",
+    "Rufbus 700, auf Bestellung, nicht mitgezählt, nur 2027",
+  ]);
+  assert.deepEqual(leftOutTexts(stop, [2026, 2027]), []);
 });
 
 test("both averages divide by the same stops, so a closed stop does not raise the new one", () => {
