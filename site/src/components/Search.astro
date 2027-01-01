@@ -1,29 +1,36 @@
 ---
-import { site } from "../lib/site.ts";
-import type { FormerName } from "../lib/search.ts";
-
-const former = site.municipalities.flatMap(({ entry }) =>
-  entry.former.filter(({ name }) => name !== entry.name).map(({ name, relation }): FormerName => ({ name, number: entry.bfs_nr, split: relation === "split_into" })),
-);
+import "../styles/search.css";
 ---
 
-<div class="search" data-search data-former={JSON.stringify(former)}>
-  <label for="gemeinde">Gemeinde oder Haltestelle</label>
+<div class="search" data-search role="search">
+  <label class="hidden" for="gemeinde">Ort oder Haltestelle suchen</label>
   <div class="search-box">
+    <svg class="search-lens" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75"></circle><path d="m12.75 12.75 5 5"></path></svg>
     <input
       id="gemeinde"
       type="text"
       role="combobox"
+      placeholder="Ort oder Haltestelle"
       autocomplete="off"
       autocapitalize="words"
+      autocorrect="off"
       spellcheck="false"
+      enterkeyhint="search"
       aria-autocomplete="list"
       aria-expanded="false"
       aria-controls="vorschlaege"
     />
-    <ul id="vorschlaege" role="listbox" aria-label="Vorschläge" hidden></ul>
+    <button class="search-clear" type="button" aria-label="Suche leeren" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"></path></svg>
+    </button>
+    <ul id="vorschlaege" class="search-list" role="listbox" aria-label="Orte und Haltestellen" hidden></ul>
+    <p class="search-status" hidden></p>
   </div>
-  <div class="search-status" role="status"></div>
+  <p class="search-count hidden" role="status"></p>
+  <svg class="hidden" aria-hidden="true">
+    <symbol id="zeichen-place" viewBox="0 0 16 16"><path d="m2 5.5 4.5-3 3.5 1.5 3.5-1 .5 6-3 4.5-5 .5-4-4z"></path></symbol>
+    <symbol id="zeichen-stop" viewBox="0 0 16 16"><path d="M8 .5v15"></path><circle class="full" cx="8" cy="8" r="3.25"></circle></symbol>
+  </svg>
 </div>
 
 <script>
