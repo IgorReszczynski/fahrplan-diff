@@ -5,6 +5,7 @@ import type { Canton, CoverageStatus, DayType, EventType, Line, Reason } from ".
 export const DAY_TYPES: DayType[] = ["weekday", "saturday", "sunday"];
 
 export const DAY_NAME: Record<DayType, string> = { weekday: "Montag bis Freitag", saturday: "Samstag", sunday: "Sonntag" };
+export const DAY_SHORT: Record<DayType, string> = { weekday: "Mo–Fr", saturday: "Sa", sunday: "So" };
 export const ON_DAY: Record<DayType, string> = { weekday: "von Montag bis Freitag", saturday: "am Samstag", sunday: "am Sonntag" };
 
 export const CANTON: Record<Canton, string> = {

@@ -32,10 +32,12 @@ A wrong address shows one sentence and a link to the map. Later: comment draft (
 
 === What lies on the map
 
-Decided by the owner on 1 January 2027 after the first look: too much text, and the map was a small part of the page. *Only the map, a search field and filters.* No sentence, no list, no column at the side.
+Decided by the owner on 1 January 2027 after the first look: too much text, and the map was a small part of the page. *Only the map, a search field, filters and one box with the numbers of what one sees.* No sentences, no long list.
 
 * *The map* fills the window edge to edge. The mouse wheel zooms at the pointer, two fingers zoom, dragging moves. The page does not scroll.
 * *Search field,* top left, one line. Words and behaviour: <<search>>.
+* *Colours on the map,* decided on 1 January 2027, because blue-grey and plum ran into each other: fewer and gone is orange `#D9480F`, more and new is blue `#1560D4`, stops without a change are light grey `#A9AFB8`, lakes `#DFE9F2`. Orange and blue stay apart with red-green colour blindness, and ring and disc carry the meaning without colour. Everything else on the map is grey or black.
+* *The map scales.* It always fills the window, also when its size changes, and marks grow a little while zooming in.
 * *Filters,* one row of small controls beside or under the search field. Without a place only the day type. With a place also "Alle", "Weg", "Neu", time, stop, means of transport, line. The name of the place stands in the search field, with an x that leads back to the whole country.
 * *Key,* one small line in the corner: ring "weniger", disc "mehr", no sentence. With a place: "weg", "neu", "bleibt". About 12 px type.
 * *Plus, minus and whole country:* small buttons, bottom right.
@@ -54,6 +56,56 @@ Decided by the owner on 1 January 2027 after the first look: too much text, and 
 * The arrow keys, Enter, Escape and a click work as in any search field. "/" jumps into it.
 * Moving over a result shows on the map where it lies, before it is chosen.
 * Nothing is stored, so there are no recent searches.
+
+[#network]
+=== A network instead of loose dots
+
+Decided by the owner on 1 January 2027: dots alone do not make sense, lines end in nothing, and the connections of one station are chaotic.
+
+* *Trains run on the tracks, buses on the roads.* Two stops that follow each other are joined along the railway or the road of swissTLMRegio, not by a straight line. Where no plausible way is found, the line is straight and dashed thin.
+* *One line per track or road.* All trips over the same section are added up. The width is the number of trips a day, the colour is the change: orange fewer, blue more, grey the same. Ten S-Bahn lines on one track are one line, not ten.
+* *Railways without any trip* are drawn as a hairline, so that the network never stops in the middle of nowhere.
+* *What is visible depends on the zoom.* Country: railways, larger lakes, names of large towns, no dots. Canton: buses as well, stations as dots. Municipality: every stop, roads as a pale background, names of stops.
+* The way between two stops is computed, not delivered by the timetable. The help page says so.
+
+[#levels]
+=== Country, canton, municipality, station
+
+* A click goes one level deeper, and *only the chosen region stays*: Zürich fills the window, everything outside its border is blank paper with a hint of the lakes and the railways leading out. No other region can be clicked by accident.
+* The path is always visible under the search field and every part can be clicked: "Schweiz › Zürich (Kanton) › Zürich". The x beside the name is a real button, at least 44 px, dark on white.
+* *Municipality:* its own map with its changes. The button "Verbindungen ab hier" greys out the rest of the country and shows where one gets directly.
+* *Station:* only its own lines, on the network, with the card of <<station>>. Only the ends of the lines and the stops that change carry a name.
+
+[#box]
+=== The box
+
+One box at the right edge, about 300 px wide, closable. It tells what the map shows, for the level one is on.
+
+* *Large:* departures a day, old and new, and the change in percent. Percent is allowed here, because regions of different size are compared.
+* *One bar:* how many stops have fewer, the same, more, and how many are not classified.
+* *Average per stop,* old and new, and beside it the value for all of Switzerland as a measure.
+* *The three largest losses and the three largest gains* in the region. A click goes there.
+* Below the numbers only labels, no sentences. If a region has known gaps in the files, one short line says so.
+
+[#compare]
+=== Compare regions
+
+The button "Vergleichen" in the box. A second and a third region can be searched or clicked. The box then has one column per region with the same rows, and Switzerland as the last column. The bars have the same scale. The map shows the regions next to each other, each in its own frame. Cantons, municipalities and mixed pairs are possible. No list of the best or worst regions.
+
+[#station]
+=== When a station is clicked
+
+Decided by the owner on 1 January 2027: a click on a station shows what it loses, and all ways of getting there.
+
+A small card opens at the station. It closes with x, Escape or a click beside it. It has numbers and line signs, no sentences.
+
+* *First line:* name, departures a day old and new on the seam, and the difference.
+* *Without a chosen place:* the lines that stop there, each with old and new. One button "Von hier" chooses the station as the start.
+* *With a chosen place:* the ways from there to this station, the best first. A way is a row: the signs of its lines in order, the station where one changes, the shortest journey time, how many times a day old and new. The way is drawn on the map while the row is pointed at. A click on the row opens the departure times of both years.
+* *Direct ways first, then ways with one change.* Until the data for changes is there, the card shows direct ways only and says "nur direkt". If nothing goes directly: "nicht direkt".
+* *A way with a change counts* only if no other way leaves later and arrives earlier or at the same time. Otherwise a detour would count as a connection. The time to change comes from the timetable file, no value is made up.
+* Both parts of a way run on the same date. So all municipalities need the same two dates, if the measurement shows that this is possible.
+* The filters apply here too.
 
 == Municipality page
 
@@ -343,7 +395,7 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 * *Both dates lie in the same season.* They are chosen as a pair, at most 21 days apart in the year, the limit of ADR 0004. Chosen one by one, they lay more than 60 days apart on weekdays in 127 of 2,069 municipalities, so a summer boat looked new and a ski bus looked gone.
 * A destination that is missing on the chosen date, but is reached directly from the place on at least half as many dates of that year as in the other year, is not called gone. It belongs to "nicht vergleichbar" with the words "an anderen Tagen direkt erreichbar". The same holds for new ones.
 * A connection that runs only in another season than the chosen dates is not shown. The page says so: "Gezeigt ist ein normaler Tag. Saisonale Fahrten können fehlen."
-* Only connections without a change. The page says so above the list: "Verbindungen mit Umsteigen sind nicht enthalten." A search with changes needs walking times and transfer times and comes later.
+* Only connections without a change. The page says so above the list: "Verbindungen mit Umsteigen sind nicht enthalten." Ways with one change come with the card of a station, see <<station>>.
 
 *Words.* "Direkt ab {Ort}". "{n} Haltestellen sind nicht mehr direkt erreichbar, {m} sind neu." If none: "Alle Haltestellen, die {A} direkt erreichbar waren, sind es auch {N}."
 

@@ -16,6 +16,7 @@
           "stop_number": {"type": ["integer", "string"]},
           "name": {"type": "string", "minLength": 1},
           "name_old": {"type": "string", "minLength": 1},
+          "lines_differ": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["weekday", "saturday", "sunday"]}},
           "year": {
             "type": "object",
             "additionalProperties": false,
@@ -31,6 +32,9 @@
               "properties": {
                 "name": {"type": "string", "minLength": 1},
                 "operator": {"type": "string", "minLength": 1},
+                "name_old": {"type": "string", "minLength": 1},
+                "uncertain": {"const": true},
+                "incomplete": {"enum": ["old", "new"]},
                 "operator_old": {"type": "string", "minLength": 1},
                 "old": {"$ref": "urn:fahrplan-diff:site:map:1#/$defs/per_day"},
                 "new": {"$ref": "urn:fahrplan-diff:site:map:1#/$defs/per_day"},
