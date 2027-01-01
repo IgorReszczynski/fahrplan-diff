@@ -111,7 +111,7 @@ export function summarise(stops: StopColumns, { change }: Changes, dayType: DayT
     } else sum.kinds[isMark(own) ? (own < 0 ? "fewer" : "more") : "same"] += 1;
     sum.counted += 1;
     sum.old += old;
-    sum.new += old + own;
+    sum.new += now;
   });
   return sum;
 }

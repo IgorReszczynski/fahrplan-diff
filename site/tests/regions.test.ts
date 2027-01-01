@@ -18,7 +18,7 @@ const withGap = (...names: string[]): StopColumns => ({ ...complete, incomplete:
 
 test("the country adds the departures of all stops, and every stop is in the bar once", () => {
   const all = sum(complete, COUNTRY);
-  assert.deepEqual([all.old, all.new, all.counted], [417, 423, 18]);
+  assert.deepEqual([all.old, all.new, all.counted], [417, 409, 18]);
   assert.deepEqual(all.kinds, { fewer: 2, same: 13, more: 2, open: 1 });
   assert.equal(stopsInBar(all), HALTS.length);
 });
@@ -33,25 +33,29 @@ test("the bar has the same numbers as the map for every municipality and day typ
   }
 });
 
-test("the cantons together are the country", () => {
+test("the country is the plain sum of its stops, of its cantons and of its municipalities, each year for itself", () => {
+  const gap = withGap("Testwil, Post");
   for (const dayType of DAY_TYPES) {
-    const parts = map.cantons.map(({ code }) => sum(complete, canton(code), dayType));
-    const whole = sum(complete, COUNTRY, dayType);
-    for (const key of ["old", "new", "counted", "silent", "uneven"] as const) assert.equal(parts.reduce((total, part) => total + part[key], 0), whole[key], `${key} ${dayType}`);
+    const whole = sum(gap, COUNTRY, dayType);
+    for (const key of ["old", "new"] as const) assert.equal(gap[key][dayType].reduce((total, value, at) => total + (gap.incomplete[at] === 1 ? 0 : value), 0), whole[key], `${key} ${dayType}`);
+    for (const regions of [map.cantons.map(({ code }) => canton(code)), map.municipalities.map(({ bfs_nr }) => place(bfs_nr))]) {
+      const parts = regions.map((region) => sum(gap, region, dayType));
+      for (const key of ["old", "new", "counted", "silent", "uneven", "missing", "moved"] as const) assert.equal(parts.reduce((total, part) => total + part[key], 0), whole[key], `${key} ${dayType}`);
+    }
   }
 });
 
-test("departures moved over the border of a municipality change neither side", () => {
+test("departures moved over the border of a municipality are named and stay in the sum of each side", () => {
   const over = { ...complete, bfs: complete.bfs.map((bfs, at) => (at === index("Testwil, Neue Halde") ? 9002 : bfs)) };
   const [left, right] = [sum(over, place(9001)), sum(over, place(9002))];
-  assert.deepEqual([left.old, left.new, left.moved], [171, 171, -121]);
-  assert.deepEqual([right.old, right.new, right.moved], [52, 40, 121]);
+  assert.deepEqual([left.old, left.new, left.moved], [171, 50, -121]);
+  assert.deepEqual([right.old, right.new, right.moved], [52, 161, 121]);
   assert.equal(sum(over, COUNTRY).moved, 0);
 });
 
-test("a stop that the year does not confirm is not classified and changes nothing", () => {
+test("a stop that the year does not confirm is not classified, and its own values stay in the sum", () => {
   const weitwil = sum(complete, place(9050));
-  assert.deepEqual([weitwil.old, weitwil.new, weitwil.kinds.open, weitwil.uneven], [14, 32, 1, 1]);
+  assert.deepEqual([weitwil.old, weitwil.new, weitwil.kinds.open, weitwil.uneven], [14, 18, 1, 1]);
 });
 
 test("a stop with a gap in the file is not classified and not in the sums", () => {
