@@ -36,6 +36,7 @@ const DAY_WORD: Record<DayType, string> = { weekday: "montag-bis-freitag", satur
 const SHOW_WORD: Record<Show, string> = { all: "alle", gone: "weg", new: "neu" };
 const WINDOW_WORD: Record<Window, string> = { list: "liste", filter: "filter" };
 const YES = "ja";
+const NAMES = ["tag", "halt", "mit", "offen", "direkt", "von", "bis", "verkehrsmittel", "linie", "nur", "haltestelle"];
 
 function hour(text: string, least: number, most: number): number | null {
   const value = /^\d{1,2}$/.test(text) ? Number(text) : Number.NaN;
@@ -50,7 +51,11 @@ function readCompared(value: string): Compared[] | null {
   if (value === "") return [];
   const found = value.split(",").map((one): Compared | null => (/^\d+$/.test(one) ? { level: "municipality", id: Number(one) } : isCanton(one) ? { level: "canton", id: one } : null));
   const known = found.filter((one) => one !== null);
-  return known.length === found.length && new Set(value.split(",")).size === found.length ? known : null;
+  return known.length === found.length && new Set(known.map(({ id }) => id)).size === found.length ? known : null;
+}
+
+export function namesOf(wrong: string[]): string[] {
+  return [...new Set(wrong.map((part) => NAMES.find((name) => part.startsWith(`${name}=`)) ?? "unbekannte Angabe"))];
 }
 
 export function isAddress(hash: string): boolean {

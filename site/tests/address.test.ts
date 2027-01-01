@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COUNTRY, NO_FILTERS, isAddress, readAddress, writeAddress, type Level, type State } from "../src/lib/address.ts";
+import { COUNTRY, NO_FILTERS, isAddress, namesOf, readAddress, writeAddress, type Level, type State } from "../src/lib/address.ts";
 
 const at = (stop: string | null = null, direct = false): Level => ({ kind: "municipality", number: 66, direct, stop });
 const plain = (level: Level, rest: Partial<State> = {}): State => ({ level, filters: NO_FILTERS, others: null, window: null, ...rest });
@@ -28,8 +28,14 @@ test("every state survives the way into the address and back", () => {
 
 test("a wrong part is named and not applied", () => {
   assert.deepEqual(readAddress("#66&von=25&nur=alles&farbe=rot"), { ...plain(at()), wrong: ["von=25", "nur=alles", "farbe=rot"] });
-  for (const wrong of ["mit=230,XX", "mit=230,230", "offen=alles"]) assert.deepEqual(readAddress(`#66&${wrong}`), { ...plain(at()), wrong: [wrong] });
+  for (const wrong of ["mit=230,XX", "mit=230,230", "mit=230,0230", "offen=alles"]) assert.deepEqual(readAddress(`#66&${wrong}`), { ...plain(at()), wrong: [wrong] });
   assert.deepEqual(readAddress("#XX").wrong, ["XX"]);
+});
+
+test("a message names the parts of an address, never text from it", () => {
+  const { wrong } = readAddress("#66&hinweis=Bitte+hier+anrufen&linie=&von=99&von=Gratis");
+  assert.deepEqual(namesOf(wrong), ["unbekannte Angabe", "linie", "von"]);
+  assert.deepEqual(namesOf(readAddress("#XX").wrong), ["unbekannte Angabe"]);
 });
 
 test("a comparison has no window beside it, and the filter window only belongs to connections", () => {
