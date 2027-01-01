@@ -2,6 +2,7 @@ import argparse
 import gzip
 import json
 import math
+import random
 import shutil
 import sqlite3
 import subprocess
@@ -41,12 +42,21 @@ CANTON_BORDERS = {"interval": 55, "lake_m2": 50_000, "quantization": 20_000, "gz
 LAKE_POINTS = 100
 LEFT_OUT = "cable"
 NEAR_M = 200
+MENTIONED_WITHIN_M = 500
+MENTIONED_STOPS = 3
 MIN_CHANGE = 1
+KINDS = ("fewer", "more", "uneven", "incomplete")
 CONFIRMED_SHARE = 0.5
 SEASON_GAP = 21
 OTHER_DATES_SHARE = 0.5
 MISSING_DAYS = 90
 FULL_YEAR_SHARE = 0.95
+UNUSUAL_SHARE = 0.01
+PROVEN_SHARE = 0.9
+PAIRS_CHECKED = 200
+PAIRS_SEED = 2027
+CHANGE_TIME_FILES = ("OeV_Sammlung_CH_HRDF_5_40_41_2026_20250523_212417.zip", "OeV_Sammlung_CH_HRDF_5_40_41_2027_20261218_204413.zip")
+CHANGE_TIME_SOURCE = "https://www.tp-info.ch/sites/default/files/2023-03/datenmanagement_umsteigezeit_transfertzeit_ski_v.0.3_de.pdf"
 MEASURED_M = (50, 100, 150, 200, 250, 300, 400, 600, 1000, 2000, 5000)
 NAMED_FROM = 50
 RENAME_ATTEMPTS = 30
@@ -337,6 +347,30 @@ def moved_departures(changes, metres, near_m):
     return moves
 
 
+def gains_nearby(changes, moves, metres):
+    lost, gained = defaultdict(lambda: defaultdict(dict)), defaultdict(lambda: defaultdict(dict))
+    for (label, day_type), found in changes.items():
+        left = dict(found)
+        for a, b, _, n in moves[label, day_type]:
+            left[a] += n
+            left[b] -= n
+        for stop, n in left.items():
+            if n:
+                (gained if n > 0 else lost)[label][stop][day_type] = abs(n)
+    nearby = {}
+    for label, stops in lost.items():
+        for stop, missing in stops.items():
+            found = [
+                (metres(label, stop, other), other, more)
+                for other, more in gained[label].items()
+                if other != stop and missing.keys() & more.keys()
+            ]
+            near = sorted((distance, other) for distance, other, _ in found if distance <= MENTIONED_WITHIN_M)[:MENTIONED_STOPS]
+            if near:
+                nearby[stop, label] = [(other, distance, all_day_types(gained[label][other])) for distance, other in near]
+    return nearby
+
+
 def measure_distances(changes, distances):
     patterns = defaultdict(lambda: defaultdict(dict))
     for (label, day_type), found in changes.items():
@@ -427,7 +461,53 @@ def line_names(con, operators):
     return names
 
 
-def stop_lines(con, stops, lines, moves):
+def load_hops(con):
+    for side, feed in SIDES.items():
+        con.execute(
+            f"""
+            CREATE TABLE {feed}.hop AS
+            WITH running AS (
+              SELECT t, label, day_type
+              FROM {feed}.trip JOIN {feed}.line_label USING (line) JOIN {feed}.service_date USING (service_id)
+              JOIN (SELECT DISTINCT day_type, date FROM {feed}.chosen) USING (date) LEFT JOIN {side}_twin USING (trip_id)
+              QUALIFY row_number() OVER (PARTITION BY day_type, coalesce(kept_id, trip_id) ORDER BY trip_id) = 1
+            )
+            SELECT label, before, stop_number, after, count(*) AS n
+            FROM running JOIN (
+              SELECT t, stop_number, lag(stop_number) OVER trip AS before, lead(stop_number) OVER trip AS after
+              FROM {feed}.call WHERE can_board OR can_alight WINDOW trip AS (PARTITION BY t ORDER BY seq)
+            ) USING (t) GROUP BY ALL
+            """
+        )
+        con.execute(f"CREATE TABLE {feed}.line_trips AS SELECT label, sum(n) AS trips FROM {feed}.hop WHERE before IS NULL GROUP BY label")
+
+
+def line_flags(con, lines, moves):
+    moved = {(stop, label) for (label, _), found in moves.items() for lost, gained, *_ in found for stop in (lost, gained)}
+    flags = {}
+    for flag, here, there in (("passes", "old", "new"), ("also_here", "new", "old")):
+        rows = con.execute(
+            f"""
+            WITH direct AS (SELECT DISTINCT label, stop_number AS before, after FROM {SIDES[there]}.hop)
+            SELECT h.label, h.stop_number, sum(h.n) FILTER (d.label IS NOT NULL) / sum(h.n), any_value(a.trips), any_value(b.trips)
+            FROM {SIDES[here]}.hop h LEFT JOIN direct d ON d.label = h.label AND d.before = h.before AND d.after = h.after
+            JOIN {SIDES[here]}.line_trips a ON a.label = h.label JOIN {SIDES[there]}.line_trips b ON b.label = h.label
+            ANTI JOIN {SIDES[there]}.hop o ON o.label = h.label AND o.stop_number = h.stop_number
+            GROUP BY h.label, h.stop_number
+            """
+        ).fetchall()
+        shares = Counter()
+        for label, stop, share, trips_here, trips_there in rows:
+            if (stop, label) in moved or not lines[here].get((stop, label)) or lines[there].get((stop, label)):
+                continue
+            shares[min(int((share or 0) * 10), 9)] += 1
+            if (share or 0) >= PROVEN_SHARE and (flag == "passes" or trips_here >= trips_there):
+                flags[stop, label] = flag
+        print(f"{flag}: {sum(found == flag for found in flags.values())} lines at a stop, share of trips that run directly between the neighbours in the other year, by tenths: {[shares[n] for n in range(10)]}")
+    return flags
+
+
+def stop_lines(con, stops, lines, moves, flags, nearby):
     operators = pages.operator_names(con, OLD, NEW)
     names = line_names(con, operators)
     partners = defaultdict(lambda: defaultdict(dict))
@@ -442,13 +522,24 @@ def stop_lines(con, stops, lines, moves):
         entry = dict(names[label])
         entry |= {side: all_day_types(lines[side].get((stop, label), {})) for side in SIDES}
         entry |= {key: sorted(found.values(), key=lambda row: (row["metres"], row["i"])) for key, found in partners[stop, label].items()}
+        entry |= {flags[stop, label]: True} if (stop, label) in flags else {}
+        entry |= {"nearby": [[stops[other]["index"], metres, *more.values()] for other, metres, more in nearby[stop, label]]} if (stop, label) in nearby else {}
         result[stop].append(entry)
     for found in result.values():
         found.sort(key=lambda entry: (entry["name"], entry["operator"]))
     return result
 
 
-def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete):
+def count_kinds(stop, lines_of, change, uneven):
+    found = {}
+    for day_type in pages.DAY_TYPES:
+        kind = "uneven" if day_type in uneven[stop] else "fewer" if change[stop][day_type] <= -MIN_CHANGE else "more" if change[stop][day_type] >= MIN_CHANGE else None
+        if kind:
+            found[day_type] = "incomplete" if any("incomplete" in line for line in lines_of[stop]) else kind
+    return found
+
+
+def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete, days, unusual):
     columns = {"x": [], "y": [], "bfs": [], "old": {}, "new": {}, "moved": {}, "uneven": {}, "incomplete": []}
     for stop in stops.values():
         columns["x"].append(round(stop["position"][0]))
@@ -461,7 +552,7 @@ def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals
         columns["moved"][day_type] = [net[stop][day_type] for stop in stops]
         columns["uneven"][day_type] = [int(day_type in uneven[stop]) for stop in stops]
     listed = {canton["code"]: [] for canton in cantons}
-    counts = {bfs: {"stops": 0, **{kind: all_day_types({}) for kind in ("fewer", "more", "uneven")}} for bfs in municipalities}
+    counts = {bfs: {"stops": 0, **{kind: all_day_types({}) for kind in KINDS}} for bfs in municipalities}
     lines_differ, empty = all_day_types({}), all_day_types({})
     for number, stop in stops.items():
         entry = {"i": stop["index"], "stop_number": number, "name": stop["name"]}
@@ -475,10 +566,8 @@ def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals
         listed[municipalities[stop["bfs"]]["canton"]].append({**entry, "lines": lines_of[number]})
         count = counts[stop["bfs"]]
         count["stops"] += 1
-        for day_type in pages.DAY_TYPES:
-            count["fewer"][day_type] += change[number][day_type] <= -MIN_CHANGE
-            count["more"][day_type] += change[number][day_type] >= MIN_CHANGE
-            count["uneven"][day_type] += day_type in uneven[number]
+        for day_type, kind in count_kinds(number, lines_of, change, uneven).items():
+            count[kind][day_type] += 1
     boxes = list(zip(*(canton["bbox"] for canton in cantons)))
     head = {
         "schema_version": "1",
@@ -493,10 +582,12 @@ def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals
         "sources": SOURCES,
         "checked_by_hand": CHECKED_BY_HAND,
         "near_m": NEAR_M,
-        "uneven": {day_type: sum(columns["uneven"][day_type]) for day_type in pages.DAY_TYPES},
+        "days": days,
+        "unusual": {day_type: sum(day_type in found for found in unusual.values()) for day_type in pages.DAY_TYPES},
+        **{kind: {day_type: sum(count[kind][day_type] for count in counts.values()) for day_type in pages.DAY_TYPES} for kind in KINDS},
         "lines_differ": lines_differ,
         "no_normal_day": empty,
-        "incomplete": incomplete,
+        "incomplete_operators": incomplete,
         "links_left_out": {side: infos[feed]["links_left_out"] for side, feed in SIDES.items()},
         "extent": [min(boxes[0]), min(boxes[1]), max(boxes[2]), max(boxes[3])],
         "cantons": cantons,
@@ -518,16 +609,14 @@ def incomplete_operators(con, stops, lines_of, change):
     return found
 
 
-def report(con, stops, lines, totals, means, net, change, uneven, moves, abroad, nowhere, municipalities):
+def report(con, stops, lines, lines_of, totals, means, net, change, uneven, moves, abroad, nowhere, municipalities):
     names = {label: name for label, name in con.execute("SELECT label, name FROM label").fetchall()}
     for day_type in pages.DAY_TYPES:
-        values = [change[stop][day_type] for stop in stops]
+        kinds = Counter(count_kinds(stop, lines_of, change, uneven).get(day_type) for stop in stops)
         moved = [found for (_, kind), found in moves.items() if kind == day_type]
         print(
-            f"{day_type}: {sum(n <= -MIN_CHANGE for n in values)} stops with fewer, {sum(n >= MIN_CHANGE for n in values)} with more, "
-            f"{sum(net[stop][day_type] != 0 for stop in stops)} with moved departures, {sum(day_type in uneven[stop] for stop in stops)} uneven, "
-            f"{sum(n == 0 and day_type not in uneven[stop] for n, stop in zip(values, stops))} unchanged, "
-            f"{sum(n for found in moved for *_, n in found)} departures moved in {sum(map(len, moved))} pairs"
+            f"{day_type}: {kinds['fewer']} stops with fewer, {kinds['more']} with more, {kinds['uneven']} uneven, {kinds['incomplete']} not comparable, {kinds[None]} unchanged, "
+            f"{sum(net[stop][day_type] != 0 for stop in stops)} with moved departures, {sum(n for found in moved for *_, n in found)} departures moved in {sum(map(len, moved))} pairs"
         )
     print(f"stops {len(stops)}, abroad and left out {len(abroad)}, in Switzerland without a municipality and left out {len(nowhere)}: {sorted((stop['stop_number'], stop['name']) for stop in nowhere)}")
     idle = [stop for stop in stops if not any(totals[side].get(stop) for side in SIDES)]
@@ -541,7 +630,8 @@ def report(con, stops, lines, totals, means, net, change, uneven, moves, abroad,
             """
         ).fetchone()
         print(f"{feed} left out: {left[0]} lines of the mode {LEFT_OUT}, other lines with interval service {left[1]}, stops with such lines only {left[2]}")
-    ranked = sorted(stops, key=lambda stop: (change[stop]["weekday"], stop))
+    comparable = [stop for stop in stops if not any("incomplete" in line for line in lines_of[stop])]
+    ranked = sorted(comparable, key=lambda stop: (change[stop]["weekday"], stop))
 
     def show(stop):
         found = []
@@ -576,21 +666,67 @@ def choose_dates(con):
             LEFT JOIN expected USING (bfs, day_type) LEFT JOIN seen USING (bfs, day_type, date)
             """
         )
+        con.execute(
+            f"""
+            CREATE TABLE {feed}.common_day AS
+            SELECT date, any_value(day_type) AS day_type, any_value(place_in_year) AS place_in_year, sum(distance)::BIGINT AS distance
+            FROM {feed}.off GROUP BY date
+            HAVING count(DISTINCT day_type) = 1 AND count(*) = (SELECT count(DISTINCT bfs) FROM on_map)
+            """
+        )
     con.execute(
         f"""
         CREATE TABLE date_pair AS
-        SELECT bfs, day_type, min({{'distance': distance, 'gap': gap, 'old': old, 'new': new}}) AS best
+        SELECT day_type, min({{'distance': distance, 'gap': gap, 'old': old, 'new': new}}) AS best
         FROM (
-          SELECT bfs, day_type, o.distance + n.distance AS distance, o.date AS old, n.date AS new,
+          SELECT day_type, o.distance + n.distance AS distance, o.date AS old, n.date AS new,
                  least(abs(o.place_in_year - n.place_in_year), 365 - abs(o.place_in_year - n.place_in_year)) AS gap
-          FROM {OLD}.off o JOIN {NEW}.off n USING (bfs, day_type)
+          FROM {OLD}.common_day o JOIN {NEW}.common_day n USING (day_type)
         )
         WHERE gap <= {SEASON_GAP} GROUP BY ALL
         """
     )
+    dates = defaultdict(dict)
+    for day_type, best in con.execute("FROM date_pair").fetchall():
+        dates[day_type] = {side: str(best[side]) for side in SIDES}
+        print(f"{day_type}: {best['old']} and {best['new']}, {best['distance']} departures away from the normal days of all municipalities")
+    if dates.keys() != set(pages.DAY_TYPES):
+        raise SystemExit(f"no pair of dates in one season for {set(pages.DAY_TYPES) - dates.keys()}")
     for side, feed in SIDES.items():
-        con.execute(f"CREATE TABLE {feed}.chosen AS SELECT bfs, day_type, best.{side} AS date, distance FROM date_pair JOIN {feed}.off USING (bfs, day_type) WHERE off.date = best.{side}")
+        con.execute(f"CREATE TABLE {feed}.chosen AS SELECT bfs, day_type, best.{side} AS date FROM (SELECT DISTINCT bfs FROM on_map) CROSS JOIN date_pair")
         show_deviation(con, feed)
+    return {day_type: dates[day_type] for day_type in pages.DAY_TYPES}, unusual_places(con)
+
+
+def unusual_places(con):
+    for feed in SIDES.values():
+        con.execute(
+            f"""
+            CREATE TABLE {feed}.deviation AS
+            SELECT bfs, day_type, sum(abs(coalesce(n, 0) - normal)) AS off, sum(normal) AS normal, count(*) FILTER (coalesce(n, 0) <> normal) AS stops
+            FROM {feed}.stop_normal JOIN on_map USING (stop_number) JOIN {feed}.chosen USING (bfs, day_type)
+            LEFT JOIN (SELECT stop_number, date, sum(n)::INT AS n FROM {feed}.line_date GROUP BY ALL) USING (stop_number, date)
+            GROUP BY ALL
+            """
+        )
+    rows = con.execute(
+        f"""
+        SELECT bfs, day_type, bool_or(off > {UNUSUAL_SHARE} * normal), sum(stops)
+        FROM (FROM {OLD}.deviation UNION ALL FROM {NEW}.deviation) GROUP BY ALL
+        """
+    ).fetchall()
+    unusual = defaultdict(set)
+    for bfs, day_type, is_unusual, _ in rows:
+        if is_unusual:
+            unusual[bfs].add(day_type)
+    places = con.execute("SELECT count(DISTINCT bfs) FROM on_map").fetchone()[0]
+    for day_type in pages.DAY_TYPES:
+        off = [stops for _, kind, _, stops in rows if kind == day_type]
+        print(
+            f"{day_type}: of {places} municipalities {places - sum(stops > 0 for stops in off)} have no stop off its normal day, "
+            f"{sum(day_type in found for found in unusual.values())} are unusual, more than {UNUSUAL_SHARE:.0%} of the departures off"
+        )
+    return unusual
 
 
 def show_deviation(con, feed):
@@ -623,11 +759,14 @@ def load_rides(con, feed, twins):
         QUALIFY row_number() OVER (PARTITION BY e.bfs, c.day_type, e.shift, coalesce(kept_id, trip_id) ORDER BY goes_on DESC, trip_id) = 1
         """
     )
+    load_landings(con, feed, twins)
     con.execute(
         f"""
         CREATE TABLE {feed}.start AS
         WITH RECURSIVE needed AS (
           SELECT DISTINCT t FROM {feed}.ride
+          UNION
+          SELECT DISTINCT t FROM {feed}.coming
           UNION
           SELECT to_t FROM needed JOIN {feed}.linked ON from_t = needed.t
         )
@@ -654,25 +793,63 @@ def load_rides(con, feed, twins):
     )
 
 
+def load_landings(con, feed, twins):
+    con.execute(
+        f"""
+        CREATE TABLE {feed}.exit AS
+        SELECT bfs, canton, t, max(seq) AS seq
+        FROM {feed}.call JOIN on_map USING (stop_number) JOIN {feed}.trip USING (t) SEMI JOIN {feed}.line_label USING (line)
+        WHERE can_alight GROUP BY ALL
+        """
+    )
+    con.execute(
+        f"""
+        CREATE TABLE {feed}.coming AS
+        WITH RECURSIVE shifted AS (
+          SELECT DISTINCT t, CAST(floor((dep_s - {pages.DAY_CUT_S}) / 86400) AS INT) AS shift FROM {feed}.call WHERE can_board
+        ),
+        coming AS (
+          SELECT t, day_type, shift, s.date
+          FROM shifted JOIN {feed}.trip USING (t) SEMI JOIN {feed}.line_label USING (line)
+          JOIN {feed}.service_date s USING (service_id) JOIN (SELECT DISTINCT day_type, date FROM {feed}.chosen) c ON s.date = c.date - shift
+          UNION
+          SELECT l.to_t, day_type, shift, r.date FROM coming r JOIN {feed}.linked l ON l.from_t = r.t AND l.date = r.date
+        )
+        FROM coming
+        """
+    )
+    con.execute(
+        f"""
+        CREATE TABLE {feed}.landing AS
+        SELECT x.bfs, x.canton, c.day_type, c.t, x.seq, c.shift, c.date, l.to_t IS NOT NULL AS comes_on
+        FROM {feed}.coming c JOIN {feed}.exit x USING (t) JOIN {feed}.trip USING (t)
+        LEFT JOIN {twins} w USING (trip_id)
+        LEFT JOIN (SELECT DISTINCT to_t, date FROM {feed}.linked) l ON l.to_t = c.t AND l.date = c.date
+        QUALIFY row_number() OVER (PARTITION BY x.bfs, c.day_type, c.shift, coalesce(kept_id, trip_id) ORDER BY comes_on DESC, trip_id) = 1
+        """
+    )
+
+
 def part(calls, seq, shift, start_s, home):
     first = next(i for i, call in enumerate(calls) if call[0] == seq)
     begin = calls[first][3]
-    found = [(stop, arr - begin, alight) for _, stop, arr, _, _, alight in calls[first:]]
+    found = [(stop, arr - begin, alight, dep - begin) for _, stop, arr, dep, _, alight in calls[first:]]
     board = [i for i, (_, stop, _, dep, can_board, _) in enumerate(calls[first:]) if can_board and stop in home and (start_s + dep - pages.DAY_CUT_S) // 86400 == shift]
     return begin, found, board
 
 
 def finish(found, board, linked_from, closed):
-    last = max((i for i, (_, _, alight) in enumerate(found) if i > board[0] and alight and i not in closed), default=None)
+    last = max((i for i, (_, _, alight, _) in enumerate(found) if i > board[0] and alight and i not in closed), default=None)
     if last is None:
         return None
     found = found[: last + 1]
     return (
-        tuple(stop for stop, _, _ in found),
-        tuple(0 if i == 0 else seconds // 60 for i, (_, seconds, _) in enumerate(found)),
+        tuple(stop for stop, *_ in found),
+        tuple(0 if i == 0 else arrival // 60 for i, (_, arrival, _, _) in enumerate(found)),
         tuple(i for i in board if i < last),
-        tuple(i for i, (_, _, alight) in enumerate(found) if i and (not alight or i in closed)),
+        tuple(i for i, (_, _, alight, _) in enumerate(found) if i and (not alight or i in closed)),
         linked_from if linked_from is not None and linked_from < last else None,
+        tuple((i, (found[i][3] - found[i][1]) // 60) for i in board if 0 < i < last and found[i][3] > found[i][1]),
     )
 
 
@@ -692,7 +869,7 @@ def linked_paths(ride, first, trips, links, again):
             seen.add(other)
             start_s, other_calls = trips[other]
             limit = again.get((bfs, other, shift), math.inf)
-            added = [(stop, start_s + arr - begin_s, alight) for seq, stop, arr, _, _, alight in other_calls if seq < limit]
+            added = [(stop, start_s + arr - begin_s, alight, start_s + dep - begin_s) for seq, stop, arr, dep, _, alight in other_calls if seq < limit]
             if added and added[0][0] == calls[-1][0] and calls[-1][2] >= added[0][2]:
                 added = added[1:]
             if limit < math.inf:
@@ -709,8 +886,11 @@ class Patterns:
     def __init__(self):
         self.lines, self.found = {}, {}
 
+    def number(self, line):
+        return self.lines.setdefault(line, len(self.lines))
+
     def add(self, side, line, shape, day_type, minutes):
-        number = self.lines.setdefault(line, len(self.lines))
+        number = self.number(line)
         self.found.setdefault((side, number, *shape), {kind: [] for kind in pages.DAY_TYPES})[day_type].extend(minutes)
 
 
@@ -764,16 +944,133 @@ def collect_patterns(con, side, feed, canton, shapes, home, result):
         minute = (start_s + begin - 86400 * shift) // 60
         reached = set()
         for number, path in enumerate(linked_paths((bfs, t, shift, date), (start_s + begin, found), trips, links, again)):
-            closed = {i for i, (stop, _, _) in enumerate(path) if number and (i < len(found) or stop in reached)}
-            reached |= {stop for i, (stop, _, alight) in enumerate(path) if i and alight}
+            closed = {i for i, (stop, *_) in enumerate(path) if number and (i < len(found) or stop in reached)}
+            reached |= {stop for i, (stop, _, alight, _) in enumerate(path) if i and alight}
             pattern = finish(path, board, len(found) - 1, closed)
             if pattern:
                 result[bfs].add(side, line, pattern, day_type, [minute])
 
 
+def arrival_part(calls, start_s, shift):
+    return [
+        (stop, start_s + arr, start_s + dep, bool(can_board) and (start_s + dep - pages.DAY_CUT_S) // 86400 == shift, bool(alight), seq)
+        for seq, stop, arr, dep, can_board, alight in calls
+    ]
+
+
+def finish_arrival(path, home, junction, closed, line_at):
+    last = max((i for i, (stop, _, _, _, alight, _) in enumerate(path) if alight and stop in home and i >= junction), default=None)
+    if last is None:
+        return None
+    board = [i for i in range(last) if path[i][3] and i not in closed]
+    if not board:
+        return None
+    first, found = board[0], path[board[0] : last + 1]
+    begin, can_board = found[0][2], {i - first for i in board}
+    linked_from = junction - first if junction > first else None
+    shape = (
+        tuple(stop for stop, *_ in found),
+        tuple(0 if i == 0 else (call[1] - begin) // 60 for i, call in enumerate(found)),
+        tuple(i for i, (stop, _, _, _, alight, _) in enumerate(found) if i and alight and stop in home and i + first >= junction),
+        tuple(i for i in range(1, last - first) if i not in can_board),
+        tuple((i, (found[i][2] - found[i][1]) // 60) for i in sorted(can_board) if i and found[i][2] > found[i][1]),
+        linked_from,
+    )
+    if linked_from is None:
+        return begin, shape, ()
+    return begin, shape, tuple((max(position - first, 0), line) for n, (position, line) in enumerate(line_at) if n == len(line_at) - 1 or line_at[n + 1][0] > first)
+
+
+def earlier_paths(t, date, calls, trips, links_back, last_exit, shift):
+    paths = []
+
+    def follow(trip, calls, origins, seen):
+        before = [other for other in links_back.get((trip, date, shift), ()) if other not in seen]
+        if not before:
+            paths.append((calls, origins))
+            return
+        for other in before:
+            start_s, line, other_calls = trips[other]
+            limit = last_exit.get(other, 0)
+            added = [call for call in arrival_part(other_calls, start_s, shift) if call[5] > limit]
+            here = list(calls)
+            if added and added[-1][0] == here[0][0]:
+                here[0] = (here[0][0], added[-1][1], *here[0][2:])
+                added = added[:-1]
+            whole = [(other, line)] * len(added) + origins
+            if limit:
+                paths.append((added + here, whole))
+            else:
+                follow(other, added + here, whole, seen | {other})
+
+    follow(t, calls, [(t, trips[t][1])] * len(calls), {t})
+    return paths
+
+
+def collect_arrivals(con, side, feed, canton, shapes, home, result):
+    rows = con.execute(
+        f"""
+        SELECT bfs, shape, shift, day_type, list(start_s ORDER BY start_s)
+        FROM {feed}.landing JOIN {feed}.shape_of USING (t) WHERE canton = ? AND NOT comes_on GROUP BY ALL ORDER BY ALL
+        """,
+        [canton],
+    ).fetchall()
+    for bfs, shape, shift, day_type, starts in rows:
+        line, calls = shapes[shape]
+        by_board = defaultdict(list)
+        for start_s in starts:
+            by_board[tuple((start_s + call[3] - pages.DAY_CUT_S) // 86400 == shift for call in calls)].append(start_s)
+        for found in by_board.values():
+            finished = finish_arrival(arrival_part(calls, found[0], shift), home[bfs], 0, (), ())
+            if finished:
+                begin, pattern, _ = finished
+                result[bfs].add(side, line, (*pattern, ()), day_type, [(start_s + begin - found[0] - 86400 * shift) // 60 for start_s in found])
+    rides = con.execute(f"SELECT bfs, t, shift, day_type, date FROM {feed}.landing WHERE canton = ? AND comes_on ORDER BY ALL", [canton]).fetchall()
+    con.execute(
+        f"""
+        CREATE OR REPLACE TEMP TABLE came AS
+        WITH RECURSIVE came AS (
+          SELECT DISTINCT from_t, to_t, l.date, x.shift
+          FROM {feed}.linked l JOIN {feed}.landing x ON x.t = l.to_t AND x.date = l.date
+          SEMI JOIN {feed}.coming c ON c.t = l.from_t AND c.date = l.date AND c.shift = x.shift WHERE canton = ? AND comes_on
+          UNION
+          SELECT l.from_t, l.to_t, l.date, r.shift
+          FROM came r JOIN {feed}.linked l ON l.to_t = r.from_t AND l.date = r.date
+          SEMI JOIN {feed}.coming c ON c.t = l.from_t AND c.date = l.date AND c.shift = r.shift
+        )
+        FROM came
+        """,
+        [canton],
+    )
+    links_back = defaultdict(list)
+    for from_t, to_t, date, shift in con.execute("SELECT from_t, to_t, date, shift FROM came ORDER BY ALL").fetchall():
+        links_back[to_t, date, shift].append(from_t)
+    trips = {
+        t: (start_s, *shapes[shape])
+        for t, start_s, shape in con.execute(f"SELECT t, start_s, shape FROM {feed}.shape_of SEMI JOIN (SELECT from_t AS t FROM came UNION SELECT t FROM {feed}.landing WHERE canton = ? AND comes_on) USING (t)", [canton]).fetchall()
+    }
+    last_exit = defaultdict(dict)
+    for bfs, t, seq in con.execute(f"SELECT bfs, t, seq FROM {feed}.exit SEMI JOIN came ON t = from_t WHERE canton = ?", [canton]).fetchall():
+        last_exit[bfs][t] = seq
+    for bfs, t, shift, day_type, date in rides:
+        start_s, line, calls = trips[t]
+        taken = set()
+        for path, origins in earlier_paths(t, date, arrival_part(calls, start_s, shift), trips, links_back, last_exit[bfs], shift):
+            marks = [(trip, call[5]) for (trip, _), call in zip(origins, path)]
+            closed = {i for i, mark in enumerate(marks) if mark in taken}
+            taken |= set(marks)
+            line_at = [(i, origin[1]) for i, origin in enumerate(origins) if i == 0 or origins[i - 1] != origin]
+            junction = next(i for i, origin in enumerate(origins) if origin[0] == t)
+            finished = finish_arrival(path, home[bfs], junction, closed, line_at)
+            if finished:
+                begin, pattern, at = finished
+                numbers = tuple((position, result[bfs].number(found)) for position, found in at)
+                result[bfs].add(side, line, (*pattern, numbers), day_type, [(begin - 86400 * shift) // 60])
+
+
 def destinations(patterns):
     found = defaultdict(set)
-    for (side, _, calls, _, board, no_alight, _), departures in patterns.found.items():
+    for (side, _, calls, _, board, no_alight, _, _), departures in patterns.found.items():
         reached = {stop for position, stop in enumerate(calls) if position > board[0] and position not in no_alight}
         for day_type, minutes in departures.items():
             if minutes:
@@ -850,25 +1147,54 @@ def find_other_dates(con, result, taken):
     return other
 
 
-def place_document(bfs, days, patterns, stops, elsewhere, names, other):
-    used = {}
-    listed = []
-    for (side, line, calls, minutes, board, no_alight, linked_from), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:6], item[0][6] or 0)):
-        if any(later < earlier for earlier, later in zip(minutes, minutes[1:])):
-            raise SystemExit(f"{bfs}: the times of {names[list(patterns.lines)[line][0]]} run backwards at {calls}: {minutes}")
-        entry = {"side": side, "line": line, "calls": [used.setdefault(stop, len(used)) for stop in calls], "minutes": minutes, "board": board}
-        entry |= {"no_alight": no_alight} if no_alight else {}
-        entry |= {"linked_from": linked_from} if linked_from is not None else {}
-        listed.append({**entry, "departures": {day_type: sorted(found) for day_type, found in departures.items()}})
+def checked_times(bfs, name, calls, minutes, wait):
+    stays = dict(wait)
+    if any(later < earlier + stays.get(i, 0) for i, (earlier, later) in enumerate(zip(minutes, minutes[1:]))):
+        raise SystemExit(f"{bfs}: the times of {name} run backwards at {calls}: {minutes}")
+
+
+def stop_rows(used, stops, elsewhere):
     rows = []
     for stop in used:
         if stop in stops:
             rows.append([stops[stop]["index"], stops[stop]["name"], stops[stop]["bfs"]])
         else:
             rows.append([None, elsewhere[stop]["name"], None, *map(round, elsewhere[stop]["position"])])
+    return rows
+
+
+def departures_sorted(departures):
+    return {"departures": {day_type: sorted(found) for day_type, found in departures.items()}}
+
+
+def place_document(bfs, days, unusual, patterns, stops, elsewhere, names, other):
+    used = {}
+    listed = []
+    for (side, line, calls, minutes, board, no_alight, linked_from, wait), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:6], item[0][6] or 0, item[0][7])):
+        checked_times(bfs, names[list(patterns.lines)[line][0]], calls, minutes, wait)
+        entry = {"side": side, "line": line, "calls": [used.setdefault(stop, len(used)) for stop in calls], "minutes": minutes, "board": board}
+        entry |= {"no_alight": no_alight} if no_alight else {}
+        entry |= {"wait": wait} if wait else {}
+        entry |= {"linked_from": linked_from} if linked_from is not None else {}
+        listed.append({**entry, **departures_sorted(departures)})
     lines = [{**names[label], "mode": mode} for label, mode in patterns.lines]
     other_dates = [[used[stop], day_type, old, new] for stop, day_type, old, new in other]
-    return {"bfs_nr": bfs, "days": days, "stops": rows, "lines": lines, "patterns": listed, "other_dates": other_dates}
+    head = {"bfs_nr": bfs, "days": days} | ({"unusual": {day_type: True for day_type in pages.DAY_TYPES if day_type in unusual}} if unusual else {})
+    return {**head, "stops": stop_rows(used, stops, elsewhere), "lines": lines, "patterns": listed, "other_dates": other_dates}
+
+
+def arrival_document(bfs, patterns, stops, elsewhere, names):
+    used = {}
+    listed = []
+    for (side, line, calls, minutes, alight, no_board, wait, linked_from, line_at), departures in sorted(patterns.found.items(), key=lambda item: (item[0][:7], item[0][7] or 0, item[0][8])):
+        checked_times(bfs, names[list(patterns.lines)[line][0]], calls, minutes, wait)
+        entry = {"side": side, "line": line, "calls": [used.setdefault(stop, len(used)) for stop in calls], "minutes": minutes, "alight": alight}
+        entry |= {"no_board": no_board} if no_board else {}
+        entry |= {"wait": wait} if wait else {}
+        entry |= {"linked_from": linked_from, "line_at": line_at} if linked_from is not None else {}
+        listed.append({**entry, **departures_sorted(departures)})
+    lines = [{**names[label], "mode": mode} for label, mode in patterns.lines]
+    return {"bfs_nr": bfs, "stops": stop_rows(used, stops, elsewhere), "lines": lines, "patterns": listed}
 
 
 def trips_from_patterns(document):
@@ -910,36 +1236,47 @@ def trips_from_calls(con, bfs, municipalities):
     return counts
 
 
-def write_places(con, folder, stops, elsewhere, municipalities, checked, say):
+def load_on_map(con, stops, municipalities):
     con.execute("CREATE TABLE on_map (stop_number INT, bfs INT, canton TEXT)")
     rows = [(stop, entry["bfs"], municipalities[entry["bfs"]]["canton"]) for stop, entry in stops.items()]
     con.execute("INSERT INTO on_map SELECT unnest(?), unnest(?), unnest(?)", [list(column) for column in zip(*rows)])
-    days = defaultdict(lambda: {day_type: {} for day_type in pages.DAY_TYPES})
+
+
+def show_sizes(kind, paths, municipalities):
+    sizes = sorted(((path.stat().st_size, int(path.stem), len(gzip.compress(path.read_bytes(), mtime=0))) for path in paths), reverse=True)
+    print(f"{kind}: {len(sizes)} files, {sum(size for size, *_ in sizes)} bytes, {sum(packed for *_, packed in sizes)} with gzip, largest:")
+    for size, bfs, packed in sizes[:5]:
+        print(f"  {municipalities[bfs]['name']} {size}, {packed} with gzip")
+
+
+def write_places(con, folder, stops, elsewhere, municipalities, checked, days, unusual, say):
     shapes = {}
-    choose_dates(con)
     for side, feed in SIDES.items():
         load_rides(con, feed, f"{side}_twin")
-        for bfs, day_type, date in con.execute(f"SELECT bfs, day_type, date FROM {feed}.chosen").fetchall():
-            days[bfs][day_type][side] = str(date)
         shapes[side] = {shape: ((label, mode), calls) for shape, label, mode, calls in con.execute(f"SELECT shape, label, mode, calls FROM {feed}.shape").fetchall()}
         say(f"{feed} {len(shapes[side])} kinds of trips on the chosen dates")
     names = line_names(con, pages.operator_names(con, OLD, NEW))
     home = defaultdict(set)
     for stop, entry in stops.items():
         home[entry["bfs"]].add(stop)
-    sizes, counted, taken = [], {}, Counter()
+    written, counted, taken, met = defaultdict(list), {}, Counter(), set()
     for canton in sorted({municipalities[bfs]["canton"] for bfs in home}):
-        result = defaultdict(Patterns)
+        leaving, coming = defaultdict(Patterns), defaultdict(Patterns)
         for side, feed in SIDES.items():
-            collect_patterns(con, side, feed, canton, shapes[side], home, result)
-        other = find_other_dates(con, result, taken)
+            collect_patterns(con, side, feed, canton, shapes[side], home, leaving)
+            collect_arrivals(con, side, feed, canton, shapes[side], home, coming)
+        other = find_other_dates(con, leaving, taken)
         for bfs in sorted(found for found in home if municipalities[found]["canton"] == canton):
-            document = place_document(bfs, days[bfs], result[bfs], stops, elsewhere, names, other.get(bfs, ()))
-            path = folder / "places" / f"{bfs}.json"
-            pages.write(path, document)
-            sizes.append((path.stat().st_size, bfs, path))
+            document = place_document(bfs, days, unusual.get(bfs, set()), leaving[bfs], stops, elsewhere, names, other.get(bfs, ()))
+            arrivals = arrival_document(bfs, coming[bfs], stops, elsewhere, names)
+            for kind, content in (("places", document), ("arrivals", arrivals)):
+                path = folder / kind / f"{bfs}.json"
+                pages.write(path, content)
+                written[kind].append(path)
+            met |= {stop for patterns in (leaving[bfs], coming[bfs]) for key in patterns.found for stop in key[2]}
             if bfs in checked:
                 counted[bfs] = trips_from_patterns(document)
+    say("places and arrivals written")
     wrong = []
     for bfs in checked:
         expected = trips_from_calls(con, bfs, municipalities)
@@ -949,9 +1286,135 @@ def write_places(con, folder, stops, elsewhere, municipalities, checked, say):
     print(f"direct trips of {checked} on the chosen dates: patterns and calls agree")
     for day_type in pages.DAY_TYPES:
         print(f"{day_type}: destinations of all places reached on the chosen date of one year only: " + ", ".join(f"{kind} {taken[day_type, kind, False]}, on other dates and not called {kind} {taken[day_type, kind, True]}" for kind in ("gone", "new")))
-    print(f"{len(sizes)} places, {sum(size for size, *_ in sizes)} bytes, largest:")
-    for size, bfs, path in sorted(sizes, reverse=True)[:5]:
-        print(f"  {municipalities[bfs]['name']} {size}, {len(gzip.compress(path.read_bytes(), mtime=0))} with gzip")
+    for kind, paths in written.items():
+        show_sizes(kind, paths, municipalities)
+    check_arrivals(folder, sorted(home), checked)
+    return met
+
+
+def direct_rides(document, positions, ends, over_links):
+    found = set()
+    identity = [row[0] if row[0] is not None else (row[1], *row[3:]) for row in document["stops"]]
+    for pattern in document["patterns"]:
+        minutes, stays, calls = pattern["minutes"], dict(pattern.get("wait", ())), pattern["calls"]
+        for a, b in positions(pattern):
+            if document["stops"][calls[a]][2] != ends[0] or document["stops"][calls[b]][2] != ends[1] or over_links(pattern, a, b):
+                continue
+            for day_type, departures in pattern["departures"].items():
+                for minute in departures:
+                    found.add((pattern["side"], day_type, identity[calls[a]], minute + minutes[a] + stays.get(a, 0), identity[calls[b]], minute + minutes[b]))
+    return found
+
+
+def check_arrivals(folder, places, checked):
+    chance = random.Random(PAIRS_SEED)
+    pairs = {(start, end) for start in checked for end in checked}
+    wanted = len(pairs) + PAIRS_CHECKED
+    for _ in range(20 * PAIRS_CHECKED):
+        if len(pairs) == wanted:
+            break
+        start = chance.choice(places)
+        document = json.loads((folder / "places" / f"{start}.json").read_text(encoding="utf-8"))
+        reached = sorted({row[2] for row in document["stops"] if row[2] is not None})
+        pairs.add((start, chance.choice(reached or places)))
+    if len(places) > PAIRS_CHECKED and len(pairs) < wanted:
+        raise SystemExit(f"only {len(pairs)} pairs of places found to compare places and arrivals")
+    compared = wrong = 0
+    examples = []
+    for start, end in sorted(pairs):
+        leaving = json.loads((folder / "places" / f"{start}.json").read_text(encoding="utf-8"))
+        coming = json.loads((folder / "arrivals" / f"{end}.json").read_text(encoding="utf-8"))
+        for linked in (False, True):
+            a = direct_rides(leaving, leaving_positions, (start, end), lambda pattern, first, last: (last > pattern.get("linked_from", math.inf)) != linked)
+            b = direct_rides(coming, coming_positions, (start, end), lambda pattern, first, last: (first < pattern.get("linked_from", -1)) != linked)
+            if linked:
+                a, b = best_rides(a | direct_rides(leaving, leaving_positions, (start, end), lambda *_: False)), best_rides(b | direct_rides(coming, coming_positions, (start, end), lambda *_: False))
+            compared += len(a | b)
+            if a != b:
+                wrong += 1
+                examples.append(f"{start} to {end}, {'with links' if linked else 'without links'}: only leaving {sorted(a - b, key=str)[:3]}, only arriving {sorted(b - a, key=str)[:3]}")
+    if wrong:
+        raise SystemExit(f"{wrong} of {len(pairs)} pairs of places differ between places and arrivals\n" + "\n".join(examples[:10]))
+    print(f"{len(pairs)} pairs of places, {compared} direct rides: places and arrivals agree")
+
+
+def leaving_positions(pattern):
+    closed = set(pattern.get("no_alight", ()))
+    return [(a, b) for a in pattern["board"] for b in range(a + 1, len(pattern["calls"])) if b not in closed]
+
+
+def coming_positions(pattern):
+    closed = set(pattern.get("no_board", ()))
+    return [(a, b) for b in pattern["alight"] for a in range(b) if a not in closed]
+
+
+def best_rides(rides):
+    grouped = defaultdict(list)
+    for side, day_type, _, leaves, _, arrives in rides:
+        grouped[side, day_type].append((leaves, arrives))
+    best = set()
+    for key, found in grouped.items():
+        earliest = math.inf
+        for leaves, arrives in sorted(found, key=lambda ride: (-ride[0], ride[1])):
+            if arrives < earliest:
+                earliest = arrives
+                best.add((*key, leaves, arrives))
+    return best
+
+
+def default_change_time(files):
+    found = set()
+    for name in CHANGE_TIME_FILES:
+        with zipfile.ZipFile(files[name]["path"]) as archive:
+            member = next(member for member in archive.namelist() if member.endswith("UMSTEIGB"))
+            with archive.open(member) as lines:
+                found.add(lines.readline().split(maxsplit=3)[:3] == [b"9999999", b"02", b"02"])
+    if found != {True}:
+        raise SystemExit(f"the standard time to change is not 2 minutes in {CHANGE_TIME_FILES}")
+    return 120
+
+
+def load_change_times(con, files, spill):
+    for feed in SIDES.values():
+        path = spill / f"{feed}-transfers.txt"
+        with zipfile.ZipFile(files[pages.FILES[feed]]["path"]) as archive, archive.open("transfers.txt") as source, path.open("wb") as target:
+            shutil.copyfileobj(source, target)
+        con.execute(
+            f"""
+            CREATE TABLE {feed}.change_time AS
+            SELECT a.stop_number AS from_stop, b.stop_number AS to_stop, min(min_transfer_time::INT) AS seconds, max(min_transfer_time::INT) AS longest
+            FROM read_csv('{path.as_posix()}', all_varchar = true, header = true, delim = ',', quote = '"') x
+            JOIN {feed}.stop a ON a.stop_id = x.from_stop_id JOIN {feed}.stop b ON b.stop_id = x.to_stop_id
+            WHERE transfer_type = '2' AND coalesce(from_trip_id, '') = '' AND coalesce(from_route_id, '') = '' GROUP BY ALL
+            """
+        )
+        path.unlink()
+        several = con.execute(f"SELECT from_stop, to_stop, seconds, longest FROM {feed}.change_time WHERE seconds <> longest LIMIT 5").fetchall()
+        if several:
+            raise SystemExit(f"{feed}: several times to change between the same stops: {several}")
+
+
+def change_document(con, default, stops, elsewhere, met):
+    abroad = []
+    place = {number: stop["index"] for number, stop in stops.items()}
+    for number in sorted(met - stops.keys()):
+        place[number] = len(stops) + len(abroad)
+        abroad.append([elsewhere[number]["name"], *map(round, elsewhere[number]["position"])])
+    times = {side: {(a, b): n for a, b, n in con.execute(f"SELECT from_stop, to_stop, seconds FROM {feed}.change_time").fetchall() if a in place and b in place} for side, feed in SIDES.items()}
+    own, walks = [], []
+    for a, b in sorted(times["old"].keys() | times["new"].keys(), key=lambda pair: (place[pair[0]], place[pair[1]])):
+        old, new = (times[side].get((a, b)) for side in SIDES)
+        if a != b:
+            walks.append([place[a], place[b], old, new])
+            continue
+        old, new = (default if seconds is None else seconds for seconds in (old, new))
+        if (old, new) != (default, default):
+            own.append([place[a], old, new])
+    print(
+        f"time to change: {default} s where the file has no value, {len(own)} stops with another value, {sum(old != new for _, old, new in own)} of them not the same in both years, "
+        f"{len(walks)} walks, {sum(old is None for *_, old, new in walks)} only in the new and {sum(new is None for *_, old, new in walks)} only in the old file"
+    )
+    return {"default": default, "default_source": CHANGE_TIME_SOURCE, "elsewhere": abroad, "stops": own, "walks": walks}
 
 
 def feature(properties, shapes):
@@ -1141,10 +1604,15 @@ def run(arguments):
     measure_distances(changes, distances)
     moves = {key: moved_departures(found, lambda a, b, label=key[0]: distances.metres(label, a, b), NEAR_M) for key, found in changes.items()}
     net, change, uneven = compare(stops, totals, means, moves)
-    lines_of = stop_lines(con, stops, lines, moves)
+    load_on_map(con, stops, municipalities)
+    days, unusual = choose_dates(con)
+    load_hops(con)
+    nearby = gains_nearby(changes, moves, distances.metres)
+    print(f"{len(nearby)} lines at a stop lose departures and gain some within {MENTIONED_WITHIN_M} m, mentioned and not subtracted")
+    lines_of = stop_lines(con, stops, lines, moves, line_flags(con, lines, moves), nearby)
     incomplete = incomplete_operators(con, stops, lines_of, change)
-    documents = map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete)
-    report(con, stops, lines, totals, means, net, change, uneven, moves, abroad, nowhere, municipalities)
+    documents = map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete, days, unusual)
+    report(con, stops, lines, lines_of, totals, means, net, change, uneven, moves, abroad, nowhere, municipalities)
     staging = arguments.target.parent / f"{arguments.target.name}-staging"
     shutil.rmtree(staging, ignore_errors=True)
     for name, document in documents.items():
@@ -1155,7 +1623,11 @@ def run(arguments):
         say("borders written")
     else:
         print("no borders, because --borders is not given")
-    write_places(con, staging, stops, {stop["stop_number"]: stop for stop in abroad + nowhere}, municipalities, checked, say)
+    default = default_change_time(files)
+    load_change_times(con, files, spill)
+    elsewhere = {stop["stop_number"]: stop for stop in abroad + nowhere}
+    met = write_places(con, staging, stops, elsewhere, municipalities, checked, days, unusual, say)
+    pages.write(staging / "changes.json", change_document(con, default, stops, elsewhere, met))
     con.close()
     replace_folder(arguments.target, staging)
     shutil.rmtree(spill)

@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from preview_feeds import A1, A2, A3, B1, B2, C1, C2, D1, NEW_DAYS, OLD_DAYS, trip, write_feed, write_store
+from preview_feeds import A1, A2, A3, B1, B2, C1, C2, D1, NEW_DAYS, OLD_DAYS, archive, trip, write_feed, write_store
 from small_feeds import CORNER, multipolygon, square
 
 SCRIPT = Path(__file__).parents[2] / "audit" / "map_data.py"
@@ -109,13 +109,14 @@ class Place:
 
 @pytest.fixture
 def make(tmp_path, capsys):
-    def run(old, new, links=None, positions=None, interval=(), weekday=4, names=None):
+    def run(old, new, links=None, positions=None, interval=(), weekday=4, names=None, changes=None, standard="02"):
         where = POSITIONS | (positions or {})
         for feed, trips in (("final2026", old), ("final2027", new)):
             write_feed(tmp_path / "work", feed, QUIET + trips, interval if feed == "final2027" else (), (names or {}).get(feed), places=where, positions=where)
         files = {map_data.BOUNDARY_FILE: boundaries(tmp_path / "boundaries.gpkg")}
+        files |= {name: archive("UMSTEIGB", f"9999999 {standard} {standard} STANDARD\n") for name in map_data.CHANGE_TIME_FILES}
         trip_links = {feed: [(f"t{len(QUIET) + a}", f"t{len(QUIET) + b}") for a, b in pairs] for feed, pairs in (links or {}).items()}
-        write_store(tmp_path / "raw", trip_links, PLACES, files)
+        write_store(tmp_path / "raw", trip_links, PLACES, files, changes)
         published(tmp_path / "pages", weekday)
         map_data.run(argparse.Namespace(store=tmp_path / "raw", work=tmp_path / "work", pages=tmp_path / "pages", target=tmp_path / "data", memory="700MB", borders=False))
         return Result(tmp_path / "data", capsys.readouterr().out)
@@ -195,15 +196,16 @@ def test_a_new_name_that_fits_two_lines_is_marked_and_not_joined(make):
 def test_an_operator_that_is_in_one_file_until_march_only_is_marked(make):
     trips = {service: [{**one, "operator": "2"} for one in rides("5", (8, 9), [A1, B1], service)] for service in ("until_march", "daily")}
     result = make(trips["until_march"], trips["daily"])
-    assert result.map["incomplete"] == [{"operator": "Tram AG", "side": "old", "first": "2025-12-14", "last": "2026-03-31"}]
+    assert result.map["incomplete_operators"] == [{"operator": "Tram AG", "side": "old", "first": "2025-12-14", "last": "2026-03-31"}]
     assert [result.stops["incomplete"][result.listed[stop]["i"]] for stop in (A1, D1)] == [1, 0]
     assert result.line(A1, "5")["incomplete"] == "old" and Place(result, 1).document["lines"][0]["incomplete"] == "old"
-    assert result.normal(A1) == (0, 2, 0) and result.counts(1) == (0, 1)
+    assert result.normal(A1) == (0, 2, 0) and result.counts(1) == (0, 0)
+    assert (result.municipality(1)["incomplete"], result.map["incomplete"]["weekday"], result.map["more"]["weekday"]) == ({"weekday": 1, "saturday": 1, "sunday": 1}, 1, 0)
 
 
 def test_an_operator_with_the_same_season_in_both_files_is_complete(make):
     trips = [{**one, "operator": "2"} for one in rides("5", (8, 9), [A1, B1], "until_march")]
-    assert make(trips, trips).map["incomplete"] == []
+    assert make(trips, trips).map["incomplete_operators"] == []
 
 
 def test_a_line_that_moved_to_a_stop_nearby_is_no_loss(make):
@@ -236,10 +238,49 @@ def test_a_stop_beyond_the_limit_is_another_stop(make, metres, moved):
     assert result.map["near_m"] == map_data.NEAR_M
 
 
+def test_a_gain_of_the_line_within_500_m_is_mentioned_and_not_subtracted(make):
+    far = {A2: point(1, 5500), A3: point(1, 5501)}
+    result = make(rides("5", (8, 9), [A1, B1]), rides("5", (8,), [A2, B1]) + rides("5", (8, 9), [A3, B1]), positions=far)
+    assert (result.normal(A1), result.normal(A2), result.counts(1)) == ((2, 0, 0), (0, 1, 0), (1, 2))
+    assert result.line(A1, "5")["nearby"] == [[result.listed[A2]["i"], 500, 1, 0, 0]]
+    assert "nearby" not in result.line(A2, "5")
+
+
+def test_a_moved_departure_is_not_mentioned_a_second_time(make):
+    near = {A2: point(1, 5100), A3: point(1, 5300)}
+    result = make(rides("5", (8, 9, 10), [A1, B1]), rides("5", (8,), [A2, B1]) + rides("5", (8,), [A3, B1]), positions=near)
+    line = result.line(A1, "5")
+    assert ([row["i"] for row in line["moved_to"]], line["nearby"]) == ([result.listed[A2]["i"]], [[result.listed[A3]["i"], 300, 1, 0, 0]])
+
+
+def test_a_loss_that_moved_as_a_whole_has_no_stop_nearby_to_mention(make):
+    near = {A2: point(1, 5100), A3: point(1, 5300)}
+    result = make(rides("5", (8,), [A1, B1]), rides("5", (8,), [A2, B1]) + rides("5", (8,), [A3, B1]), positions=near)
+    assert "moved_to" in result.line(A1, "5") and "nearby" not in result.line(A1, "5")
+
+
 def test_an_additional_stop_on_a_line_is_more_and_no_move(make):
     result = make(rides("5", (8, 9), [A1, B1]), rides("5", (8, 9), [A1, A2, B1]))
     assert (result.normal(A1), result.normal(A2)) == ((2, 2, 0), (0, 2, 0))
     assert result.counts(1) == (0, 1)
+    assert result.line(A2, "5")["also_here"] is True and "also_here" not in result.line(A1, "5")
+
+
+def test_a_line_that_goes_on_without_calling_is_marked(make):
+    through = rides("5", (8, 9), [A1, B1, C1])
+    result = make(through, rides("5", (8, 9), [A1, C1]))
+    assert result.line(B1, "5")["passes"] is True and "passes" not in result.line(A1, "5")
+
+
+def test_a_line_that_takes_another_way_or_ends_earlier_is_not_called_passing(make):
+    old = rides("5", (8, 9), [A1, B1, C1]) + rides("6", (8, 9), [A1, B2, C1])
+    result = make(old, rides("5", (8, 9), [A1, A3, C1]) + rides("6", (8, 9), [A1, C2]))
+    assert "passes" not in result.line(B1, "5") and "passes" not in result.line(B2, "6")
+
+
+def test_a_stop_added_while_the_line_loses_trips_is_not_called_additional(make):
+    result = make(rides("5", (8, 9, 10), [A1, B1]), rides("5", (8, 9), [A1, A2, B1]), positions={A2: point(1, 6000)})
+    assert "also_here" not in result.line(A2, "5")
 
 
 def test_a_departure_moves_to_one_stop_only_and_to_the_nearest_first(make):
@@ -254,6 +295,7 @@ def test_a_gain_takes_the_departures_of_one_lost_stop_only(make):
     result = make(rides("5", (8, 9), [A1, B1]) + rides("5", (8, 9), [A3, B1]), rides("5", (8, 9), [A2, B1]), positions=near)
     assert (result.normal(A1), result.normal(A3), result.normal(A2)) == ((2, 0, 0), (2, 0, -2), (0, 2, 2))
     assert result.counts(1) == (1, 0)
+    assert "nearby" not in result.line(A1, "5")
 
 
 def test_cable_cars_and_lines_with_intervals_are_left_out_in_both_years(make):
@@ -422,6 +464,75 @@ def test_the_former_result_comes_back_when_the_new_one_cannot_take_its_place(tmp
     map_data.replace_folder(target, staging)
     assert (target / "map.json").read_text(encoding="utf-8") == "new"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["data"]
+
+
+def arrivals(result, bfs, side="new"):
+    document = result.read(f"arrivals/{bfs}")
+    names = [int(row[1].split()[1]) for row in document["stops"]]
+    return [{**row, "line": document["lines"][row["line"]]["name"], "calls": [names[call] for call in row["calls"]]} for row in document["patterns"] if row["side"] == side]
+
+
+def test_arrivals_end_at_the_last_exit_in_the_municipality_and_begin_at_the_first_boarding(make):
+    line = rides("5", (8, 9), [B1, A1, A2, C1, C2, D1], no_entry=[B1, A2], no_exit=[C2])
+    result = make(line, line)
+    assert sorted(arrivals(result, 3), key=lambda row: row["line"]) == [
+        {"side": "new", "line": "5", "calls": [A1, A2, C1], "minutes": [0, 5, 10], "alight": [2], "no_board": [1], "departures": {"weekday": [490, 550], "saturday": [], "sunday": []}},
+        {"side": "new", "line": "9", "calls": [D1, C2], "minutes": [0, 5], "alight": [1], "departures": {"weekday": [425, 545, 725, 1025], "saturday": [545], "sunday": [545]}},
+    ]
+    assert [row["calls"] for row in arrivals(result, 1)] == [[A1, A2]]
+
+
+def test_arrivals_name_the_line_of_each_part_of_a_linked_ride(make):
+    first, second = trip("5", "workday", 8, [A1, B1]), trip("6", "workday", 8.25, [B1, C1])
+    result = make([first, second], [first, second], links={"final2027": [(0, 1)]})
+    linked = next(row for row in arrivals(result, 3) if row["line"] == "6")
+    names = [line["name"] for line in result.read("arrivals/3")["lines"]]
+    assert (linked["calls"], linked["minutes"], linked["linked_from"], linked["alight"]) == ([A1, B1, C1], [0, 5, 20], 1, [2])
+    assert [[position, names[line]] for position, line in linked["line_at"]] == [[0, "5"], [1, "6"]]
+    assert linked["wait"] == [[1, 10]]
+    assert next(row for row in arrivals(result, 3, "old") if row["line"] == "6")["calls"] == [B1, C1]
+
+
+def test_two_parts_of_a_train_that_join_bring_the_shared_ride_once(make):
+    trips = [trip("5", "workday", 8, [A1, B1]), trip("5", "workday", 8, [A3, B1]), trip("5", "workday", 8.25, [B1, B2, C1])]
+    result = make(trips, trips, links={"final2027": [(0, 2), (1, 2)]})
+    found = [row for row in arrivals(result, 3) if row["line"] == "5"]
+    assert sorted((row["calls"][0], row.get("no_board")) for row in found) == [(A1, None), (A3, [1, 2])]
+
+
+def test_a_ride_that_places_and_arrivals_do_not_share_stops_the_run(make, monkeypatch):
+    kept = map_data.finish_arrival
+    monkeypatch.setattr(map_data, "finish_arrival", lambda path, home, *rest: None if D1 in home else kept(path, home, *rest))
+    line = [trip("5", "sunday", 10, [A1, D1])]
+    with pytest.raises(SystemExit, match="differ between places and arrivals"):
+        make(line, line)
+
+
+def test_the_time_to_change_is_the_one_of_the_file_or_the_documented_standard(make):
+    line = rides("5", (8,), [A1, B1, ABROAD])
+    times = {"final2026": [(A1, A1, 300), (B1, B2, 180), (D1, D1, 120)], "final2027": [(A1, A1, 240), (ABROAD, ABROAD, 60)]}
+    result = make(line + rides("5", (8,), [B2, B1]), line + rides("5", (8,), [B2, B1]), changes=times)
+    changes, index = result.read("changes"), {stop: row["i"] for stop, row in result.listed.items()}
+    assert (changes["default"], changes["default_source"]) == (120, map_data.CHANGE_TIME_SOURCE)
+    assert changes["stops"] == [[index[A1], 300, 240], [len(result.listed), 120, 60]]
+    assert changes["walks"] == [[index[B1], index[B2], 180, None]]
+    assert [row[0] for row in changes["elsewhere"]] == [f"Halt {ABROAD}"]
+
+
+def test_another_standard_time_to_change_stops_the_run(make):
+    with pytest.raises(SystemExit, match="standard time to change"):
+        make([], [], standard="05")
+
+
+def test_a_municipality_far_from_its_normal_day_is_marked(make):
+    large = [*rides("5", range(8, 14), [A1, A2], "spring"), *rides("6", range(8, 14), [A1, A2], "from_january")]
+    trips = large + rides("7", (8, 9), [B1, B2], "most") + rides("8", range(6, 20), [C1, C2])
+    result = make(trips, trips)
+    assert (result.normal(A1), result.normal(B1)) == ((6, 6, 0), (2, 2, 0))
+    places = {bfs: Place(result, bfs).document for bfs in (1, 2, 4)}
+    assert places[1]["days"] == places[2]["days"] == places[4]["days"] == result.map["days"]
+    assert [places[bfs].get("unusual") for bfs in places] == [None, {"weekday": True}, None]
+    assert result.map["unusual"] == {"weekday": 1, "saturday": 0, "sunday": 0}
 
 
 def topology(arcs, ids=(1, 2)):
