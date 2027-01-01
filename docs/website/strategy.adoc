@@ -266,6 +266,7 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 *What counts as a change.*
 
 * *A normal day.* The number of departures is the median over all dates of the day type, a whole number that really occurs. On four Saturdays in spring 2027 no train runs from Roggwil to Baden. The mean made 17.5 out of 19 and told of a loss that no normal Saturday has.
+* *The year must confirm the normal day.* A stop that is served for half of the year has a median that jumps. Giswil, Emmenrank has 14 departures a weekday from May to October in both years, but the medians are 14 and 0, because the season fills a few weekdays less. So a change of the median counts only if the mean over all dates moves the same way by at least half as much. Otherwise, and if the mean moves by one or more while the median stays, the stop is *uneven*: it stays a grey point and says "Fährt nicht an allen Tagen gleich, darum nicht eingestuft", with both means. The map says how many stops that are. Half is a trial limit. Measured on weekdays: 214 of 2,270 losses fall away, 1,285 of 24,866 stops are uneven. With a third it is 159 losses, with two thirds 334.
 * *A line that moved to a neighbouring stop is no loss.* Bus 781 runs 121 times a day in Opfikon in both years. In 2027 it stops at Halden instead of Oberhusen, 80 m away. If a line loses departures at one stop and gains them at another nearby, the smaller of the two numbers is "moved" and not counted as gone or new. The distance that counts as nearby is measured, not chosen here.
 * *At least one departure a day* must be gone or new, the same trial limit as on the municipality page.
 * Only two final timetables are compared. A draft never gets a map, because missing lines would look like cuts.
@@ -312,6 +313,9 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 * A stop that is gone while a neighbouring stop within the measured distance is new on the same line has moved. It says "hält neu 80 m weiter" and is not in the list of losses.
 * A destination reached only over a link, where the vehicle goes on under a new number, is not called gone or new. It says "nicht vergleichbar", see the rule for links.
 * *A normal day is a real day.* For each day type and year one date is chosen whose departures at the place come closest to the median over all dates. The page names it: "Gezeigt ist Dienstag, 9. März 2027." Anyone can look up that day in the official timetable.
+* *Both dates lie in the same season.* They are chosen as a pair, at most 21 days apart in the year, the limit of ADR 0004. Chosen one by one, they lay more than 60 days apart on weekdays in 127 of 2,069 municipalities, so a summer boat looked new and a ski bus looked gone.
+* A destination that is missing on the chosen date, but is reached directly from the place on at least half as many dates of that year as in the other year, is not called gone. It belongs to "nicht vergleichbar" with the words "an anderen Tagen direkt erreichbar". The same holds for new ones.
+* A connection that runs only in another season than the chosen dates is not shown. The page says so: "Gezeigt ist ein normaler Tag. Saisonale Fahrten können fehlen."
 * Only connections without a change. The page says so above the list: "Verbindungen mit Umsteigen sind nicht enthalten." A search with changes needs walking times and transfer times and comes later.
 
 *Words.* "Direkt ab {Ort}". "{n} Haltestellen sind nicht mehr direkt erreichbar, {m} sind neu." If none: "Alle Haltestellen, die {A} direkt erreichbar waren, sind es auch {N}." Link to the page of the municipality if it has one.
@@ -338,7 +342,7 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 |Limit below which a small difference counts as almost equal |One departure a day, a trial value, also for stops and direct trips. Dozwil has 29.5 and 29.7, only because the years have different dates. For a large town the limit matters less since the headline names the number. To settle: distribution of differences, final 2026 to final 2027 |Owner
 |Distance up to which a stop counts as the neighbour of another |Measured for the map: distances between the two stops of a line that loses at one what it gains at the other |Data, then owner
 |How much of a change in direct trips may come from links |Less than half, a trial value. On the six pages it makes no difference whether the limit is a tenth or a half. To settle: the same count for all municipalities |Owner
-|Two rules for departures per day: total divided by dates, or mean per weekday first (ADR 0004) |The site uses total divided by dates, as the schema does |L5
+|The year must confirm at least half of a change (ADR 0010) |Trial limit, measured with a third and two thirds |L5
 |List of regional centres, address for error reports, name of the publisher |Destinations in alphabetical order. The other two are not in the preview, but needed before publication |Owner
 |===
 
