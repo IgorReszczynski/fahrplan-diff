@@ -17,7 +17,7 @@ Comparing each date with the same week of the next year also fails, because scho
 * Dates with the same trips on both sides form a day group. Trips are matched once per group.
 * An event names the dates it affects and the dates compared. A single date is only an example.
 * Public holidays are excluded per canton. School holidays and building sites stay in.
-* Counts per day type are the mean per weekday first, then the mean of the weekdays. Clock times are the most common value with its share of dates.
+* Counts per day type follow link:0010-normal-day-confirmed-by-the-year.adoc[0010]. Clock times are the most common value with its share of dates.
 
 == Consequences
 

@@ -1,0 +1,47 @@
+= 0010: A normal day, confirmed by the year
+
+== Status
+
+Proposed
+
+== Context
+
+The documents held two rules for the number of departures a day: all departures divided by the number of dates, and the mean per weekday first, then the mean of the weekdays. Both are means, so a few dates with a closure move them. On four Saturdays in spring 2027 no train runs from Roggwil to Baden. The mean fell from 18.6 to 17.5, and the page told of a loss. Every other Saturday has 19 trains in both years.
+
+The median is not moved by that. It is a whole number that occurs on a real date. But it jumps at stops that are served for about half of the year.
+
+Measured on the final timetables of 2026 and 2027, 24,866 stops with departures on weekdays:
+
+[cols="5,1"]
+|===
+|Comparison |Stops
+
+|The two means differ by more than 0.1 |168
+|The two means differ by more than 0.5 |1
+|Mean changes by 1 or more, median stays |780
+|Median changes, mean by less than 1 |1,043
+|Both change by 1 or more, in opposite directions |112
+|===
+
+* Giswil, Emmenrank: 14 departures from May to October in both years. Medians 14 and 0, means 7.1 and 6.6.
+* Biel Mett: 78 departures on a normal weekday in both years, but 2 or 3 in the winter and the summer of 2027. Medians 78 and 78, means 78.5 and 51.6.
+* Zürich, Bristenstrasse: medians 1,009 and 879, means 885 and 887.
+
+== Decision
+
+* The number shown for a day type is the median over its dates. Dates without a departure count as zero.
+* A change is stated only if the mean over all dates moves in the same direction by at least half of the change of the median. Departures moved to a neighbouring stop are taken off both first.
+* If the year does not confirm the change, or if only the mean moves by one or more, the stop is uneven. It is not called a loss or a gain. Both means are shown.
+* The number of uneven stops is published with every comparison.
+* The mean is the plain one: all departures divided by the number of dates. Tables keep the total and the number of dates, and get the median.
+
+== Consequences
+
+* 214 of 2,270 losses and 291 of 4,825 gains on weekdays are not stated any more. 1,285 stops (5.2 %) are uneven.
+* A bus that runs on Wednesday and Friday only has a median of 0. If it is cut, the stop is uneven and not a loss.
+* A closure shows as uneven. The dates on which it applies come only with the day groups of link:0004-compare-the-whole-year.adoc[0004].
+
+== What would change it
+
+* Day groups replace the median: they know which dates changed.
+* The half is a trial limit. With a third, 159 losses fall away, with two thirds 334.
