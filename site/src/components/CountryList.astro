@@ -1,0 +1,29 @@
+---
+import { CANTON } from "../lib/labels.ts";
+import { natural } from "../lib/format.ts";
+import { country } from "../lib/site.ts";
+
+const cantons = country.map.cantons
+  .map(({ code }) => ({
+    code,
+    name: CANTON[code],
+    municipalities: country.map.municipalities.filter((one) => one.canton === code).sort((a, b) => natural(a.name, b.name)),
+  }))
+  .sort((a, b) => natural(a.name, b.name));
+---
+
+<section class="cantons" data-heading>
+  <h2 tabindex="-1">Gemeinden nach Kanton</h2>
+  {
+    cantons.map(({ code, name, municipalities }) => (
+      <details data-canton={code}>
+        <summary>{name}</summary>
+        <ul>
+          {municipalities.map((one) => (
+            <li>{one.name}</li>
+          ))}
+        </ul>
+      </details>
+    ))
+  }
+</section>

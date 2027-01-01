@@ -2,9 +2,11 @@ import argparse
 import importlib.util
 import io
 import json
+import pickle
 import sqlite3
 import struct
 import zipfile
+from array import array
 from pathlib import Path
 
 import pytest
@@ -214,3 +216,24 @@ def test_another_order_of_the_published_stops_stops_the_run(make, tmp_path):
     path.write_text(json.dumps(columns), encoding="utf-8")
     with pytest.raises(SystemExit, match="first difference is at"):
         network.run(argparse.Namespace(store=tmp_path / "raw", work=tmp_path / "work", map=tmp_path / "map", target=tmp_path / "network", memory="700MB", places=[]))
+
+
+def test_a_saved_step_comes_back_as_it_was_and_is_computed_once(tmp_path):
+    value = {("a", 1): [(None, array("i", [1, -2])), {3, 4}, b"5", 0.5], "day": {"first": "2026-12-13"}}
+    for compute in (lambda: value, lambda: pytest.fail("computed again")):
+        assert network.step(tmp_path, "ways", "key", compute, print) == value
+    assert network.step(tmp_path, "ways", "other key", lambda: 7, print) == 7
+
+
+@pytest.mark.parametrize("position", ["key", "result"])
+def test_a_saved_step_cannot_run_code(tmp_path, position):
+    class Attack:
+        def __reduce__(self):
+            return Path.touch, (tmp_path / "ran",)
+
+    with (tmp_path / "ways.pickle").open("wb") as file:
+        for part in ("key", "result"):
+            pickle.dump(Attack() if part == position else "key", file)
+    with pytest.raises(pickle.UnpicklingError, match="only plain values"):
+        network.step(tmp_path, "ways", "key", lambda: 1, print)
+    assert not (tmp_path / "ran").exists()

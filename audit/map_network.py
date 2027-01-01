@@ -107,12 +107,19 @@ def fingerprint(*parts):
     return digest.hexdigest()
 
 
+class PlainValues(pickle.Unpickler):
+    def find_class(self, module, name):
+        if module != "array" or name not in ("array", "_array_reconstructor"):
+            raise pickle.UnpicklingError(f"a saved step holds only plain values and arrays, not {module}.{name}")
+        return super().find_class(module, name)
+
+
 def step(folder, name, key, compute, say):
     path = folder / f"{name}.pickle"
     if path.exists():
         with path.open("rb") as file:
-            if pickle.load(file) == key:
-                result = pickle.load(file)
+            if PlainValues(file).load() == key:
+                result = PlainValues(file).load()
                 say(f"{name} taken from {path}")
                 return result
     result = compute()

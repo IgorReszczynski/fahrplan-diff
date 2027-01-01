@@ -5,6 +5,9 @@ from pathlib import Path
 
 import duckdb
 
+sys.path.insert(0, str(Path(__file__).parent))
+from raw_store import quoted, stored_path
+
 FIRST_NUMBER_ABROAD = 7000
 
 
@@ -12,7 +15,7 @@ def raw_path(store, name):
     with (store / "manifest.jsonl").open(encoding="utf-8") as file:
         for entry in map(json.loads, file):
             if entry["name"] == name:
-                return (store / entry["file_hash"][:2] / entry["file_hash"]).as_posix()
+                return stored_path(store, entry).as_posix()
     raise SystemExit(f"{name} is not in {store}")
 
 
@@ -30,7 +33,7 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path, help="output folder of draft_coverage.py")
     parser.add_argument("register_date", help="date on which the stop register is read")
     arguments = parser.parse_args()
-    folder = arguments.folder.as_posix()
+    folder = quoted(arguments.folder)
     con = duckdb.connect(config={"memory_limit": "1GB", "threads": 4})
     con.execute(f"CREATE VIEW line_period AS SELECT * FROM '{folder}/lines_*.parquet' WHERE in_draft")
     con.execute(
@@ -38,10 +41,11 @@ if __name__ == "__main__":
         CREATE TEMP TABLE place AS
         SELECT number::INT AS stop_number, any_value(fsoNumber::INT) AS bfs, any_value(municipalityName) AS name,
                any_value(cantonAbbreviation) AS canton, any_value(fsoNumber::INT) < {FIRST_NUMBER_ABROAD} AS is_municipality
-        FROM read_csv('{raw_path(arguments.store, "full-swiss-service-point.csv")}', all_varchar = true, header = true, delim = ';')
-        WHERE validFrom <= '{arguments.register_date}' AND validTo >= '{arguments.register_date}' AND fsoNumber IS NOT NULL
+        FROM read_csv($register, all_varchar = true, header = true, delim = ';')
+        WHERE validFrom <= $date AND validTo >= $date AND fsoNumber IS NOT NULL
         GROUP BY 1
-        """
+        """,
+        {"register": raw_path(arguments.store, "full-swiss-service-point.csv"), "date": arguments.register_date},
     )
     con.execute(
         f"""

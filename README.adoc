@@ -1,16 +1,36 @@
 = Fahrplan-Diff
 
-What does a timetable change do to one Swiss municipality?
+A map of what the new Swiss timetable changes at your stop. It shows for every stop which buses, trams and trains run more or less often in 2027 than in 2026, and which ones are gone.
 
-Fahrplan-Diff compares two Swiss timetables and shows the result per municipality: departures gained and lost, first and last connections, direct links, and the last way home from a regional centre. During the national consultation it helps people write their own factual comment to their canton.
+*https://fahrplan-diff.vercel.app[Open the map]* (in German)
+
+image::docs/website/map.png[Map of Switzerland with the railway lines that have more trains in blue and fewer in orange,link=https://fahrplan-diff.vercel.app]
+
+Timetable data: https://opentransportdata.swiss[opentransportdata.swiss]. Borders, lakes and tracks: ©swisstopo.
 
 NOTE: This is an independent project. It is not an official service of the Confederation, a canton or a transport operator.
 
 == Status
 
-Planning. No website is public yet. The repository holds the contracts between the parts, tests that try to break them, and in `site/` a website that can be built as a local preview.
+The map is a preview. Errors are possible, and every one you https://github.com/IgorReszczynski/fahrplan-diff/issues[report] helps.
 
-The data audit has its link:docs/data-audit-results.adoc[first result]: a loss in a draft timetable must be confirmed by the operator or the canton before it is published. For 2027, 31 of 80 municipalities with a clear loss in the draft had none in the final timetable.
+* A second program, written without looking at the first one, counted the departures again from the source files. What it found is listed in https://github.com/IgorReszczynski/fahrplan-diff/issues/78[issue 78], repaired or still open.
+* Cable cars and funiculars are not compared yet. Buses on demand are not counted.
+* A line closed for construction can look like a loss. The map does not show the dates of a closure yet.
+* The numbers of the map come from the scripts in `audit/`. The parts described below are designed and have contracts with tests, but are not built yet.
+
+Planned next: read the draft timetable during the national consultation, so that people can write their own factual comment to their canton. The link:docs/data-audit-results.adoc[data audit] shows why this needs care: for 2027, 31 of 80 municipalities with a clear loss in the draft had none in the final timetable. A loss in a draft must therefore be confirmed by the operator or the canton before it is published.
+
+== How the departures are counted
+
+The map compares the two final timetables from https://opentransportdata.swiss[opentransportdata.swiss] on a normal day, separately for weekdays, Saturdays and Sundays.
+
+* The number of a stop is the median over all dates of that kind of day.
+* A change is stated only if the mean of the whole year confirms at least half of it. Otherwise the stop is grey.
+* If a stop moved by 200 metres or less, its departures are not called a loss.
+* Where a file has a gap, the stops concerned are left out instead of estimated.
+
+The reasons and the measurements are in link:docs/adr/0010-normal-day-confirmed-by-the-year.adoc[decision 0010].
 
 == How it is cut
 
@@ -51,12 +71,12 @@ Every source with its terms and attribution is in link:LICENCES.md[LICENCES.md].
 uv run pytest
 ----
 
-The website needs Node 26 and, for its tests, an installed Chrome. The tests use an invented data set. A build reads the files described in `contracts/publish/` from the folder in `FAHRPLAN_DATA` and stops when it is missing or a file is invalid.
+The website needs Node 26.12 and, for its tests, an installed Chrome. The tests use an invented data set. A build reads the files of the map, described in `site/src/schema/`, from the folder in `FAHRPLAN_MAP`. It stops when the folder is missing or a file is invalid. A build for the public website also gets `FAHRPLAN_PUBLIC=1` and its address in `FAHRPLAN_ADDRESS`, for example `https://fahrplan.example`. Shared links need it, so the build stops without it.
 
 [source,sh]
 ----
 cd site
 npm ci --ignore-scripts
 npm test
-FAHRPLAN_DATA=/path/to/data npm start
+FAHRPLAN_MAP=/path/to/map npm start
 ----

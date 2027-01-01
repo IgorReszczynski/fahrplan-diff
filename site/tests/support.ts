@@ -17,6 +17,7 @@ const TYPES: Record<string, string> = {
   ".css": "text/css",
   ".js": "text/javascript",
   ".json": "application/json",
+  ".topojson": "application/json",
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
@@ -49,11 +50,13 @@ export async function serve(root: string): Promise<Served> {
   };
 }
 
-export function openBrowser(javaScriptEnabled = true, profile = "chrome-profile"): Promise<BrowserContext> {
+export function openBrowser(javaScriptEnabled = true, profile = "chrome-profile", deviceScaleFactor = 1, hasTouch = false): Promise<BrowserContext> {
   return chromium.launchPersistentContext(join(WORK, profile), {
     channel: "chrome",
     headless: true,
     javaScriptEnabled,
+    deviceScaleFactor,
+    hasTouch,
     viewport: { width: 360, height: 740 },
     args: [
       "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints",
@@ -63,10 +66,11 @@ export function openBrowser(javaScriptEnabled = true, profile = "chrome-profile"
   });
 }
 
-export function build(data: string | undefined, out: string, example: string): Promise<{ code: number | null; output: string }> {
-  const env: NodeJS.ProcessEnv = { ...process.env, FAHRPLAN_OUT: out, FAHRPLAN_EXAMPLE: example, ASTRO_TELEMETRY_DISABLED: "1" };
-  delete env["FAHRPLAN_DATA"];
-  if (data) env["FAHRPLAN_DATA"] = data;
+export function build(map: string | null, out: string, more: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; output: string }> {
+  const env: NodeJS.ProcessEnv = { ...process.env, FAHRPLAN_OUT: out, ASTRO_TELEMETRY_DISABLED: "1" };
+  for (const name of ["FAHRPLAN_MAP", "FAHRPLAN_PUBLIC", "FAHRPLAN_ADDRESS"]) delete env[name];
+  Object.assign(env, more);
+  if (map) env["FAHRPLAN_MAP"] = map;
   return new Promise((done, fail) => {
     const run = spawn(process.execPath, [join(SITE, "node_modules/astro/bin/astro.mjs"), "build"], { cwd: SITE, env });
     let output = "";

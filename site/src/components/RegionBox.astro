@@ -1,0 +1,48 @@
+---
+import "../styles/region-box.css";
+import "../styles/stop-panel.css";
+import Icon from "./Icon.astro";
+---
+
+<section class="region-box" data-region-box aria-label="Zahlen zum Gebiet" hidden>
+  <h2 class="region-heading">
+    <button type="button" class="region-tab" aria-expanded="false" aria-controls="region-zahlen">
+      <span class="region-tab-name"></span>
+      <span class="region-tab-change"></span>
+      <span class="region-tab-sign"><Icon name="down" /></span>
+    </button>
+  </h2>
+  <div id="region-zahlen" class="region-panel" hidden>
+    <div class="region-head">
+      <button type="button" class="panel-back" data-back hidden><Icon name="back" /><span></span></button>
+      <h2 class="region-name" tabindex="-1"></h2>
+      <p class="region-day"></p>
+      <button type="button" class="region-close" aria-label="Zahlen ausblenden" title="Zahlen ausblenden"><Icon name="down" /></button>
+    </div>
+    <div class="region-body" tabindex="0" role="group" aria-label="Zahlen"></div>
+    <div class="region-foot">
+      <div class="region-search" hidden>
+        <label for="gebiet-suche">Gemeinde oder Kanton hinzufügen</label>
+        <input
+          id="gebiet-suche"
+          type="text"
+          role="combobox"
+          autocomplete="off"
+          autocapitalize="words"
+          spellcheck="false"
+          aria-autocomplete="list"
+          aria-expanded="false"
+          aria-controls="gebiet-vorschlaege"
+        />
+        <ul id="gebiet-vorschlaege" role="listbox" aria-label="Gebiete" hidden></ul>
+      </div>
+      <p class="region-status" role="status"></p>
+      <Icon name="compare" />
+      <button type="button" class="region-compare">Vergleichen</button>
+    </div>
+  </div>
+</section>
+
+<script>
+  import "../scripts/region-box.ts";
+</script>

@@ -13,6 +13,7 @@ from referencing import Registry, Resource
 
 sys.path.insert(0, str(Path(__file__).parent))
 from draft_coverage import LINE_KEY, MODE
+from raw_store import MB, checked_members, quoted, stored_path
 
 CONTRACTS = Path(__file__).parents[1] / "contracts" / "publish"
 NOTICE = "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen."
@@ -118,7 +119,7 @@ REASONS = ("outside_draft_coverage", "trips_may_be_missing", "low_match_confiden
 
 def raw_files(store):
     entries = [json.loads(line) for line in (store / "manifest.jsonl").read_text(encoding="utf-8").splitlines()]
-    return {entry["name"]: {**entry, "path": store / entry["file_hash"][:2] / entry["file_hash"]} for entry in entries}
+    return {entry["name"]: {**entry, "path": stored_path(store, entry)} for entry in entries}
 
 
 def holidays(canton, first, last):
@@ -149,18 +150,19 @@ def load_places(con, files):
                lv95East::DOUBLE AS east, lv95North::DOUBLE AS north,
                CASE WHEN isoCountryCode = 'LI' OR fsoNumber::INT BETWEEN 7000 AND 7099 THEN 'foreign' ELSE 'municipality' END AS kind,
                CASE WHEN isoCountryCode = 'LI' OR fsoNumber::INT BETWEEN 7000 AND 7099 THEN 'li:' ELSE 'bfs:' END || fsoNumber AS place_id
-        FROM read_csv('{register}', all_varchar = true, header = true, delim = ';')
+        FROM read_csv(?, all_varchar = true, header = true, delim = ';')
         WHERE fsoNumber IS NOT NULL
         QUALIFY row_number() OVER (
           PARTITION BY number
           ORDER BY validFrom <= '{PUBLISHED_ON}' DESC, CASE WHEN validFrom <= '{PUBLISHED_ON}' THEN validFrom END DESC, validFrom
         ) = 1
-        """
+        """,
+        [register],
     )
 
 
 def load_feed(con, work, files, feed, spill):
-    base = (work / feed).as_posix()
+    base = quoted(work / feed)
     con.execute(f"CREATE SCHEMA {feed}")
     con.execute(f"CREATE TABLE {feed}.stop AS SELECT stop_id, stop_name, stop_number FROM '{base}/stops.parquet'")
     con.execute(
@@ -180,7 +182,7 @@ def load_feed(con, work, files, feed, spill):
     con.execute(
         f"CREATE TABLE {feed}.interval_line AS "
         + (
-            f"SELECT DISTINCT line FROM {feed}.trip SEMI JOIN '{frequencies.as_posix()}' USING (trip_id)"
+            f"SELECT DISTINCT line FROM {feed}.trip SEMI JOIN '{quoted(frequencies)}' USING (trip_id)"
             if frequencies.exists()
             else "SELECT NULL::VARCHAR AS line WHERE false"
         )
@@ -225,8 +227,8 @@ def load_feed(con, work, files, feed, spill):
     folder = spill / feed
     folder.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(files[FILES[feed]]["path"]) as archive:
-        transfers = archive.extract("transfers.txt", folder)
-    source = f"read_csv('{Path(transfers).as_posix()}', all_varchar = true, header = true, delim = ',', quote = '\"', escape = '\"')"
+        transfers = archive.extract(*checked_members(archive, ["transfers.txt"], 1000 * MB), folder)
+    source = f"read_csv('{quoted(Path(transfers))}', all_varchar = true, header = true, delim = ',', quote = '\"', escape = '\"')"
     columns = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()}
     service = "nullif(x.service_id, '')" if "service_id" in columns else "NULL::VARCHAR"
     con.execute(
@@ -270,7 +272,7 @@ def load_days(con, feed, info):
 
 
 def check_holidays(con, work, feed, info, cantons):
-    base = (work / feed).as_posix()
+    base = quoted(work / feed)
     found = con.execute(
         f"""
         WITH per_service AS (
@@ -407,7 +409,7 @@ def match_lines(con, old, new, kind):
 
 
 def load_calls(con, work, feed, wanted):
-    base = (work / feed).as_posix()
+    base = quoted(work / feed)
     con.execute(f"CREATE TABLE {feed}.wanted_stop AS SELECT stop_number, bfs, canton FROM place WHERE kind = 'municipality' AND bfs IN ({wanted})")
     con.execute(
         f"CREATE TABLE {feed}.used AS SELECT DISTINCT t FROM '{base}/stop_times.parquet' JOIN {feed}.trip USING (trip_id) "
@@ -1082,8 +1084,8 @@ def make_destinations(con, evidence, old, new, bfs, canton, blocked, incomplete,
 
 def register_rows(files):
     with zipfile.ZipFile(files[MUNICIPALITY_REGISTER]["path"]) as archive:
-        name = next(member for member in archive.namelist() if member.endswith("GDEHist_GDE.txt"))
-        text = archive.read(name).decode("latin-1")
+        [member] = checked_members(archive, [next(name for name in archive.namelist() if name.endswith("GDEHist_GDE.txt"))], 10 * MB)
+        text = archive.read(member).decode("latin-1")
     rows = [line.split("\t") for line in text.splitlines()]
     return [
         {"canton": r[2], "bfs": int(r[3]), "name": r[4], "from_nr": r[8], "from": day(r[10]), "to_nr": r[11] or None, "to": day(r[13]) if r[13] else None}

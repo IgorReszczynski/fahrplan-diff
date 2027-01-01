@@ -1,33 +1,42 @@
 ---
-import { site } from "../lib/site.ts";
-import { CANTON } from "../lib/labels.ts";
+import "../styles/search.css";
+import { ICONS, type IconName } from "../lib/icons.ts";
+import { OTHER_NAMES, checkOtherNames } from "../lib/other-names.ts";
+import { country } from "../lib/site.ts";
+import Icon from "./Icon.astro";
 
-const entries = site.municipalities.map(({ entry }) => ({
-  number: entry.bfs_nr,
-  name: entry.name,
-  canton: CANTON[entry.canton],
-  former: entry.former.filter(({ name }) => name !== entry.name).map(({ name, relation }) => ({ name, split: relation === "split_into" })),
-}));
+const SIGNS: IconName[] = ["place", "stop", "train", "tram", "bus", "boat", "cable"];
+checkOtherNames(OTHER_NAMES, country.map.municipalities);
 ---
 
-<div class="search" data-search>
-  <label for="gemeinde">Gemeinde</label>
+<div class="search" data-search role="search">
+  <label class="hidden" for="gemeinde">Ort oder Haltestelle suchen</label>
   <div class="search-box">
+    <Icon name="search" />
     <input
       id="gemeinde"
       type="text"
       role="combobox"
+      placeholder="Ort oder Haltestelle"
       autocomplete="off"
       autocapitalize="words"
+      autocorrect="off"
       spellcheck="false"
+      enterkeyhint="search"
       aria-autocomplete="list"
       aria-expanded="false"
       aria-controls="vorschlaege"
     />
-    <ul id="vorschlaege" role="listbox" aria-label="Vorschläge" hidden></ul>
+    <button class="search-clear" type="button" aria-label="Suche leeren" hidden>
+      <Icon name="clear" />
+    </button>
+    <ul id="vorschlaege" class="search-list" role="listbox" aria-label="Orte und Haltestellen" hidden></ul>
+    <p class="search-status" hidden></p>
   </div>
-  <div class="search-status" role="status"></div>
-  <script is:inline type="application/json" id="gemeinden" set:html={JSON.stringify(entries).replaceAll("<", "\\u003c")} />
+  <p class="search-count hidden" role="status"></p>
+  <svg class="hidden" aria-hidden="true">
+    {SIGNS.map((name) => <symbol id={`zeichen-${name}`} viewBox="0 0 20 20">{ICONS[name].map((path) => <path d={path}></path>)}</symbol>)}
+  </svg>
 </div>
 
 <script>
