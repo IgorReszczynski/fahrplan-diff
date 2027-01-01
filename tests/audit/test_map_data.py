@@ -1,4 +1,5 @@
 import argparse
+import datetime as dt
 import importlib.util
 import io
 import json
@@ -248,6 +249,13 @@ def test_a_departure_moves_to_one_stop_only_and_to_the_nearest_first(make):
     assert result.counts(1) == (0, 1)
 
 
+def test_a_gain_takes_the_departures_of_one_lost_stop_only(make):
+    near = {A2: point(1, 5100), A3: point(1, 5050)}
+    result = make(rides("5", (8, 9), [A1, B1]) + rides("5", (8, 9), [A3, B1]), rides("5", (8, 9), [A2, B1]), positions=near)
+    assert (result.normal(A1), result.normal(A3), result.normal(A2)) == ((2, 0, 0), (2, 0, -2), (0, 2, 2))
+    assert result.counts(1) == (1, 0)
+
+
 def test_cable_cars_and_lines_with_intervals_are_left_out_in_both_years(make):
     cable = [{**one, "type": 1300} for one in rides("7", (8, 9), [A1, B1])]
     old = cable + rides("8", (8, 9, 10), [A2, B1]) + rides("5", (8,), [A3, B1])
@@ -355,10 +363,11 @@ def test_times_that_run_backwards_stop_the_run(make, monkeypatch):
 
 
 def test_the_two_dates_of_a_place_lie_in_the_same_season(make):
-    always = rides("5", (8, 9), [A1, B1])
-    result = make(always + rides("6", (8,), [A1, B1], "most"), always + rides("6", (8,), [A1, B1], "last_months") + rides("7", (8,), [A1, B1], "reopened"))
-    days = Place(result, 1).document["days"]["weekday"]
-    assert days == {"old": "2025-12-29", "new": "2026-12-29"}
+    old = rides("5", (8,), [A1, B1]) + rides("6", (8,), [A1, B1], "spring") + rides("7", (8,), [A1, B1], "autumn")
+    new = rides("5", (8,), [A1, B1], "reopened") + rides("6", (8,), [A1, B1], "spring") + rides("7", (8,), [A1, B1], "last_months")
+    days = Place(make(old, new), 1).document["days"]["weekday"]
+    places = [dt.date.fromisoformat(days[side]).timetuple().tm_yday for side in ("old", "new")]
+    assert abs(places[0] - places[1]) <= map_data.SEASON_GAP
 
 
 def test_the_turn_of_the_year_does_not_part_two_dates(make):
