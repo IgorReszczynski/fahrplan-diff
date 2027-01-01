@@ -823,6 +823,9 @@ def show_deviation(con, feed):
 def load_rides(con, feed):
     pages.load_entries(con, feed, "SELECT bfs FROM on_map")
     pages.load_linked(con, feed)
+    counted = f"(SELECT t FROM {feed}.trip SEMI JOIN {feed}.line_label USING (line))"
+    ended = con.execute(f"DELETE FROM {feed}.linked WHERE from_t NOT IN {counted} OR to_t NOT IN {counted} RETURNING from_t, to_t").fetchall()
+    print(f"{feed}: {len(set(ended))} links from or to a line that is left out are not followed")
     con.execute(f"CREATE TABLE {feed}.link_pair AS SELECT DISTINCT from_t, to_t FROM {feed}.linked")
     con.execute(
         f"""

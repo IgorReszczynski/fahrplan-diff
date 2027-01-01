@@ -348,6 +348,13 @@ def test_a_bus_on_demand_is_listed_and_in_no_number(make):
     assert [line["name"] for line in Place(result, 1).document["lines"]] == ["5"]
 
 
+def test_a_ride_ends_where_the_bus_goes_on_as_a_bus_on_demand(make):
+    trips = [trip("5", "workday", 8, [A1, B1]), {**trip("70", "workday", 8.25, [B1, C1]), "type": 715}, trip("6", "workday", 8.5, [C1, D1])]
+    result = make(trips, trips, links={"final2027": [(0, 1), (1, 2)]})
+    assert [(row["calls"], "linked_from" in row) for row in Place(result, 1).patterns()] == [([A1, B1], False)]
+    assert [row["calls"] for row in arrivals(result, 4) if row["line"] == "6"] == [[C1, D1]]
+
+
 def test_a_stop_file_that_breaks_its_contract_stops_the_run(make, monkeypatch):
     kept = map_data.left_out
     monkeypatch.setattr(map_data, "left_out", lambda *arguments: {**kept(*arguments), "not_compared": {D1: [{"mode": "cable"}]}})
