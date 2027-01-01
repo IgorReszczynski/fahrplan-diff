@@ -120,7 +120,7 @@ For 2027 there are no confirmations, so no cut is stated. Only the rate without 
 |A good record gives only `unconfirmed` |It says which drafts are worth asking about |Two words for "not sure" |The words confuse readers
 |Shifts are guarded like losses |They state that the old departure is gone |More careful wording for railways |A stable train number between draft and final
 |No loss from an absent line in a draft |A draft cannot show the difference between ended and missing |Official closures need the operator's report |A machine-readable list of ended lines
-|Own rules (link:../adr/0003-own-comparison-rules.adoc[ADR 0003]) |Existing engines have no coverage rule |More own code |Evidence at GATE C
+|Own rules (link:../adr/0003-own-comparison-rules.adoc[ADR 0003]) |Existing engines have no coverage rule |More own code |Evidence from the comparison with the two engines
 |===
 
 == Not known yet
@@ -146,7 +146,7 @@ For 2027 there are no confirmations, so no cut is stated. Only the rate without 
 |1 |Absent operators, confirmations and coverage status |v0.2 |Drafts and finals of 2026 and 2027, answers of operators and cantons |`draft_presence`, `line_confirmation`, `line_replacement`, `coverage`, `stop_coverage` |`l4_coverage_rule`, `l4_confirmation` and `l4_stop_coverage` are empty, and the 208 recurring operators are found again |Identity 3
 |2 |Check the draft for 2027 |v0.2 |Final 2026, draft 2027, final 2027 at the change |`draft_outcome`, table of missing shares |Counts per operator and kind of vehicle are reported, with 30 false cuts read by hand |1, Identity 6
 |3 |Name the changes |v0.3 |`trip_match`, `coverage` |`change_event`, `event_match`, `residual`, query for lost through services |All L4 checks are empty for Thurgau, a lost through service without an event is reported, and known changes put into a real file are found |1, Identity 6
-|4 |Compare with two other engines |v0.2 |Cut of a few Thurgau bus operators |Report for GATE C |The steps in ADR 0003 are done and the owner has decided |Identity 6
+|4 |Compare with two other engines |v0.2 |Cut of a few Thurgau bus operators |Report of the comparison |The steps in ADR 0003 are done and the owner has decided |Identity 6
 |5 |Rehearse the draft for 2027 |v0.4 |Package 3, coverage limits |Results as they would have looked in May 2026 |No loss event on an incomplete line, and the largest results are read by hand |2, 3
 |6 |Report draft against final |v1.1 |All three comparisons for 2027 |Counts per error class |Rates have numerator and denominator, and the closed years are named |2, 3
 |7 |First independent test of the rule |v1.2 |Draft and final for 2028 |False-cut rate with the coverage rule |The limits were fixed before the final file was read |5, 6

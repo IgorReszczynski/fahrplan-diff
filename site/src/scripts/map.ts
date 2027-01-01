@@ -1,4 +1,4 @@
-import { COUNTRY, NO_FILTERS, isAddress, readAddress, sameLevel, writeAddress, type Compared, type Filters, type Level, type State, type Window as Window_ } from "../lib/address.ts";
+import { COUNTRY, NO_FILTERS, isAddress, namesOf, readAddress, sameLevel, writeAddress, type Compared, type Filters, type Level, type State, type Window as Window_ } from "../lib/address.ts";
 import { Place, type Direct, type Segment } from "../lib/direct.ts";
 import { framesFor, type Frame } from "../lib/frames.ts";
 import { gapText } from "../lib/gaps.ts";
@@ -415,7 +415,7 @@ async function stopsOf({ canton, number }: Region): Promise<CantonStop[]> {
 function unknownFilters(): string[] {
   if (!place) return [];
   const { stops, modes, lines } = place.choices(filters.dayType);
-  const offered: [keyof Filters, string, readonly string[]][] = [["stop", "ab", stops], ["mode", "mit", modes], ["line", "linie", lines]];
+  const offered: [keyof Filters, string, readonly string[]][] = [["stop", "haltestelle", stops], ["mode", "verkehrsmittel", modes], ["line", "linie", lines]];
   return offered.flatMap(([name, word, values]) => {
     const value = filters[name];
     if (value === null || values.includes(String(value))) return [];
@@ -593,7 +593,7 @@ async function show(state: State, wrong: string[]): Promise<void> {
   showWindows(stackFor(state.window));
   const say = (wrongs: string[]) => {
     const all = [...unknown, ...wrongs];
-    if (all.length > 0) status.textContent = `Diesen Filter gibt es hier nicht: ${all.join(", ")}.`;
+    if (all.length > 0) status.textContent = `Diesen Filter gibt es hier nicht: ${namesOf(all).join(", ")}.`;
   };
   if (sameRegions && !isDirect()) {
     panel.fill(filters);
@@ -643,7 +643,7 @@ async function show(state: State, wrong: string[]): Promise<void> {
   for (const one of compared ?? []) if (one.level !== "country") loadDetail(loaded, onMap(one).canton);
   showName();
   panel.open(own, isDirect(), !compared && level.kind === "canton" ? level.code : null, filters);
-  status.textContent = missing === null ? "" : `Die Gemeinde ${missing} gibt es auf dieser Karte nicht.`;
+  status.textContent = missing === null ? "" : "Diese Gemeinde gibt es auf dieser Karte nicht.";
   say(wrong);
   if (stays) measure();
   else lookAtLevel();
@@ -709,7 +709,7 @@ async function showRegion(): Promise<void> {
     redraw();
     await showWaysFrom(own, found.i, found.name);
   } else if (wanted !== null) {
-    status.textContent = `Die Haltestelle ${wanted} gibt es in ${own.name} nicht.`;
+    status.textContent = `Diese Haltestelle gibt es in ${own.name} nicht.`;
     withoutStop = true;
     showPath();
     showBack();

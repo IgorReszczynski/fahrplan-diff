@@ -303,13 +303,13 @@ test("filters that leave nothing say so and can be reset", async () => {
 
 test("a municipality, a stop or a filter that does not exist says so", async () => {
   await open("#9999");
-  assert.equal(await status().innerText(), "Die Gemeinde 9999 gibt es auf dieser Karte nicht.");
+  assert.equal(await status().innerText(), "Diese Gemeinde gibt es auf dieser Karte nicht.");
   assert.equal(await level(), "country");
   await openWays(9001, "&linie=77&farbe=rot");
-  await status().filter({ hasText: "Diesen Filter gibt es hier nicht: farbe=rot, linie=77." }).waitFor();
+  await status().filter({ hasText: "Diesen Filter gibt es hier nicht: unbekannte Angabe, linie." }).waitFor();
   assert.equal((await group("gone")).length, 1);
   await open("#9001&halt=1");
-  await status().filter({ hasText: "Die Haltestelle 1 gibt es in Testwil nicht." }).waitFor();
+  await status().filter({ hasText: "Diese Haltestelle gibt es in Testwil nicht." }).waitFor();
   await open("#9051");
   await status().filter({ hasText: "In dieser Gemeinde gibt es keine Haltestelle." }).waitFor();
 });

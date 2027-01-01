@@ -152,7 +152,7 @@ The contract knows only the scope `inside`. A row for stations outside could not
 |Boat landings |Six landings lie in the polygon of a lake, which is no municipality: Mammern, Ermatingen, Güttingen and Uttwil in "Bodensee (TG)", Greifensee and Fällanden in "Greifensee" (link:../audit/stops-lines-days.adoc#places[check 10]). Each needs its municipality by hand |L5, by hand
 |Run time of `l5_departures` and `l5_destinations` |Both read every call of both years. Tested on small invented timetables only. Measure on Thurgau, then on all of Switzerland |L5
 |Places for foreign stations |Number of foreign stations with a direct link to Thurgau |L5
-|Who answers a comment on a line that crosses a canton border |Ask the canton of Thurgau |Owner
+|Who answers a comment on a line that crosses a canton border |Open |Owner
 |===
 
 === Which places are regional centres
