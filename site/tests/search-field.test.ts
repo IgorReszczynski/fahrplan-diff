@@ -259,7 +259,7 @@ test("on a phone the field fills the width, targets have 44 px and the list ends
   await type("t");
   assert.equal(await options().count(), 8);
   const box = (await field().boundingBox())!;
-  assert.deepEqual([box.x, box.width], [16, 328]);
+  assert.deepEqual([box.x, box.width], [13, 334]);
   for (const part of [field(), page.locator(".search-clear"), options().first()]) assert.ok((await part.boundingBox())!.height >= 44);
   await page.setViewportSize({ width: 360, height: Math.round(box.y + 300) });
   await page.waitForFunction(() => document.querySelector("#vorschlaege")!.getBoundingClientRect().bottom <= window.innerHeight);

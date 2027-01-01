@@ -1,4 +1,5 @@
 import type { Direct, Place, Segment } from "../lib/direct.ts";
+import type { Frame } from "../lib/frames.ts";
 import { KILOMETRE, toGround, toScreen, type Size, type View } from "../lib/viewport.ts";
 import type { Box, MapFile, MapMunicipality, StopColumns } from "../lib/map-types.ts";
 import { HOLE, discRadius, pointRadius, ringRadius, type Changes } from "../lib/marks.ts";
@@ -71,6 +72,8 @@ export class Painter {
   #ranked: MapMunicipality[] = [];
   #inside: { key: string; stops: Uint8Array } | null = null;
   #stopNames: [number, string][] = [];
+  #shift: [number, number] = [0, 0];
+  #markScale: number | null = null;
 
   constructor(canvas: HTMLCanvasElement, extent: Box) {
     const context = canvas.getContext("2d");
@@ -154,8 +157,8 @@ export class Painter {
       0,
       0,
       -scale,
-      (size.width / 2) * this.#density - (view.east - this.#origin[0]) * scale,
-      (size.height / 2) * this.#density + (view.north - this.#origin[1]) * scale,
+      (this.#shift[0] + size.width / 2) * this.#density - (view.east - this.#origin[0]) * scale,
+      (this.#shift[1] + size.height / 2) * this.#density + (view.north - this.#origin[1]) * scale,
     );
     context.lineJoin = "round";
     draw(pixel);
@@ -255,7 +258,7 @@ export class Painter {
     const stops = this.#stops;
     if (!stops) return;
     const context = this.#context;
-    const radius = pointRadius(view.scale);
+    const radius = pointRadius(this.#markScale ?? view.scale);
     const [west, south, east, north] = this.#visible(view, size, radius);
     const scale = view.scale / KILOMETRE;
     const [left, top] = [size.width / 2 - view.east * scale, size.height / 2 + view.north * scale];
@@ -273,6 +276,7 @@ export class Painter {
     if (!stops) return;
     const context = this.#context;
     const colors = this.#colors;
+    const growth = this.#markScale ?? view.scale;
     let at = 0;
     while (at < order.length) {
       const value = change[order[at]!]!;
@@ -281,7 +285,7 @@ export class Painter {
         at += 1;
         continue;
       }
-      const outer = ring ? ringRadius(-value, view.scale) : discRadius(value, view.scale);
+      const outer = ring ? ringRadius(-value, growth) : discRadius(value, growth);
       const line = ring ? outer * (1 - HOLE) : 0;
       const radius = outer - line / 2;
       const [west, south, east, north] = this.#visible(view, size, outer);
@@ -454,13 +458,52 @@ export class Painter {
     }
   }
 
-  draw(view: View, size: Size, changes: Changes, region: Region | null, chosen: Chosen | null, pointed: Pointed | null): void {
+  #clear(): void {
+    this.#context.setTransform(1, 0, 0, 1, 0, 0);
+    this.#context.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
+  }
+
+  drawFrames(frames: (Frame & { region: Region })[], changes: Changes): void {
+    const context = this.#context;
+    const paths = this.#paths;
+    if (!paths) return;
+    this.#clear();
+    const scales = frames.map(({ view }) => view.scale);
+    this.#markScale = Math.sqrt(Math.min(...scales) * Math.max(...scales));
+    for (const { left, top, size, view, region } of frames) {
+      const inside = this.stopsInside(region);
+      this.#shift = [left, top];
+      context.save();
+      context.setTransform(this.#density, 0, 0, this.#density, left * this.#density, top * this.#density);
+      context.beginPath();
+      context.rect(0, 0, size.width, size.height);
+      context.clip();
+      this.#drawRegion(view, size, region, paths);
+      this.#drawPoints(view, size, changes, false, inside);
+      this.#drawMarks(view, size, changes, false, inside);
+      this.#drawMarks(view, size, changes, true, inside);
+      if (region.number === null) this.#drawNames(view, size, region);
+      context.restore();
+    }
+    this.#shift = [0, 0];
+    this.#markScale = null;
+  }
+
+  #drawOutlines(view: View, size: Size, regions: Region[]): void {
+    const context = this.#context;
+    this.#ground(view, size, (pixel) => {
+      context.strokeStyle = this.#colors.ink;
+      context.lineWidth = 2.5 * pixel;
+      for (const region of regions) context.stroke(this.#outlines(this.#polygons(region)));
+    });
+  }
+
+  draw(view: View, size: Size, changes: Changes, region: Region | null, chosen: Chosen | null, pointed: Pointed | null, outlined: Region[]): void {
     const context = this.#context;
     const paths = this.#paths;
     if (!paths) return;
     const inside = this.stopsInside(region);
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
+    this.#clear();
     context.setTransform(this.#density, 0, 0, this.#density, 0, 0);
     if (region) this.#drawRegion(view, size, region, paths);
     else this.#drawBorders(view, size, chosen, paths);
@@ -476,6 +519,7 @@ export class Painter {
       if (region?.number) this.#drawStopNames(view, size, changes);
       else this.#drawNames(view, size, region);
     }
+    this.#drawOutlines(view, size, outlined);
     if (pointed) this.#drawPointed(view, size, pointed);
   }
 }

@@ -2,7 +2,7 @@ import { number } from "./format.ts";
 import { CANTON } from "./labels.ts";
 import type { MapFile, StopColumns } from "./map-types.ts";
 import { isMark, type Changes } from "./marks.ts";
-import { searchEntries, suggest } from "./search.ts";
+import { search, searchIndex, type SearchIndex } from "./search.ts";
 import type { Canton, DayType, Side } from "./types.ts";
 
 export type Level = "country" | "canton" | "municipality" | "stop";
@@ -170,11 +170,20 @@ export function gapText(map: MapFile, missing: number): string {
   return `${gapName(map)}: ${number(missing)} ${missing === 1 ? "Haltestelle" : "Haltestellen"} nicht gezählt`;
 }
 
-export function findRegions(map: MapFile, text: string, taken: Region[]): { region: Region; name: string; note: string }[] {
+const indexes = new WeakMap<MapFile, SearchIndex>();
+
+function indexOf(map: MapFile): SearchIndex {
+  const known = indexes.get(map);
+  if (known) return known;
   const cantons = map.cantons.map(({ code }, position) => ({ bfs_nr: -1 - position, name: CANTON[code], canton: code }));
-  const entries = searchEntries([...cantons, ...map.municipalities], [], [], [], (code) => `Kanton ${CANTON[code]}`);
-  return suggest(entries, text)
-    .map(({ number: found, name, canton: where }) => {
+  const made = searchIndex([...cantons, ...map.municipalities], { bfs: [], old: { weekday: [] }, new: { weekday: [] } }, []);
+  indexes.set(map, made);
+  return made;
+}
+
+export function findRegions(map: MapFile, text: string, taken: Region[]): { region: Region; name: string; note: string }[] {
+  return search(indexOf(map), text)
+    .map(({ number: found, name, where }) => {
       const region: Region = found < 0 ? { level: "canton", id: map.cantons[-1 - found]!.code } : { level: "municipality", id: found };
       return found < 0 ? { region, name: where, note: "Kanton" } : { region, name, note: where };
     })
