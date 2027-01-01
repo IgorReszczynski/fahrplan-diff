@@ -1,7 +1,7 @@
 import type { Direct, Place } from "../lib/direct.ts";
 import type { Frame } from "../lib/frames.ts";
 import { KILOMETRE, toGround, toScreen, type Size, type View } from "../lib/viewport.ts";
-import type { Box, MapFile, MapMunicipality, StopColumns } from "../lib/map-types.ts";
+import type { Box, MapFile, MapMunicipality, MapStops } from "../lib/map-types.ts";
 import { dotRadius, leftOutAt, pointedMark, LARGEST_RADIUS, type Changes, type Circle, type Placed } from "../lib/marks.ts";
 import { number } from "../lib/format.ts";
 import { beside, overlaps, placeNames, within, type Name, type PlacedName } from "../lib/names.ts";
@@ -88,7 +88,7 @@ export class Painter {
   readonly #context: CanvasRenderingContext2D;
   readonly #origin: [number, number];
   readonly #growth: Growth;
-  #stops: StopColumns | null = null;
+  #stops: MapStops | null = null;
   #borders: Borders | null = null;
   #map: MapFile | null = null;
   #paths: Paths | null = null;
@@ -119,7 +119,7 @@ export class Painter {
     this.#smallFont = `12px ${fontFamily}`;
   }
 
-  useStops(stops: StopColumns): void {
+  useStops(stops: MapStops): void {
     this.#stops = stops;
   }
 
@@ -366,10 +366,10 @@ export class Painter {
     return marks;
   }
 
-  #markOf(stops: StopColumns, view: View, size: Size, dayType: DayType, change: number, stop: number): StopMark {
+  #markOf(stops: MapStops, view: View, size: Size, dayType: DayType, change: number, stop: number): StopMark {
     const [x, y] = toScreen(view, size, stops.x[stop]!, stops.y[stop]!);
     const state = change < 0 ? "fewer" : change > 0 ? "more" : stops.incomplete[stop] === 1 ? "incomplete" : stops.uneven[dayType][stop] === 1 ? "uneven" : (leftOutAt(stops, dayType, stop) ?? "same");
-    return { stop, x, y, change, old: stops.old[dayType][stop]!, new: stops.new[dayType][stop]!, state, key: false };
+    return { stop, x, y, change, old: stops.old[dayType][stop]!, new: stops.new[dayType][stop]!, state, key: false, partly: stops.partly[dayType][stop] === 1 };
   }
 
   #chosenMark({ view, size, dayType, changes, chosen }: Scene): ChosenMark | null {
@@ -477,7 +477,7 @@ export class Painter {
     const marks = direct.destinations.map(({ stop, kind, old, new: now }): StopMark => {
       const [x, y] = at(stop);
       const state = kind === "open" ? "incomplete" : kind === "same" || now === old ? "same" : now < old ? "fewer" : "more";
-      return { stop, x, y, change: state === "fewer" || state === "more" ? now - old : 0, old, new: now, state, key: false };
+      return { stop, x, y, change: state === "fewer" || state === "more" ? now - old : 0, old, new: now, state, key: false, partly: false };
     });
     context.fillStyle = colors.ink;
     const drawn = new Map<number, Circle>();

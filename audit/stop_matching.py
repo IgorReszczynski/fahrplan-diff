@@ -5,6 +5,9 @@ from pathlib import Path
 
 import duckdb
 
+sys.path.insert(0, str(Path(__file__).parent))
+from raw_store import stored_path
+
 METRES = """
 CREATE MACRO metres(lat1, lon1, lat2, lon2) AS
 6371008.8 * 2 * asin(sqrt(pow(sin(radians(lat2 - lat1) / 2), 2) + cos(radians(lat1)) * cos(radians(lat2)) * pow(sin(radians(lon2 - lon1) / 2), 2)))
@@ -21,7 +24,7 @@ def raw_path(store, name):
     for line in (store / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
         entry = json.loads(line)
         if entry["name"] == name:
-            return (store / entry["file_hash"][:2] / entry["file_hash"]).as_posix()
+            return stored_path(store, entry).as_posix()
     raise SystemExit(f"{name} is not in {store}")
 
 

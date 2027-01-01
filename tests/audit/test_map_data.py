@@ -7,8 +7,9 @@ import sqlite3
 import zipfile
 from pathlib import Path
 
+import duckdb
 import pytest
-from preview_feeds import A1, A2, A3, B1, B2, C1, C2, D1, NEW_DAYS, OLD_DAYS, archive, trip, write_feed, write_store
+from preview_feeds import A1, A2, A3, B1, B2, C1, C2, D1, HOLIDAYS, NEW_DAYS, OLD_DAYS, PERIODS, archive, trip, write_feed, write_store
 from small_feeds import CORNER, multipolygon, square
 
 SCRIPT = Path(__file__).parents[2] / "audit" / "map_data.py"
@@ -160,6 +161,103 @@ def test_more_departures_on_less_than_half_of_the_dates_are_uneven(make):
 @pytest.mark.parametrize("difference, yearly, stated", [(4, 2, True), (4, 1.9, False), (-4, -2, True), (-4, 3, False)])
 def test_a_change_needs_the_mean_in_the_same_direction_and_half_the_size(difference, yearly, stated):
     assert map_data.confirmed(difference, yearly) == stated
+
+
+def weekdays(feed):
+    _, first, last = PERIODS[feed]
+    dates = [first + dt.timedelta(days=n) for n in range((last - first).days + 1)]
+    return [str(date) for date in dates if date.isoweekday() < 6 and str(date) not in HOLIDAYS]
+
+
+def period(result, stop=A1):
+    return result.listed[stop].get("period", {}).get("weekday")
+
+
+ALWAYS, HOURS = rides("5", (8, 9, 10, 11), [A1, B1]), (8, 9, 10, 11)
+
+
+@pytest.mark.parametrize(
+    "services, held, dates",
+    [
+        (["autumn"], 132, {"from": None, "to": 131}),
+        (["first_weeks"], 214, {"from": 40, "to": None}),
+        (["first_weeks", "last_months"], 129, {"from": 40, "to": 168}),
+        (["middle"], 134, {"pause": [60, 179]}),
+    ],
+)
+def test_a_loss_that_ends_or_begins_in_the_new_year_has_its_dates(make, services, held, dates):
+    result = make(ALWAYS, [ride for service in services for ride in rides("5", HOURS, [A1, B1], service)])
+    days = weekdays("final2027")
+    named = {key: [days[n] for n in found] if key == "pause" else None if found is None else days[found] for key, found in dates.items()}
+    assert result.normal(A1) == (4, 0, 0)
+    assert period(result) == {"holds": [held, 254], "side": "new", **named, "outside": 4}
+
+
+def test_a_gain_that_the_old_year_already_had_at_its_end_has_dates_of_the_old_year(make):
+    result = make(rides("5", HOURS, [A1, B1], "autumn"), ALWAYS)
+    assert result.normal(A1) == (0, 4, 0)
+    found = period(result)
+    assert (found["side"], found["from"], found["to"], found["outside"]) == ("old", None, weekdays("final2026")[131], 4)
+    assert found["holds"][1] == 254 and 125 <= found["holds"][0] <= 140
+
+
+def test_a_change_on_all_dates_has_no_period(make):
+    assert period(make(ALWAYS, rides("5", (8,), [A1, B1]))) is None
+
+
+def test_a_change_on_some_weekdays_has_the_number_of_dates_and_no_period(make):
+    result = make(rides("5", (8,), [A1, B1]), rides("5", (8,), [A1, B1]) + rides("5", (9,), [A1, B1], "from_wednesday"))
+    found = period(result)
+    from_wednesday = sum(dt.date.fromisoformat(date).isoweekday() >= 3 for date in weekdays("final2027"))
+    assert found == {"holds": [from_wednesday, 254]}
+
+
+def test_days_without_the_median_of_the_normal_day_stop_the_run(make, monkeypatch):
+    monkeypatch.setattr(map_data, "lower_middle", max)
+    with pytest.raises(SystemExit, match="do not have the median"):
+        make(ALWAYS, rides("5", HOURS, [A1, B1], "autumn"))
+
+
+def series(year, *parts):
+    first = dt.date(2025, 12, 15) + dt.timedelta(days=364 * (year == "new"))
+    numbers = [n for count, n in parts for _ in range(count)]
+    return [(first + dt.timedelta(days=i), n) for i, n in enumerate(numbers)]
+
+
+@pytest.mark.parametrize("length, found", [(map_data.OUTSIDE_DAYS - 1, False), (map_data.OUTSIDE_DAYS, True)])
+def test_six_weeks_without_the_change_are_no_period(length, found):
+    change = map_data.change_period(series("old", (300, 10)), series("new", (300 - length, 0), (length, 10)), 10, 0, 0)
+    assert ("side" in change, change["holds"]) == (found, [300 - length, 300])
+
+
+@pytest.mark.parametrize("wrong, found", [(4, True), (5, False)])
+def test_a_period_may_have_two_dates_of_a_hundred_that_contradict(wrong, found):
+    new = series("new", (70, 0), (wrong, 10), (126 - wrong - 50, 0), (54, 10))
+    assert ("side" in map_data.change_period(series("old", (200, 10)), new, 10, 0, 0)) == found
+
+
+@pytest.mark.parametrize("outside, found", [(5, False), (6, True), (14, True), (15, False)])
+def test_outside_the_old_number_is_back_to_less_than_half_of_the_change(outside, found):
+    change = map_data.change_period(series("old", (200, 10)), series("new", (120, 0), (80, outside)), 10, 0, 0)
+    assert (change.get("side") == "new", change.get("outside") == outside) == (found, found)
+
+
+def test_holidays_with_fewer_trips_in_both_years_do_not_end_a_gain():
+    old, new = series("old", (120, 10), (50, 2), (100, 10)), series("new", (120, 14), (50, 6), (100, 14))
+    assert map_data.change_period(old, new, 10, 14, 0) == {"holds": [270, 270]}
+
+
+def test_a_date_near_the_old_normal_day_is_no_loss_although_the_old_year_had_more_in_that_week():
+    old, new = series("old", (40, 10), (60, 16), (170, 10)), series("new", (100, 10), (170, 4))
+    change = map_data.change_period(old, new, 10, 4, 0)
+    assert change == {"holds": [170, 270], "side": "new", "from": "2027-03-24", "to": None, "outside": 10}
+
+
+def test_departures_that_moved_to_a_stop_nearby_do_not_belong_to_the_period():
+    change = map_data.change_period(series("old", (200, 10)), series("new", (120, 0), (80, 4)), 10, 0, -6)
+    assert change == {"holds": [120, 200], "side": "new", "from": None, "to": "2027-04-12", "outside": 4}
+    old, new = series("old", (120, 10), (60, 16), (90, 10)), series("new", (270, 20))
+    assert map_data.change_period(old, new, 10, 20, 6)["holds"] == [224, 270]
 
 
 def test_a_moved_stop_stays_moved_when_the_mean_is_compared(make):
@@ -671,6 +769,18 @@ def test_a_municipality_far_from_its_normal_day_is_marked(make):
     assert places[1]["days"] == places[2]["days"] == places[4]["days"] == result.map["days"]
     assert [places[bfs].get("unusual") for bfs in places] == [None, {"weekday": True}, None]
     assert result.map["unusual"] == {"weekday": 1, "saturday": 0, "sunday": 0}
+
+
+@pytest.mark.parametrize("code", ["ZH", 'ZH" || true || "', "../ZH", "zh", "ZH\n"])
+def test_only_two_capital_letters_are_the_code_of_a_canton(tmp_path, code):
+    boundaries(tmp_path / "boundaries.gpkg")
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE place AS SELECT unnest([1, 2, 3, 4, 5]) AS bfs, 'municipality' AS kind, ? AS canton", [code])
+        if code == "ZH":
+            assert [canton["code"] for canton in map_data.load_areas(con, tmp_path / "boundaries.gpkg")[0]] == ["ZH"]
+        else:
+            with pytest.raises(SystemExit, match="not codes of a canton"):
+                map_data.load_areas(con, tmp_path / "boundaries.gpkg")
 
 
 def topology(arcs, ids=(1, 2)):

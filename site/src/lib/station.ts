@@ -81,7 +81,7 @@ function ridesTo(pattern: Pattern, target: number, entries: number[]): Ride[] {
 
 export function waysTo(place: Place, stop: number, filters: Filters): Way[] {
   const { patterns, moves } = place.runningOn(filters.dayType);
-  const target = moves.find(({ from }) => from === stop)?.to ?? stop;
+  const target = patterns.some(({ calls }) => calls.includes(stop)) ? stop : (moves.find(({ from }) => from === stop)?.to ?? stop);
   const allDay = filters.from % HOURS === filters.to % HOURS;
   const found = new Map<string, Found>();
 

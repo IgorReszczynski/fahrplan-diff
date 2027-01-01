@@ -129,6 +129,12 @@ test("a station that moved by a few metres keeps its ways of the old year", () =
   for (const stop of [ENDE, NEUES_ENDE]) assert.deepEqual(ways(patterns, stop).map(row), [["1 ab Testwil, Post", 5, [480], [480], false]], NAMES[stop]);
 });
 
+test("a station that only some trips left keeps the ways of the others", () => {
+  const patterns = [pattern("old", [POST, ENDE], { at: [480, 540] }), pattern("new", [POST, NEUES_ENDE], { at: [480] })];
+  assert.deepEqual(ways(patterns, ENDE).map(row), [["1 ab Testwil, Post", 5, [540], [], false]]);
+  assert.deepEqual(ways(patterns, NEUES_ENDE).map(row), [["1 ab Testwil, Post", 5, [480], [480], false]]);
+});
+
 test("the way for the map has every section from the stop of departure to the station, with its trips", () => {
   const [, fromPost] = ways([pattern("old", [POST, KIRCHE, MITTE, ENDE]), pattern("new", [POST, KIRCHE, MITTE, ENDE], { at: [480, 540] })], MITTE);
   assert.deepEqual(fromPost!.legs[0]!.sections.map(({ from, to, old, new: now }) => [from, to, old, now]), [[POST, KIRCHE, 1, 2], [KIRCHE, MITTE, 1, 2]]);

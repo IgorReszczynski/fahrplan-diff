@@ -322,6 +322,23 @@
             }
           }
         },
+        "period": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "For each day type with a change in the normal day that does not hold on all dates, or whose break lies in the old year.",
+          "properties": {
+            "weekday": {
+              "$ref": "#/$defs/period"
+            },
+            "saturday": {
+              "$ref": "#/$defs/period"
+            },
+            "sunday": {
+              "$ref": "#/$defs/period"
+            }
+          }
+        },
         "lines_differ": {
           "type": "array",
           "minItems": 1,
@@ -355,6 +372,152 @@
           }
         }
       }
+    },
+    "period": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "holds"
+      ],
+      "description": "When the change between the two normal days holds. The limits are those of docs/adr/0010. No cause is given, because the timetable does not name one.",
+      "properties": {
+        "holds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Number of dates of the new year on which the change holds, and number of all dates of the day type. On a date it holds if the new number is at least half of the change away from the old normal day, and at least half of the change away, in the same direction, from the same weekday of the old year in the same week, the week before or the week after."
+        },
+        "side": {
+          "enum": [
+            "new",
+            "old"
+          ],
+          "description": "The timetable year in which the dates lie. new: the new number holds from and to these dates. old: the old number held from and to these dates, and the old year was near the new number outside them."
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "First date on which it holds, null for the start of the timetable year."
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Last date on which it holds, null for the end of the timetable year."
+        },
+        "pause": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:fahrplan-diff:publish:common:1#/$defs/date"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Instead of from and to: it holds at the start and at the end of the year, and not between these two dates, both included."
+        },
+        "outside": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Median of the departures on the dates outside, in the year that side names. It is less than half of the change away from the number that held before or holds after, and it need not be equal to it."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "side",
+            "from",
+            "to",
+            "outside"
+          ],
+          "not": {
+            "required": [
+              "pause"
+            ]
+          },
+          "anyOf": [
+            {
+              "properties": {
+                "from": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "properties": {
+                "to": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "required": [
+            "side",
+            "pause",
+            "outside"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "from"
+                ]
+              },
+              {
+                "required": [
+                  "to"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "side"
+                ]
+              },
+              {
+                "required": [
+                  "from"
+                ]
+              },
+              {
+                "required": [
+                  "to"
+                ]
+              },
+              {
+                "required": [
+                  "pause"
+                ]
+              },
+              {
+                "required": [
+                  "outside"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     }
   }
 }

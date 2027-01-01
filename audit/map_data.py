@@ -4,6 +4,7 @@ import gzip
 import json
 import math
 import random
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -18,6 +19,7 @@ import duckdb
 sys.path.insert(0, str(Path(__file__).parent))
 import preview_pages as pages
 from municipality_by_location import lv95, place as locate, polygons, region_kind, regions, rings
+from raw_store import MB, checked_members, quoted
 
 COMPARISON = "final2026-final2027"
 OLD, NEW = pages.COMPARISONS[COMPARISON][:2]
@@ -36,7 +38,8 @@ SOURCES = [
 ]
 BOUNDARY_FILE = "swissboundaries3d_2026-01_2056_5728.gpkg.zip"
 LAKE_FILE = "swisstlmregio_2026_2056.gpkg.zip"
-MAPSHAPER = "mapshaper@0.8.41"
+MAPSHAPER = Path(__file__).parent / "mapshaper"
+CANTON_CODE = re.compile(r"[A-Z]{2}")
 COUNTRY_BORDERS = {"interval": 250, "lake_m2": 1_000_000, "quantization": 10_000, "gzip": 150_000}
 CANTON_BORDERS = {"interval": 55, "lake_m2": 50_000, "quantization": 20_000, "gzip": 60_000}
 LAKE_POINTS = 100
@@ -47,6 +50,10 @@ MENTIONED_STOPS = 3
 MIN_CHANGE = 1
 KINDS = ("fewer", "more", "uneven", "incomplete")
 CONFIRMED_SHARE = 0.5
+OUTSIDE_DAYS = 43
+CONTRADICTING_SHARE = 0.02
+YEAR = dt.timedelta(days=364)
+WEEK = dt.timedelta(days=7)
 SEASON_GAP = 21
 OTHER_DATES_SHARE = 0.5
 MISSING_DAYS = 90
@@ -151,15 +158,16 @@ def load_counts(con, feed, cantons, labels="line_label", prefix=""):
             SELECT day.canton, stop_number, label, day_type, date, sum(n)::INT
             FROM (
               SELECT stop_number, label, date + shift AS date, n
-              FROM {feed}.{prefix}grouped JOIN {feed}.service_date USING (service_id) WHERE canton = '{canton}'
+              FROM {feed}.{prefix}grouped JOIN {feed}.service_date USING (service_id) WHERE canton = $canton
               UNION ALL
               SELECT stop_number, label, date, -count(*)
-              FROM {feed}.repeated JOIN {feed}.{labels} USING (line) WHERE canton = '{canton}' GROUP BY ALL
+              FROM {feed}.repeated JOIN {feed}.{labels} USING (line) WHERE canton = $canton GROUP BY ALL
             )
             JOIN {feed}.day USING (date)
-            WHERE day.canton = '{canton}'
+            WHERE day.canton = $canton
             GROUP BY ALL HAVING sum(n) > 0
-            """
+            """,
+            {"canton": canton},
         )
     con.execute(f"CREATE TABLE IF NOT EXISTS {feed}.dates AS SELECT canton, day_type, count(*) AS dates FROM {feed}.day GROUP BY ALL")
     for table, keys in (("line_normal", "stop_number, label"), ("stop_normal", "stop_number")):
@@ -200,7 +208,7 @@ def load_incomplete(con):
 
 
 def load_platforms(con, work, feed):
-    base = (work / feed).as_posix()
+    base = quoted(work / feed)
     con.execute(
         f"""
         CREATE TABLE {feed}.platform AS
@@ -223,7 +231,7 @@ def load_platforms(con, work, feed):
 
 def extract(files, name, target, ending=".gpkg"):
     with zipfile.ZipFile(files[name]["path"]) as archive:
-        member = next(info for info in archive.infolist() if info.filename.endswith(ending))
+        [member] = checked_members(archive, [next(name for name in archive.namelist() if name.endswith(ending))], 1000 * MB)
         with archive.open(member) as source, target.open("wb") as copy:
             shutil.copyfileobj(source, copy)
     return target
@@ -273,6 +281,9 @@ def load_areas(con, path):
     if any(len(found) != 1 for found in codes.values()) or codes.keys() != {number for number, _, _ in cantons}:
         raise SystemExit(f"stop register and boundaries disagree about the cantons: {dict(codes)}")
     code = {number: min(found) for number, found in codes.items()}
+    wrong = [found for found in code.values() if not CANTON_CODE.fullmatch(found)]
+    if wrong:
+        raise SystemExit(f"stop register: these are not codes of a canton: {wrong}")
     return (
         [{"code": code[number], "name": name, "bbox": box(list(rings(blob)))} for number, name, blob in cantons],
         {bfs: {"bfs_nr": bfs, "name": name, "canton": code[numbers[bfs]], "bbox": box(outline), "at": point_inside(outline)} for bfs, (name, outline) in municipalities.items()},
@@ -323,7 +334,7 @@ def load_stops(con, files, municipalities):
     swiss = {
         number
         for number, country in con.execute(
-            f"SELECT number::INT, arg_max(isoCountryCode, validFrom) FROM read_csv('{register}', all_varchar = true, header = true, delim = ';') GROUP BY 1"
+            "SELECT number::INT, arg_max(isoCountryCode, validFrom) FROM read_csv(?, all_varchar = true, header = true, delim = ';') GROUP BY 1", [register]
         ).fetchall()
         if country == "CH"
     }
@@ -477,6 +488,94 @@ def confirmed(difference, yearly):
     return difference * yearly > 0 and abs(yearly) >= CONFIRMED_SHARE * abs(difference)
 
 
+def one_period(dates):
+    total = sum(dates)
+    reached = [0]
+    for holds in dates:
+        reached.append(reached[-1] + holds)
+    best = (len(dates) - total, 0, len(dates), True)
+    for holds in (True, False):
+        low, start = 0, 0
+        for end in range(1, len(dates) + 1):
+            value = 2 * reached[end] - end if holds else end - 2 * reached[end]
+            wrong = (total if holds else len(dates) - total) - (value - low)
+            if (start, end) != (0, len(dates)) and wrong < best[0]:
+                best = (wrong, start, end, holds)
+            if value < low:
+                low, start = value, end
+    return best
+
+
+def lower_middle(values):
+    return sorted(values)[(len(values) - 1) // 2]
+
+
+def find_period(days, dates, level, size):
+    wrong, start, end, holds = one_period(dates)
+    if (start, end) == (0, len(days)) or wrong > CONTRADICTING_SHARE * len(days):
+        return None
+    block, rest = days[start:end], [part for part in (days[:start], days[end:]) if part]
+    outside = rest if holds else [block]
+    if sum((part[-1][0] - part[0][0]).days + 1 for part in outside) < OUTSIDE_DAYS:
+        return None
+    middle = lower_middle([n for part in outside for _, n in part])
+    if 2 * abs(middle - level) >= abs(size):
+        return None
+    first, last = (str(block[0][0]) if start else None), (str(block[-1][0]) if end < len(days) else None)
+    return {"from": first, "to": last, "outside": middle} if holds else {"pause": [first, last], "outside": middle}
+
+
+def change_period(old, new, before, after, net):
+    level, size = before + net, after - before - net
+
+    def holds(difference):
+        return difference * size > 0 and 2 * abs(difference) >= abs(size)
+
+    known = dict(old)
+    dates = []
+    for date, n in new:
+        same_week = [known[date - YEAR + shift] for shift in (0 * WEEK, -WEEK, WEEK) if date - YEAR + shift in known] or [before]
+        dates.append(2 * abs(n - level) >= abs(size) and any(holds(n - net - other) for other in same_week))
+    found = {"holds": [sum(dates), len(dates)]}
+    period = find_period(new, dates, level, size)
+    if period:
+        return {**found, "side": "new", **period}
+    period = find_period(old, [holds(after - net - n) for _, n in old], after - net, size)
+    return {**found, "side": "old", **period} if period else found
+
+
+def change_periods(con, totals, net, change, lines_of):
+    wanted = [(stop, day_type) for stop, found in change.items() if not any("incomplete" in line for line in lines_of[stop]) for day_type, n in found.items() if n]
+    con.execute("CREATE TEMP TABLE stated (stop_number INT, day_type TEXT)")
+    con.execute("INSERT INTO stated SELECT unnest(?), unnest(?)", [list(column) for column in zip(*wanted)] if wanted else [[], []])
+    periods = defaultdict(dict)
+    for canton, in con.execute("SELECT DISTINCT canton FROM on_map ORDER BY 1").fetchall():
+        days = {side: defaultdict(list) for side in SIDES}
+        counted = {side: defaultdict(dict) for side in SIDES}
+        for side, feed in SIDES.items():
+            for day_type, date in con.execute(f"SELECT day_type, date FROM {feed}.day WHERE canton = ? ORDER BY date", [canton]).fetchall():
+                days[side][day_type].append(date)
+            rows = con.execute(
+                f"SELECT stop_number, day_type, date, sum(n)::INT FROM {feed}.line_date SEMI JOIN stated USING (stop_number, day_type) WHERE canton = ? GROUP BY ALL", [canton]
+            ).fetchall()
+            for stop, day_type, date, n in rows:
+                counted[side][stop, day_type][date] = n
+        for stop, day_type in con.execute("SELECT stop_number, day_type FROM stated JOIN on_map USING (stop_number) WHERE canton = ? ORDER BY ALL", [canton]).fetchall():
+            old, new = ([(date, counted[side][stop, day_type].get(date, 0)) for date in days[side][day_type]] for side in SIDES)
+            before, after = (totals[side].get(stop, {}).get(day_type, 0) for side in SIDES)
+            for side, values, normal in (("old", old, before), ("new", new, after)):
+                if lower_middle([n for _, n in values]) != normal:
+                    raise SystemExit(f"{stop} {day_type}: the days of the {side} timetable do not have the median {normal}")
+            found = change_period(old, new, before, after, net[stop][day_type])
+            if "side" in found or found["holds"][0] < found["holds"][1]:
+                periods[stop][day_type] = found
+    con.execute("DROP TABLE stated")
+    for day_type in pages.DAY_TYPES:
+        kinds = Counter((found[day_type].get("side", "no single period"), change[stop][day_type] < 0) for stop, found in periods.items() if day_type in found)
+        print(f"{day_type}: changes that do not hold all year: " + ", ".join(f"{side} {'fewer' if fewer else 'more'} {n}" for (side, fewer), n in sorted(kinds.items())))
+    return periods
+
+
 def check_municipalities(con, published):
     files = sorted(published.glob("*.departures.json"))
     if not files:
@@ -595,7 +694,7 @@ def count_kinds(stop, lines_of, change, uneven):
     return found
 
 
-def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete, days, unusual, left):
+def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, periods, incomplete, days, unusual, left):
     columns = {"x": [], "y": [], "bfs": [], "old": {}, "new": {}, "moved": {}, "uneven": {}, "incomplete": []}
     for stop in stops.values():
         columns["x"].append(round(stop["position"][0]))
@@ -615,6 +714,7 @@ def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals
         entry = {"i": stop["index"], "stop_number": number, "name": stop["name"]}
         entry |= {"name_old": stop["name_old"]} if "name_old" in stop else {}
         entry |= {"year": uneven[number]} if uneven[number] else {}
+        entry |= {"period": periods[number]} if number in periods else {}
         differing = [day_type for day_type in pages.DAY_TYPES if any(sum(line[side][day_type] for line in lines_of[number]) != totals[side].get(number, {}).get(day_type, 0) for side in SIDES)]
         entry |= {"lines_differ": differing} if differing else {}
         for day_type in pages.DAY_TYPES:
@@ -1457,7 +1557,7 @@ def default_change_time(files):
     found = set()
     for name in CHANGE_TIME_FILES:
         with zipfile.ZipFile(files[name]["path"]) as archive:
-            member = next(member for member in archive.namelist() if member.endswith("UMSTEIGB"))
+            [member] = checked_members(archive, [next(member for member in archive.namelist() if member.endswith("UMSTEIGB"))], 10 * MB)
             with archive.open(member) as lines:
                 found.add(lines.readline().split(maxsplit=3)[:3] == [b"9999999", b"02", b"02"])
     if found != {True}:
@@ -1468,16 +1568,17 @@ def default_change_time(files):
 def load_change_times(con, files, spill):
     for feed in SIDES.values():
         path = spill / f"{feed}-transfers.txt"
-        with zipfile.ZipFile(files[pages.FILES[feed]]["path"]) as archive, archive.open("transfers.txt") as source, path.open("wb") as target:
+        with zipfile.ZipFile(files[pages.FILES[feed]]["path"]) as archive, archive.open(*checked_members(archive, ["transfers.txt"], 1000 * MB)) as source, path.open("wb") as target:
             shutil.copyfileobj(source, target)
         con.execute(
             f"""
             CREATE TABLE {feed}.change_time AS
             SELECT a.stop_number AS from_stop, b.stop_number AS to_stop, min(min_transfer_time::INT) AS seconds, max(min_transfer_time::INT) AS longest
-            FROM read_csv('{path.as_posix()}', all_varchar = true, header = true, delim = ',', quote = '"') x
+            FROM read_csv(?, all_varchar = true, header = true, delim = ',', quote = '"') x
             JOIN {feed}.stop a ON a.stop_id = x.from_stop_id JOIN {feed}.stop b ON b.stop_id = x.to_stop_id
             WHERE transfer_type = '2' AND coalesce(from_trip_id, '') = '' AND coalesce(from_route_id, '') = '' GROUP BY ALL
-            """
+            """,
+            [path.as_posix()],
         )
         path.unlink()
         several = con.execute(f"SELECT from_stop, to_stop, seconds, longest FROM {feed}.change_time WHERE seconds <> longest LIMIT 5").fetchall()
@@ -1605,9 +1706,12 @@ def write_borders(files, spill, folder, cantons, municipalities):
     for name, features in (("areas", areas), ("lakes", lakes)):
         (work / f"{name}.json").write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
     (work / "commands.txt").write_text(mapshaper_commands(cantons), encoding="utf-8")
-    done = subprocess.run([shutil.which("npx"), "--yes", "--ignore-scripts", MAPSHAPER, "commands.txt"], cwd=work, capture_output=True, encoding="utf-8")
-    if done.returncode:
-        raise SystemExit(f"mapshaper: {done.stderr[-2000:]}")
+    for name in ("package.json", "package-lock.json"):
+        shutil.copy(MAPSHAPER / name, work)
+    for command in (["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["node", "node_modules/mapshaper/bin/mapshaper", "commands.txt"]):
+        done = subprocess.run([shutil.which(command[0]), *command[1:]], cwd=work, capture_output=True, encoding="utf-8")
+        if done.returncode:
+            raise SystemExit(f"{' '.join(command)}: {done.stderr[-2000:]}")
     sizes = {}
     for code in ["CH", *(canton["code"] for canton in cantons)]:
         topology = json.loads((work / f"{code}.json").read_text(encoding="utf-8"))
@@ -1701,7 +1805,9 @@ def run(arguments):
     print(f"{len(nearby)} lines at a stop lose departures and gain some within {MENTIONED_WITHIN_M} m, mentioned and not subtracted")
     lines_of = stop_lines(con, stops, lines, moves, line_flags(con, lines, moves), nearby)
     incomplete = incomplete_operators(con, stops, lines_of, change)
-    documents = map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete, days, unusual, left_out(con, pages.operator_names(con, OLD, NEW)))
+    periods = change_periods(con, totals, net, change, lines_of)
+    say("periods of the changes found")
+    documents = map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, periods, incomplete, days, unusual, left_out(con, pages.operator_names(con, OLD, NEW)))
     report(con, stops, lines, lines_of, totals, means, net, change, uneven, moves, abroad, nowhere, municipalities)
     check_stop_files(documents)
     staging = arguments.target.parent / f"{arguments.target.name}-staging"
@@ -1732,6 +1838,6 @@ if __name__ == "__main__":
     parser.add_argument("work", type=Path, help="tables of load_gtfs.py")
     parser.add_argument("pages", type=Path, help="pages/data/final2026-final2027 of preview_pages.py, every municipality in it must agree")
     parser.add_argument("target", type=Path, help="folder that is replaced by the result")
-    parser.add_argument("--borders", action="store_true", help=f"also the borders, runs {MAPSHAPER} (MPL-2.0) with npx")
+    parser.add_argument("--borders", action="store_true", help="also the borders, installs mapshaper (MPL-2.0) from audit/mapshaper/package-lock.json with npm")
     parser.add_argument("--memory", default="3GB")
     run(parser.parse_args())

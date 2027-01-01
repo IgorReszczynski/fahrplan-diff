@@ -62,7 +62,7 @@ Decided by the owner on 1 January 2027 after the first look: too much text, and 
 [#search]
 === Search
 
-* Municipalities and stops in one field. A result has one line: the matching part in bold, the canton or the municipality in grey, and a small sign that tells a place from a stop.
+* Municipalities and stops in one field. A result has one line: the matching part in bold, the canton or the municipality in grey, and a small sign that tells a place from a stop. It does not say "nur 2026": no departures on a normal day do not mean none in the year.
 * Order: exact name, then beginning of the name, then beginning of a word in it, then anywhere. Within a group the place before the stop and the one with more departures first, so that "zür" gives Zürich and not a hamlet.
 * "zuerich", "zurich" and "Zürich" are the same. One wrong letter still finds the name, but stands below every correct match.
 * The arrow keys, Enter, Escape and a click work as in any search field. "/" jumps into it.
@@ -126,7 +126,7 @@ A click on a stop or a search for it opens the stop in the panel, and the map sh
 * *One row per line and direction,* in three groups: "Anders als 2026", "Wie 2026", "Fällt weg". Inside a group the line with the most departures a day comes first, in the year that has more, with both directions together. "Wie 2026" means at most one trip a day more or less and the same frequency. A line with a gap in a file stands under "Nicht eingestuft".
 * *A changed row* has a strip with one column per hour. All strips of a stop have the same scale. An hour is coloured only if the trips of the day differ. The hour with the largest change stands beside the strip.
 * *A click on a row* opens its departure times, old and new, and the map shows only this line. One row is open at a time.
-* *A line whose stop has moved* stands under "Verlegt": "hält jetzt 11 m weiter", with the new stop as a link. It counts as moved only if the line does not call at the old stop any more.
+* *A line whose stop has moved* stands under "Verlegt": "hält jetzt 11 m weiter", with the new stop as a link. It counts as moved only if the line does not call at the old stop any more, and only for as many trips as the new stop gains: "3 Fahrten halten jetzt 98 m weiter". The other trips of the line keep their old stop, on the map and in every list. "bisher" always gives the real name of the former terminus.
 * *A line that is gone or has fewer trips* names the nearest stop within 500 m where it has departures on that day in the new year, if the data has one. If not, nothing is said.
 * *A line that is gone or has fewer trips while the same line of the same operator now runs on demand* says "fährt neu auf Bestellung, 12 Fahrten möglich". It stands once per line, at the first direction that lost trips. These trips are not in any sum.
 * *Lines that share the next stop and the terminus* are added up under the row, for example "4 und 5 zusammen 191 → 190 am Tag". Otherwise a line that only hands over its trips to another one would look like a loss.
@@ -136,7 +136,11 @@ A click on a stop or a search for it opens the stop in the panel, and the map sh
 
 *Frequency.* The time between two departures that follow each other, the median of each hour from 6.00 to 20.00, and the range over these hours: "alle 7–8 Min.". It needs a departure in every one of these hours. A line that runs in exactly two blocks of at least three departures, such as the rush hours, has the frequency inside the blocks and their times. Every other line has the number of trips, the first and the last time. The hours from 6 to 20 are a choice for the display and not a rule of the timetable.
 
-Still to come: the stops beside this one with their lines, and the ways to get there, first direct, then with one change. A way with a change counts only if no other way leaves later and arrives earlier or at the same time. The time to change comes from the timetable file, no value is made up. Both parts of a way run on the same date.
+*Direkt daneben.* Under the lines stand the other stops within the distance that counts as nearby, the nearest first, with their lines. A click changes the panel to that stop. Opfikon, Bahnhof has only bus 761, the S-Bahn stops 44 m away at "Opfikon".
+
+*Wege hierher, nur direkt* is the last section and closed. One chooses a municipality or a stop, then there is one row per line and stop of departure: shortest time, trips of both years, and with a click the times. Without a way it says "Nicht direkt", and where lines are missing "Nicht direkt mit den gezählten Linien".
+
+Still to come: ways with one change. A way with a change counts only if no other way leaves later and arrives earlier or at the same time. The time to change comes from the timetable file, no value is made up. Both parts of a way run on the same date.
 
 == Words
 
@@ -173,6 +177,7 @@ Orientation: Canton Aargau https://www.ag.ch/media/kanton-aargau/bvu/mobilitaet-
 
 * *A normal day.* The number of departures is the median over all dates of the day type, a whole number that really occurs. On four Saturdays in spring 2027 no train runs from Roggwil to Baden. The mean made 17.5 out of 19 and told of a loss that no normal Saturday has.
 * *The year must confirm the normal day.* A stop that is served for half of the year has a median that jumps. Giswil, Emmenrank has 14 departures a weekday from May to October in both years, but the medians are 14 and 0, because the season fills a few weekdays less. So a change of the median counts only if the mean over all dates moves the same way by at least half as much. Otherwise, and if the mean moves by one or more while the median stays, the stop is *uneven*: it stays a grey point and says "Fährt nicht an allen Tagen gleich, darum nicht eingestuft", with both means. The map says how many stops that are. Half is a trial limit. Measured on weekdays: 214 of 2,270 losses fall away, 1,285 of 24,866 stops are uneven. With a third it is 159 losses, with two thirds 334.
+* *A change that does not hold all year says so.* It is a ring instead of a full disc, in the same colour. The stop says "nur vom 15.3. bis 19.10.2027, sonst 76", "erst ab", "nur bis" or "schon seit", and without one clean period "an 160 von 250 Tagen". The number after "sonst" is the median on the other dates and need not be the old one, so the page never says "wie vorher". It names no cause. The box counts these changes, and the limits of a period are in link:../adr/0010-normal-day-confirmed-by-the-year.adoc[ADR 0010].
 * *A line that moved to a neighbouring stop is no loss.* Bus 781 runs 121 times a day in Opfikon in both years. In 2027 it stops at Halden instead of Oberhusen, 80 m away. If a line loses departures at one stop and gains them at another nearby, the smaller of the two numbers is "moved" and not counted as gone or new. The distance that counts as nearby is measured, not chosen here.
 * *At least one departure a day* must be gone or new, a trial limit, see <<open,open decisions>>.
 * Only two final timetables are compared. A draft never gets a map, because missing lines would look like cuts.

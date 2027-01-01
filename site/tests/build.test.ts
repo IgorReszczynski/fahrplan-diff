@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { write } from "./invented.ts";
 import { inventedMap } from "./invented-map.ts";
-import { BUILDS, build } from "./support.ts";
+import { BUILDS, build, headersOf } from "./support.ts";
 
 const root = join(BUILDS, "build");
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -52,9 +52,13 @@ test("the public build names its address and its picture for shared links, and b
   assert.deepEqual([meta(plain, "index.html")["og:url"], meta(plain, "index.html")["og:image"]], [undefined, undefined]);
   const png = readFileSync(join(shared, "vorschau.png"));
   assert.deepEqual([png.toString("latin1", 1, 4), png.readUInt32BE(16), png.readUInt32BE(20)], ["PNG", 1200, 630]);
-  const { headers } = JSON.parse(readFileSync(join(shared, "vercel.json"), "utf8")) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
-  const sent = (path: string) => Object.fromEntries(headers.filter(({ source }) => new RegExp(`^${source}$`).test(path)).flatMap((one) => one.headers.map(({ key, value }) => [key, value])));
+  const sent = headersOf(shared);
   assert.deepEqual(sent("/karte/borders.topojson"), { ...sent("/"), "Content-Type": "application/json" });
-  assert.deepEqual([sent("/")["X-Content-Type-Options"], sent("/")["Referrer-Policy"], sent("/")["Content-Security-Policy"]], ["nosniff", "no-referrer", "frame-ancestors 'none'"]);
+  assert.deepEqual([sent("/")["X-Content-Type-Options"], sent("/")["Referrer-Policy"]], ["nosniff", "no-referrer"]);
+  for (const page of ["index.html", "hilfe/index.html", "404.html"]) {
+    const [, policy] = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(readFileSync(join(shared, page), "utf8"))!;
+    assert.match(policy!, /^default-src 'none'; script-src 'self';/);
+    for (const path of ["/", "/hilfe/", "/karte.svg", "/karte/stops.json"]) assert.equal(sent(path)["Content-Security-Policy"], `${policy}; frame-ancestors 'none'`, `${page} ${path}`);
+  }
   assert.match(sent("/")["Permissions-Policy"]!, /geolocation=\(self\)/);
 });

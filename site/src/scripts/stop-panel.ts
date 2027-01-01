@@ -1,8 +1,9 @@
+import type { StopBeside } from "../lib/beside.ts";
 import type { Place } from "../lib/direct.ts";
 import { number } from "../lib/format.ts";
 import { everyText, hasLost, hoursOf, largestHour, movedFrom, perHour, rowToExplain, rowsAt, spanText, togetherWith, type HourOfDay, type LineRow, type RowGroup } from "../lib/frequency.ts";
 import { onDemandText } from "../lib/left-out.ts";
-import type { Mode } from "../lib/map-types.ts";
+import type { Mode, PlaceFile } from "../lib/map-types.ts";
 import type { DayType } from "../lib/types.ts";
 import { element } from "./files.ts";
 
@@ -29,6 +30,7 @@ export interface StopLines {
   unsure: boolean;
   expected: { old: number; new: number };
   leftOut: string[];
+  beside: HTMLElement[];
   nearest: ReadonlyMap<string, StillServed>;
   onDemand: ReadonlyMap<string, number>;
   open: (stop: number) => void;
@@ -68,7 +70,7 @@ function strip(hours: HourOfDay[], most: number, colored: boolean): SVGSVGElemen
   return drawing;
 }
 
-function timetable({ times }: LineRow, years: [number, number]): HTMLElement {
+export function timetable({ times }: Pick<LineRow, "times">, years: [number, number]): HTMLElement {
   const head = (scope: "col" | "row", text: string) => {
     const cell = element("th", "", text);
     cell.scope = scope;
@@ -89,30 +91,50 @@ export function leftOutGroup(texts: string[]): HTMLElement[] {
   return [element("section", "stop-group", element("h3", "", "Nicht mitgezählt"), element("ul", "", ...texts.map((text) => element("li", "left-out", text))))];
 }
 
-export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, leftOut, nearest, onDemand, open, choose }: StopLines): Node[] {
+export function datesText({ days }: Pick<PlaceFile, "days">, dayType: DayType): string {
+  const day = (iso: string) => iso.split("-").reverse().map(Number).join(".");
+  return `Zeiten vom ${day(days[dayType].old)} und ${day(days[dayType].new)}.`;
+}
+
+export function unusualText({ unusual }: Pick<PlaceFile, "unusual">, dayType: DayType): string {
+  return unusual?.[dayType] ? " Der Vergleichstag ist hier kein gewöhnlicher Tag." : "";
+}
+
+function stopLink(target: number, text: string, open: StopLines["open"]): HTMLButtonElement {
+  const link = element("button", "station-link", text);
+  link.type = "button";
+  link.addEventListener("click", () => open(target));
+  return link;
+}
+
+export function besideGroup(beside: StopBeside[], municipality: string, open: StopLines["open"]): HTMLElement[] {
+  if (beside.length === 0) return [];
+  const signOf = ({ name, ended }: StopBeside["lines"][number]) =>
+    element("span", `stop-sign${ended ? " ended" : ""}`, name, ...(ended ? [element("span", "hidden", ", keine Abfahrt mehr")] : []));
+  const items = beside.map(({ stop, metres, name, lines }) =>
+    element("li", "", stopLink(stop, shortName(name, municipality), open), element("span", "beside-metres", ` ${metres} m`), element("div", "beside-lines", ...lines.flatMap((line) => [signOf(line), " "]))),
+  );
+  return [element("section", "stop-group beside", element("h3", "", "Direkt daneben"), element("ul", "", ...items))];
+}
+
+export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, leftOut, beside, nearest, onDemand, open, choose }: StopLines): Node[] {
   const rows = rowsAt(place, stop, dayType, unsure);
   const moved = movedFrom(place, stop, dayType);
-  if (rows.length + moved.length === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt"), ...leftOutGroup(leftOut)];
+  if (rows.length + moved.length === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt"), ...leftOutGroup(leftOut), ...beside];
   const hours = hoursOf(rows);
   const most = Math.max(...rows.flatMap((row) => perHour(row, hours).flatMap(({ old, new: now }) => [old, now])));
   const name = (at: number) => shortName(place.name(at), municipality);
   const titles: Record<RowGroup, string> = { changed: `Anders als ${years[0]}`, same: `Wie ${years[0]}`, gone: "Fällt weg", open: "Nicht eingestuft" };
-  const goalOf = ({ goal }: LineRow) => goal.new ?? goal.old!;
+  const goalOf = ({ goal }: LineRow) => (goal.new ?? goal.old!).named;
   const headed = ({ line, mode }: LineRow, terminus: number) => `${mode} ${line} ${terminus}`;
   const alike = Map.groupBy(rows, (row) => headed(row, goalOf(row).terminus));
   const withOnDemand = new Set([...onDemand.keys()].map((line) => rowToExplain(rows, line)));
   let opened: HTMLButtonElement | null = null;
 
-  const stopLink = (target: number, text: string) => {
-    const link = element("button", "station-link", text);
-    link.type = "button";
-    link.addEventListener("click", () => open(target));
-    return link;
-  };
-  const movedRow = ({ line, to, metres }: (typeof moved)[number]) => {
+  const movedRow = ({ line, to, metres, trips, all }: (typeof moved)[number]) => {
     const target = place.file.stops[to]![0];
     const sign = element("span", "stop-sign", line);
-    return element("li", "moved", element("div", "stop-line", sign, " ", element("span", "stop-words", element("span", "stop-to", `hält jetzt ${metres} m weiter`, " ", element("i", "", target === null ? name(to) : stopLink(target, name(to)))))));
+    return element("li", "moved", element("div", "stop-line", sign, " ", element("span", "stop-words", element("span", "stop-to", `${all ? "hält" : trips === 1 ? "1 Fahrt hält" : `${number(trips)} Fahrten halten`} jetzt ${metres} m weiter`, " ", element("i", "", target === null ? name(to) : stopLink(target, name(to), open))))));
   };
 
   const toggles = new Map<HTMLButtonElement, (open: boolean) => void>();
@@ -153,7 +175,7 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
     if (peak && span !== "") details.push(element("p", "stop-span", span));
     if (together) details.push(element("p", "stop-together", `${together.lines.slice(0, -1).join(", ")} und ${together.lines.at(-1)} zusammen ${number(together.old)} → ${number(together.new)} am Tag`));
     const near = hasLost(row) ? nearest.get(line) : undefined;
-    if (near) details.push(element("p", "stop-together", `hält ${years[1]} ${serves ? "auch" : "noch"}: `, stopLink(near.stop, shortName(near.name, municipality)), `, ${near.metres} m entfernt`));
+    if (near) details.push(element("p", "stop-together", `hält ${years[1]} ${serves ? "auch" : "noch"}: `, stopLink(near.stop, shortName(near.name, municipality), open), `, ${near.metres} m entfernt`));
     const booked = withOnDemand.has(row) ? [element("p", "stop-together", onDemandText(onDemand.get(line)!, rows.some((one) => one.line === line && one.times.new.length > 0)))] : [];
     const always = group === "changed" || group === "gone";
     if (always) item.append(...details);
@@ -183,15 +205,13 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
   if (moved.length > 0) sections.splice(rows.at(-1)?.group === "gone" ? -1 : sections.length, 0, element("section", "stop-group", element("h3", "", "Verlegt"), element("ul", "", ...moved.map(movedRow))));
   const sum = (side: "old" | "new") => rows.reduce((total, { times }) => total + times[side].length, 0);
   const shown = { old: sum("old") + moved.reduce((total, { trips }) => total + trips, 0), new: sum("new") };
-  const days = place.file.days[dayType];
-  const day = (iso: string) => iso.split("-").reverse().map(Number).join(".");
   const differs = shown.old !== expected.old || shown.new !== expected.new;
   const foot = element(
     "p",
     "stop-foot",
-    `Abfahrten pro Stunde. Zeiten vom ${day(days.old)} und ${day(days.new)}.${differs ? ` An diesen Tagen ${number(shown.old)} und ${number(shown.new)} Abfahrten.` : ""}${place.file.unusual?.[dayType] ? " Der Vergleichstag ist hier kein gewöhnlicher Tag." : ""}`,
+    `Abfahrten pro Stunde. ${datesText(place.file, dayType)}${differs ? ` An diesen Tagen ${number(shown.old)} und ${number(shown.new)} Abfahrten.` : ""}${unusualText(place.file, dayType)}`,
   );
-  return [...(rows.length > ROWS_WITHOUT_SEARCH ? [lineSearch(sections)] : []), ...sections, ...leftOutGroup(leftOut), foot];
+  return [...(rows.length > ROWS_WITHOUT_SEARCH ? [lineSearch(sections)] : []), ...sections, ...leftOutGroup(leftOut), ...beside, foot];
 }
 
 function lineSearch(sections: HTMLElement[]): HTMLElement {
