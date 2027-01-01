@@ -23,8 +23,8 @@ import type {
   StopDepartures,
 } from "../src/lib/types.ts";
 
-const NOTICE = "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen.";
-const VERSION = "erfunden-1";
+export const NOTICE = "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen.";
+export const VERSION = "erfunden-1";
 const DATES: Record<DayType, number> = { weekday: 250, saturday: 50, sunday: 52 };
 const HASH = { old: "a".repeat(64), draft: "b".repeat(64), final: "c".repeat(64) };
 const SOURCES = [
@@ -35,7 +35,7 @@ const SOURCES = [
     terms_url: "https://example.org/terms",
   },
 ];
-const FEEDS = {
+export const FEEDS = {
   old: { timetable_year: 2026, kind: "final", format: "gtfs", published_on: "2025-12-10", file_hash: HASH.old },
   draft: { timetable_year: 2027, kind: "draft", format: "gtfs", published_on: "2026-06-01", file_hash: HASH.draft },
   final: { timetable_year: 2027, kind: "final", format: "gtfs", published_on: "2026-12-10", file_hash: HASH.final },

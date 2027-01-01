@@ -61,12 +61,15 @@
   --ink: #1b1b1f;
   --ink-soft: #5b5f66;
   --old-area: #6f93ab;
-  --old-text: #3f6780;
-  --new: #4a1942;
+  --old: #d9480f;
+  --old-text: #c2410c;
+  --new: #1560d4;
+  --stop: #a9afb8;
   --seam: #1b1b1f;
   --hatch: #5b5f66;
   --rule: #c9cdd2;
   --control: #73777f;
+  --lake: #dfe9f2;
 
   --font: "Atkinson Hyperlegible Next", "Substitute Verdana", "Substitute Roboto", sans-serif;
   --regular: 400;

@@ -1,0 +1,49 @@
+---
+import Base from "../layouts/Base.astro";
+import { date, number } from "../lib/format.ts";
+import { gapText } from "../lib/gaps.ts";
+import { AUDIT, country } from "../lib/site.ts";
+
+const { map } = country;
+const { old, new: now } = map.timetables;
+---
+
+<Base title="So ist die Karte gemacht | Fahrplan-Diff" description="Wie Sie die Karte lesen, wie gezählt wird und woher die Zahlen kommen.">
+  <h1 class="page-title">So ist die Karte gemacht</h1>
+  <section class="text">
+    <h2>So lesen Sie die Karte</h2>
+    <p>Jeder Punkt ist eine Haltestelle. Ein Ring heisst: {now.timetable_year} fahren dort weniger Abfahrten als {old.timetable_year}. Eine Scheibe heisst: Es sind mehr. Je grösser das Zeichen, desto grösser der Unterschied. Ab einer gewissen Grösse wächst es nicht weiter.</p>
+    <p>Wenn Sie eine Gemeinde wählen, zeigt die Karte die direkten Verbindungen von dort. Gestrichelt ist, was es nur {old.timetable_year} gab. Dick ist, was es nur {now.timetable_year} gibt. Dünn ist, was bleibt. Gepunktet ist, was wir nicht sicher vergleichen können.</p>
+    <p>Verbindungen mit Umsteigen sind nicht enthalten.</p>
+  </section>
+  <section class="text">
+    <h2>So zählen wir</h2>
+    <p>Verglichen sind die definitiven Fahrpläne {old.timetable_year} und {now.timetable_year} an einem normalen Tag. Saisonale Fahrten und Feiertage können fehlen. Ein Unterschied zählt erst ab einer Abfahrt pro Tag.</p>
+    <p>{number(map.uneven.weekday)} Haltestellen fahren von Montag bis Freitag nicht an allen Tagen gleich. Sie haben weder Ring noch Scheibe.</p>
+    {map.incomplete.length > 0 && <p>{gapText(map, map.incomplete)} Haltestellen dieser Linien haben weder Ring noch Scheibe.</p>}
+    <p>Nennt nur ein Fahrplan, dass eine Fahrt ohne Umsteigen weitergeht, wissen wir nicht, ob sich wirklich etwas ändert. Solche Verbindungen sind gepunktet.</p>
+    <p>Warum ein Fahrplan ändert, steht nicht in den Daten. Auch Verspätungen und Ausfälle sind nicht enthalten.</p>
+    <p>Diese Karte ist eine Vorschau. Fehler sind möglich. <a href={AUDIT}>Die Prüfung der Daten</a> (auf Englisch, bei GitHub)</p>
+  </section>
+  <section class="text">
+    <h2>Quellen</h2>
+    {
+      [old, now].map((feed) => (
+        <p>
+          Fahrplan {feed.timetable_year}, Stand {date(feed.published_on)}, <a href="https://opentransportdata.swiss">opentransportdata.swiss</a>.
+          <span class="small note hash">SHA&#8209;256 {feed.file_hash}</span>
+        </p>
+      ))
+    }
+    <p>
+      Grenzen und Seen: <a href="https://www.swisstopo.admin.ch/de/landschaftsmodell-swissboundaries3d">swissBOUNDARIES3D</a>, Ausgabe {map.boundaries.edition}, {map.boundaries.credit}.
+      Gemeinden: Bundesamt für Statistik. Schrift: Atkinson Hyperlegible Next, <a href="/fonts/OFL.txt">SIL Open Font License 1.1</a>.
+    </p>
+  </section>
+  <section class="text">
+    <h2>Das Projekt</h2>
+    <p>{map.notice}</p>
+    <p>Es gibt keine Konten und kein Tracking. Die Website speichert nichts auf Ihrem Gerät und lädt nichts von anderen Servern.</p>
+    <p>Angaben zum Herausgeber folgen vor der Veröffentlichung. Datenstand {map.data_version}.</p>
+  </section>
+</Base>

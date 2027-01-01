@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DAY_TYPES } from "../src/lib/labels.ts";
+import type { MapFile, StopColumns } from "../src/lib/map-types.ts";
+import { changesOn, countsByMunicipality } from "../src/lib/marks.ts";
+import { COUNTRY, average, difference, findRegions, gapText, largest, membersOf, regionName, share, stopNumbers, stopsInBar, summarise, type Region } from "../src/lib/regions.ts";
+import type { DayType } from "../src/lib/types.ts";
+import { HALTS, inventedMap } from "./invented-map.ts";
+
+const files = inventedMap();
+const map: MapFile = { ...(files.get("map.json") as MapFile), incomplete: [{ operator: "Erfunden AG", side: "old", first: "2025-12-14", last: "2026-03-31" }] };
+const complete: StopColumns = { ...(files.get("stops.json") as StopColumns), incomplete: HALTS.map(() => 0) };
+const index = (name: string) => HALTS.findIndex((one) => one.name === name);
+const place = (id: number): Region => ({ level: "municipality", id });
+const canton = (id: string): Region => ({ level: "canton", id });
+const sum = (stops: StopColumns, region: Region, dayType: DayType = "weekday") => summarise(stops, changesOn(stops, dayType), dayType, membersOf(map, stops, region));
+const withGap = (...names: string[]): StopColumns => ({ ...complete, incomplete: HALTS.map(({ name }) => Number(names.includes(name))) });
+
+test("the country adds the departures of all stops, and every stop is in the bar once", () => {
+  const all = sum(complete, COUNTRY);
+  assert.deepEqual([all.old, all.new, all.counted], [417, 423, 18]);
+  assert.deepEqual(all.kinds, { fewer: 2, same: 13, more: 2, open: 1 });
+  assert.equal(stopsInBar(all), HALTS.length);
+});
+
+test("the bar has the same numbers as the map for every municipality and day type", () => {
+  const counts = countsByMunicipality(complete);
+  for (const dayType of DAY_TYPES) {
+    for (const [bfs, { fewer, more, uneven }] of counts) {
+      const { kinds } = sum(complete, place(bfs), dayType);
+      assert.deepEqual([kinds.fewer, kinds.more, kinds.open], [fewer[dayType], more[dayType], uneven[dayType]], `${bfs} ${dayType}`);
+    }
+  }
+});
+
+test("the cantons together are the country", () => {
+  for (const dayType of DAY_TYPES) {
+    const parts = map.cantons.map(({ code }) => sum(complete, canton(code), dayType));
+    const whole = sum(complete, COUNTRY, dayType);
+    for (const key of ["old", "new", "counted", "silent", "uneven"] as const) assert.equal(parts.reduce((total, part) => total + part[key], 0), whole[key], `${key} ${dayType}`);
+  }
+});
+
+test("departures moved over the border of a municipality change neither side", () => {
+  const over = { ...complete, bfs: complete.bfs.map((bfs, at) => (at === index("Testwil, Neue Halde") ? 9002 : bfs)) };
+  const [left, right] = [sum(over, place(9001)), sum(over, place(9002))];
+  assert.deepEqual([left.old, left.new, left.moved], [171, 171, -121]);
+  assert.deepEqual([right.old, right.new, right.moved], [52, 40, 121]);
+  assert.equal(sum(over, COUNTRY).moved, 0);
+});
+
+test("a stop that the year does not confirm is not classified and changes nothing", () => {
+  const weitwil = sum(complete, place(9050));
+  assert.deepEqual([weitwil.old, weitwil.new, weitwil.kinds.open, weitwil.uneven], [14, 32, 1, 1]);
+});
+
+test("a stop with a gap in the file is not classified and not in the sums", () => {
+  const { old, new: now, counted, kinds, missing, uneven } = sum(withGap("Testwil, Post"), place(9001));
+  assert.deepEqual([old, now, counted, missing, uneven], [131, 151, 3, 1, 0]);
+  assert.deepEqual(kinds, { fewer: 0, same: 2, more: 1, open: 1 });
+  assert.equal(gapText(map, 1), "Lücke in der Datei 2026: 1 Haltestelle nicht gezählt");
+  assert.equal(gapText(map, 1233), "Lücke in der Datei 2026: 1’233 Haltestellen nicht gezählt");
+  assert.equal(gapText(map, 0), "");
+  const both = { ...map, incomplete: [...map.incomplete, { ...map.incomplete[0]!, side: "new" as const }] };
+  assert.equal(gapText(both, 2), "Lücken in den Dateien: 2 Haltestellen nicht gezählt");
+});
+
+test("a stop without departures in both years is counted apart and does not lower the average", () => {
+  const sunday = sum(complete, place(9002), "sunday");
+  assert.deepEqual([sunday.silent, sunday.counted, stopsInBar(sunday)], [1, 2, 2]);
+  assert.equal(average(sunday, sunday.old), "5.0");
+});
+
+test("both averages divide by the same stops, so a closed stop does not raise the new one", () => {
+  const gleichwil = sum(complete, place(9002));
+  assert.deepEqual([average(gleichwil, gleichwil.old), average(gleichwil, gleichwil.new)], ["17.3", "13.3"]);
+  assert.equal(average(sum(complete, place(9006)), 0), "–");
+});
+
+test("a percentage needs 100 departures, below that the number itself is shown", () => {
+  assert.deepEqual(difference(100, -2), { direction: "fewer", value: "−2.0\u00a0%", word: "weniger" });
+  assert.deepEqual(difference(99, -2), { direction: "fewer", value: "−2", word: "weniger" });
+  assert.deepEqual(difference(0, 1200), { direction: "more", value: "+1’200", word: "mehr" });
+  assert.deepEqual(difference(2404682, 29706), { direction: "more", value: "+1.2\u00a0%", word: "mehr" });
+  assert.deepEqual(difference(100000, 7), { direction: "more", value: "unter 0.1\u00a0%", word: "mehr" });
+  assert.deepEqual(difference(500, 0), { direction: "same", value: "0\u00a0%", word: "gleich" });
+  assert.deepEqual(difference(50, 0), { direction: "same", value: "0", word: "gleich" });
+});
+
+test("a part of the stops is never rounded to nothing", () => {
+  assert.deepEqual([share(1, 300), share(0, 300), share(150, 300), share(0, 0)], ["unter 1\u00a0%", "0\u00a0%", "50\u00a0%", "–"]);
+});
+
+test("the largest changes come first, three at most, only from the region and never from a moved or open stop", () => {
+  const names = (stops: StopColumns, region: Region) => {
+    const { fewer, more } = largest(changesOn(stops, "weekday"), membersOf(map, stops, region));
+    return [fewer, more].map((list) => list.map((at) => HALTS[at]!.name));
+  };
+  assert.deepEqual(names(complete, COUNTRY), [["Testwil, Post", "Gleichwil, Ende"], ["Testwil, Kirche", "Weitwil, Dorf"]]);
+  assert.deepEqual(names(complete, place(9002)), [["Gleichwil, Ende"], []]);
+  assert.deepEqual(names(withGap("Testwil, Post"), COUNTRY)[0], ["Gleichwil, Ende"]);
+  const less = { ...complete, new: { ...complete.new, weekday: complete.old.weekday.map((old, at) => Math.max(0, old - at)) }, moved: { ...complete.moved, weekday: HALTS.map(() => 0) } };
+  assert.equal(names(less, COUNTRY)[0]!.length, 3);
+});
+
+test("a single stop has its own departures, and its change leaves out what moved", () => {
+  const at = (stops: StopColumns, name: string) => stopNumbers(stops, changesOn(stops, "weekday"), "weekday", index(name));
+  assert.deepEqual(at(complete, "Testwil, Alte Halde"), { old: 121, new: 0, change: 0, moved: -121, state: "sure" });
+  assert.equal(at(complete, "Weitwil, Badi").state, "uneven");
+  assert.equal(at(withGap("Testwil, Post"), "Testwil, Post").state, "missing");
+});
+
+test("cantons and municipalities are found, without those already chosen", () => {
+  const found = (text: string, taken: Region[] = []) => findRegions(map, text, taken).map(({ region, name, note }) => [region.level, region.id, name, note]);
+  assert.deepEqual(found("testwil"), [["municipality", 9001, "Testwil", `Kanton ${map.cantons.find(({ code }) => code === map.municipalities.find(({ bfs_nr }) => bfs_nr === 9001)!.canton)!.name}`]]);
+  assert.deepEqual(found("graub"), [["canton", "GR", "Kanton Graubünden", "Kanton"]]);
+  assert.deepEqual(found("graub", [canton("GR")]), []);
+  assert.deepEqual(found("gibt es nicht"), []);
+});
+
+test("a region that does not exist is an error and not an empty box", () => {
+  assert.throws(() => membersOf(map, complete, place(1)), /Gemeinde 1 gibt es nicht/);
+  assert.throws(() => membersOf(map, complete, canton("XX")), /Kanton XX gibt es nicht/);
+  assert.throws(() => membersOf(map, complete, { level: "stop", id: 999 }), /Haltestelle 999 gibt es nicht/);
+  assert.deepEqual([COUNTRY, canton("GR"), place(9001)].map((one) => regionName(map, one)), ["Schweiz", "Kanton Graubünden", "Testwil"]);
+});

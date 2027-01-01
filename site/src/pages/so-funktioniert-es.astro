@@ -5,6 +5,7 @@ import Minis from "../components/Minis.astro";
 import Specimen from "../components/Specimen.astro";
 import { scaleOf } from "../lib/drawing.ts";
 import { caption } from "../lib/caption.ts";
+import { date } from "../lib/format.ts";
 import { HOLIDAYS } from "../lib/labels.ts";
 import { AUDIT, example } from "../lib/site.ts";
 
@@ -41,15 +42,18 @@ const { old, new: now } = lead.file.timetables;
       </p>
       <p>Die Linie 15 fährt nur bis Bern, Bahnhof. Wer nach Köniz Zentrum oder Schliern will, steigt neu um.</p>
       <p>Wer nur den Entwurf las, sah 65&nbsp;% weniger Abfahrten. Im definitiven Fahrplan steht die Linie 15.</p>
-      <p>Die Bilder zeigen {entry.name} von Montag bis Freitag. Links steht {old.timetable_year}, rechts {now.timetable_year}.</p>
+      <p>Die Bilder zeigen {entry.name} von Montag bis Freitag. Links steht {old.timetable_year}, rechts {now.timetable_year}. Gezählt wird jede Abfahrt an jeder Haltestelle.</p>
+      <p><a href={`/g/${entry.bfs_nr}/`}>{entry.name} ansehen</a></p>
     </div>
     <div class="compare" data-host>
       <div>
         <h3>Entwurf, nicht bestätigt</h3>
+        <p class="small">Stand <span class="unbroken">{date(draft.file.timetables.new.published_on)}</span></p>
         <Minis comparison={draft} scale={scale} days={["weekday"]} />
       </div>
       <div>
         <h3>Definitiver Fahrplan</h3>
+        <p class="small">Stand <span class="unbroken">{date(now.published_on)}</span></p>
         <Minis comparison={lead} scale={scale} days={["weekday"]} />
       </div>
     </div>
