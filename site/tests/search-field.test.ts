@@ -209,6 +209,7 @@ test("the x empties the field and stays away from an empty one", async () => {
 
 test("the field shows the chosen place, gets it back after a search without a choice, and the x closes it", async () => {
   await open();
+  await page.locator(".drawn").waitFor();
   await tell({ number: 9001, name: "Testwil" });
   assert.equal(await text(), "Testwil");
   await field().click();

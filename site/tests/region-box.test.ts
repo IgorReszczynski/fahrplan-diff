@@ -7,6 +7,7 @@ import { build as bundle } from "astro";
 import type { BrowserContext, Page } from "playwright-core";
 import type { MapFile, PlaceFile, StopColumns } from "../src/lib/map-types.ts";
 import { pack } from "../src/lib/pack.ts";
+import { withPeriods } from "../src/lib/period.ts";
 import { write } from "./invented.ts";
 import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
 import { BUILDS, SITE, openBrowser, serve, type Served } from "./support.ts";
@@ -35,7 +36,8 @@ import RegionBox from "${source}/components/RegionBox.astro";
 </html>
 `;
 
-const packed = (files: Map<string, unknown>) => new Map([...files].map(([name, content]) => [name, name.startsWith("places/") ? pack(content as PlaceFile) : content]));
+const delivered = (name: string, content: unknown) => (name.startsWith("places/") ? pack(content as PlaceFile) : name === "stops.json" ? withPeriods(content as StopColumns, []) : content);
+const packed = (files: Map<string, unknown>) => new Map([...files].map(([name, content]) => [name, delivered(name, content)]));
 
 interface Region {
   level: string;
