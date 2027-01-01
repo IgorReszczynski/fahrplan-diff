@@ -6,7 +6,7 @@ import { after, afterEach, before, beforeEach, test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
 import { inventedFiles, write } from "./invented.ts";
 import type { CantonFile, PlaceFile } from "../src/lib/map-types.ts";
-import { HALTS, inventedMap } from "./invented-map.ts";
+import { HALTS, withLeftOut } from "./invented-map.ts";
 import { BUILDS, build, openBrowser, serve, type Served } from "./support.ts";
 
 const root = join(BUILDS, "stop-panel");
@@ -17,7 +17,7 @@ const addressOf = (name: string) => `#${HALTS[indexOf(name)]!.bfs}&halt=${990000
 const WINDOWS = [".region-panel", ".list-panel", ".more-filters"];
 
 function files(): Map<string, unknown> {
-  const all = inventedMap();
+  const all = withLeftOut();
   const place = all.get("places/9001.json") as PlaceFile;
   all.set("places/9001.json", { ...place, unusual: { weekday: true } } satisfies PlaceFile);
   const canton = all.get("stops/ZH.json") as CantonFile;
@@ -101,6 +101,48 @@ test("after any click at most one window is open", async () => {
     assert.deepEqual([...seen].sort(), [...WINDOWS].sort());
     for (const name of ["Liste", "Filter", "Vergleichen", "Testwil, Post"]) assert.ok([...used.keys()].some((one) => one.startsWith(name)), `${width} ${name}`);
   }
+});
+
+test("a stop with a cable car only is a grey dot, and the line at the pointer, the list and the panel say why", async () => {
+  await open("#9051");
+  await page.locator(".region-name", { hasText: "Ohnehalt" }).waitFor();
+  const dots = await page.locator(".map-canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { left, top, width } = canvas.getBoundingClientRect();
+    const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d", { willReadFrequently: true })!;
+    copy.drawImage(canvas, 0, 0);
+    const { data } = copy.getImageData(0, 0, canvas.width, canvas.height);
+    const grey = [134, 140, 150];
+    const isGrey = (x: number, y: number) => grey.every((value, part) => Math.abs(data[4 * (y * canvas.width + x) + part]! - value) < 6);
+    const found: { x: number; y: number }[] = [];
+    for (let y = 1; y < canvas.height - 1; y++) {
+      for (let x = 1; x < canvas.width - 1; x++) {
+        const isSolid = [-1, 0, 1].every((down) => [-1, 0, 1].every((right) => isGrey(x + right, y + down)));
+        if (isSolid && found.every((one) => Math.hypot(one.x - x, one.y - y) > 12)) found.push({ x, y });
+      }
+    }
+    const density = canvas.width / width;
+    return found.map(({ x, y }) => ({ x: left + x / density, y: top + y / density }));
+  });
+  assert.equal(dots.length, 2);
+  const said: string[] = [];
+  for (const { x, y } of dots) {
+    await page.mouse.move(x, y);
+    await page.locator(".stop-label:not([hidden])").waitFor();
+    said.push(await page.locator(".stop-label").innerText());
+    await page.mouse.move(5, 400);
+    await page.locator(".stop-label").waitFor({ state: "hidden" });
+  }
+  assert.deepEqual(said.sort(), ["Ohnehalt, Talstation Seilbahn, noch nicht verglichen", "Ohnehalt, Weiler Rufbus 700, auf Bestellung, nicht mitgezählt"]);
+  await press("Liste");
+  const groups = page.locator(".own-stops .kind");
+  assert.deepEqual(await groups.locator("summary").allInnerTexts(), ["Noch nicht verglichen: 1 Haltestelle", "Nur auf Bestellung, nicht mitgezählt: 1 Haltestelle"]);
+  await groups.locator("summary").first().click();
+  assert.equal((await groups.first().locator("li").innerText()).replace(/\s+/g, " "), "Ohnehalt, Talstation Seilbahn, noch nicht verglichen");
+  await page.locator(".own-stops .station-link", { hasText: "Talstation" }).click();
+  await page.locator(".region-name", { hasText: /^Talstation$/ }).waitFor();
+  assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, noch nicht verglichen"]);
+  await open(addressOf("Weitwil, Dorf"));
+  assert.deepEqual(await page.locator(".left-out").allInnerTexts(), ["Seilbahn, noch nicht verglichen, nur 2027"]);
 });
 
 test("a stop takes the place of the list, and the arrow brings the list back", async () => {

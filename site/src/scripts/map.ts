@@ -3,8 +3,9 @@ import { Place, type Direct, type Segment } from "../lib/direct.ts";
 import { framesFor, type Frame } from "../lib/frames.ts";
 import { gapText } from "../lib/gaps.ts";
 import { CANTON } from "../lib/labels.ts";
+import { leftOutTexts } from "../lib/left-out.ts";
 import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, PlaceFile, StopColumns, Topology } from "../lib/map-types.ts";
-import { changesOn, type Changes } from "../lib/marks.ts";
+import { changesOn, leftOutAt, type Changes } from "../lib/marks.ts";
 import { MOST_REGIONS, regionName, sameRegion, type Region as Measured } from "../lib/regions.ts";
 import { Network, type LinkFile, type NetworkIndex, type OwnTrips, type RoadFile, type SectionFile, type TrackFile } from "../lib/network.ts";
 import { Borders, contains } from "../lib/topology.ts";
@@ -855,7 +856,8 @@ function labelStop(index: number): void {
   label.show(`s${index} ${day}`, toScreen(view, size, stops.x[index]!, stops.y[index]!), size, async () => {
     const stop = (await stopsOf({ canton: owner.canton, number: null })).find(({ i }) => i === index);
     if (!stop) throw new Error(`Haltestelle fehlt: ${index}`);
-    return { name: stop.name, old: stops.old[day][index]!, new: stops.new[day][index]! };
+    const instead = leftOutAt(stops, day, index) ? { instead: leftOutTexts(stop, [years.old, years.new]).join(" · ") } : {};
+    return { name: stop.name, old: stops.old[day][index]!, new: stops.new[day][index]!, ...instead };
   });
 }
 

@@ -3,6 +3,7 @@ import { nearestServed } from "../lib/frequency.ts";
 import { DAY_NAME } from "../lib/labels.ts";
 import { Place } from "../lib/direct.ts";
 import type { CantonFile, MapFile, PlaceFile, SearchFile, StopColumns } from "../lib/map-types.ts";
+import { leftOutTexts } from "../lib/left-out.ts";
 import { changesOn, type Changes } from "../lib/marks.ts";
 import {
   COUNTRY,
@@ -14,11 +15,14 @@ import {
   findRegions,
   gapName,
   gapText,
+  isLeftOut,
   largest,
+  leftOutLines,
   membersOf,
   regionName,
   sameRegion,
   share,
+  stateText,
   stopIndex,
   stopNumbers,
   stopsInBar,
@@ -29,7 +33,7 @@ import {
 } from "../lib/regions.ts";
 import type { DayType } from "../lib/types.ts";
 import { element, file, find } from "./files.ts";
-import { linesOf, shortName, stopTotal } from "./stop-panel.ts";
+import { leftOutGroup, linesOf, shortName, stopTotal } from "./stop-panel.ts";
 
 interface Loaded {
   map: MapFile;
@@ -97,9 +101,12 @@ function viewOf({ map, stops }: Loaded, one: Region): View {
   return { region: one, name: regionName(map, one), summary: summarise(stops, now, dayType, belongs), losses: fewer, gains: more };
 }
 
-function differenceOf({ old, new: now, counted, missing }: Summary): Difference | string {
-  if (counted === 0) return missing > 0 ? "nicht vergleichbar" : "keine Abfahrten";
-  return difference(old, now - old);
+function differenceOf(summary: Summary): Difference | string {
+  return summary.counted === 0 ? stateText(summary) : difference(summary.old, summary.new - summary.old);
+}
+
+function departures(summary: Summary, value: number): string {
+  return isLeftOut(summary) ? "–" : number(value);
 }
 
 function changeLine(change: Difference | string, className: string): HTMLElement {
@@ -165,7 +172,7 @@ function block(heading: string, ...content: (Node | string)[]): HTMLElement {
 }
 
 function departuresName(views: View[]): string {
-  return views.some(({ summary }) => summary.missing > 0) ? "Abfahrten an allen gezählten Haltestellen pro Tag" : "Abfahrten an allen Haltestellen pro Tag";
+  return views.some(({ summary }) => summary.missing + summary.not_compared + summary.on_demand > 0) ? "Abfahrten an allen gezählten Haltestellen pro Tag" : "Abfahrten an allen Haltestellen pro Tag";
 }
 
 function gapNote(map: MapFile, missing: number): HTMLElement[] {
@@ -174,8 +181,10 @@ function gapNote(map: MapFile, missing: number): HTMLElement[] {
 
 const OPEN_NOTE = "Nicht eingestuft: wechselnde Tage";
 
-function notes({ uneven, moved }: Summary): HTMLElement[] {
+function notes(summary: Summary): HTMLElement[] {
+  const { uneven, moved } = summary;
   const lines = [
+    ...leftOutLines(summary),
     uneven > 0 ? OPEN_NOTE : "",
     moved === 0 ? "" : `${number(Math.abs(moved))} Abfahrten ${moved < 0 ? "in eine Nachbargemeinde" : "aus einer Nachbargemeinde"} verlegt`,
   ];
@@ -208,6 +217,10 @@ function headCell(scope: "col" | "row" | "rowgroup", ...content: (Node | string)
 function drawRegion({ map, stops }: Loaded, view: View, country: View, years: [number, number]): Node[] {
   const { summary } = view;
   const total = stopsInBar(summary);
+  if (isLeftOut(summary)) {
+    const silent = summary.silent > 0 ? [element("p", "region-note", `${number(summary.silent)} weitere ohne Abfahrten an diesem Tag`)] : [];
+    return [block(departuresName([view]), changeLine(differenceOf(summary), "region-change"), ...notes(summary), ...silent), element("section", "region-block", averages(view, country, years))];
+  }
   const legend = element("ul", "region-legend", ...KINDS.map((kind) => element("li", "", key(kind), element("span", "", KIND_NAME[kind]), " ", element("b", "", number(summary.kinds[kind])))));
   return [
     block(departuresName([view]), changeLine(differenceOf(summary), "region-change"), pair(years, [number(summary.old), number(summary.new)])),
@@ -223,6 +236,8 @@ function drawRegion({ map, stops }: Loaded, view: View, country: View, years: [n
 async function drawStop({ map, stops }: Loaded, index: number, years: [number, number]): Promise<Node[]> {
   const { old, new: now, change, moved, state } = stopNumbers(stops, changesNow(stops), dayType, index);
   const heading = "Abfahrten pro Tag";
+  if (state === "not_compared" || state === "on_demand") return [];
+  if (state === "silent") return [element("p", "region-note", "An diesem Tag keine Abfahrt")];
   if (state === "missing") return [block(heading, changeLine("nicht vergleichbar", "region-change"), pair(years, [number(old), number(now)])), element("p", "region-note", gapText(map, 1))];
   if (state === "uneven") {
     const code = map.municipalities.find(({ bfs_nr }) => bfs_nr === stops.bfs[index])!.canton;
@@ -232,7 +247,6 @@ async function drawStop({ map, stops }: Loaded, index: number, years: [number, n
   }
   const line = moved === 0 ? [] : [element("p", "region-note", moved < 0 ? `${number(-moved)} Abfahrten an eine Haltestelle daneben verlegt, nicht gezählt` : `${number(moved)} der Abfahrten ${years[0]} hielten an der Haltestelle daneben`)];
   const counted = old + moved;
-  if (old + now === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt")];
   return [...(counted + now === 0 ? [] : stopTotal({ old: counted, new: now, change }, years)), ...line];
 }
 
@@ -246,10 +260,11 @@ async function linesAt(all: Loaded, index: number, years: [number, number]): Pro
   const { map, stops } = all;
   const owner = ownerOf(all, index);
   const shownDay = dayType;
-  const data = await file<PlaceFile>(`places/${owner.bfs_nr}.json`);
   const { old, new: now, moved, state } = stopNumbers(stops, changesNow(stops), shownDay, index);
-  if (old + now === 0) return [];
   const own = (await file<CantonFile>(`stops/${owner.canton}.json`)).stops.find(({ i }) => i === index);
+  const leftOut = own ? leftOutTexts(own, years) : [];
+  if (old + now === 0) return leftOutGroup(leftOut);
+  const data = await file<PlaceFile>(`places/${owner.bfs_nr}.json`);
   return linesOf({
     nearest: new Map([...nearestServed(own?.lines ?? [], shownDay)].map(([line, [near, metres]]) => [line, { stop: near, metres, name: nameOf(near) }])),
     open: (target) => goTo({ level: "stop", id: target }),
@@ -259,6 +274,7 @@ async function linesAt(all: Loaded, index: number, years: [number, number]): Pro
     years,
     municipality: owner.name,
     unsure: state !== "sure",
+    leftOut,
     expected: { old: old + Math.max(0, moved), new: now },
     choose: (line) => send("linie", line),
   });
@@ -301,9 +317,11 @@ function drawComparison({ map, stops }: Loaded, views: View[], years: [number, n
       bar(summary),
       element("ul", "region-shares", ...KINDS.map((kind) => element("li", "", key(kind), hidden(`${KIND_NAME[kind]}: `), share(summary.kinds[kind], stopsInBar(summary))))),
     ]),
-    group([`${departuresName(views)}, ${both}`], views, ({ summary }) => oldAndNew(years, number(summary.old), number(summary.new))),
-    group(["Haltestellen"], views, ({ summary }) => [number(stopsInBar(summary))]),
+    group([`${departuresName(views)}, ${both}`], views, ({ summary }) => oldAndNew(years, departures(summary, summary.old), departures(summary, summary.new))),
+    group(["Haltestellen"], views, ({ summary }) => [departures(summary, stopsInBar(summary))]),
     ...(views.some(({ summary }) => summary.missing > 0) ? [group([`Haltestellen nicht gezählt, ${gapName(map)}`], views, ({ summary }) => [number(summary.missing)])] : []),
+    ...(views.some(({ summary }) => summary.not_compared > 0) ? [group(["Haltestellen noch nicht verglichen"], views, ({ summary }) => [number(summary.not_compared)])] : []),
+    ...(views.some(({ summary }) => summary.on_demand > 0) ? [group(["Haltestellen nur auf Bestellung, nicht mitgezählt"], views, ({ summary }) => [number(summary.on_demand)])] : []),
     group([`Grösste Rückgänge, ${years[0]} und ${years[1]}`], views, ({ losses }) => [stopList(stops, years, losses)]),
     group([`Grösste Zunahmen, ${years[0]} und ${years[1]}`], views, ({ gains }) => [stopList(stops, years, gains)]),
   );
@@ -326,7 +344,7 @@ async function draw(): Promise<void> {
     parts = await drawStop(loaded, stop, years);
     name = nameOf(stop);
     const { old, moved, change: difference_, state } = stopNumbers(stops, changesNow(stops), dayType, stop);
-    change = state === "sure" ? lineText(difference(old + moved, difference_)) : state === "uneven" ? "nicht eingestuft" : "nicht vergleichbar";
+    change = state === "sure" ? lineText(difference(old + moved, difference_)) : state === "uneven" ? "nicht eingestuft" : stateText({ missing: Number(state === "missing"), not_compared: Number(state === "not_compared"), on_demand: Number(state === "on_demand") });
   } else if (!compared) {
     const view = region.level === "country" ? country : viewOf(loaded, region);
     parts = drawRegion(loaded, view, country, years);

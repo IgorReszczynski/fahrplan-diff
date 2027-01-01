@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { DAY_TYPES } from "../src/lib/labels.ts";
 import type { MapFile, StopColumns } from "../src/lib/map-types.ts";
 import { changesOn, countsByMunicipality } from "../src/lib/marks.ts";
-import { COUNTRY, average, difference, findRegions, gapText, largest, membersOf, regionName, share, stopNumbers, stopsInBar, summarise, type Region } from "../src/lib/regions.ts";
+import { COUNTRY, average, difference, findRegions, gapText, isLeftOut, largest, leftOutLines, membersOf, regionName, share, stopNumbers, stopsInBar, summarise, type Region } from "../src/lib/regions.ts";
 import type { DayType } from "../src/lib/types.ts";
-import { HALTS, inventedMap } from "./invented-map.ts";
+import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
 
 const files = inventedMap();
 const map: MapFile = { ...(files.get("map.json") as MapFile), incomplete_operators: [{ operator: "Erfunden AG", side: "old", first: "2025-12-14", last: "2026-03-31" }] };
@@ -73,6 +73,20 @@ test("a stop without departures in both years is counted apart and does not lowe
   const sunday = sum(complete, place(9002), "sunday");
   assert.deepEqual([sunday.silent, sunday.counted, stopsInBar(sunday)], [1, 2, 2]);
   assert.equal(average(sunday, sunday.old), "5.0");
+});
+
+test("a stop with a cable car or a bus on demand only is counted in a line of its own and is not silent", () => {
+  const stops = withLeftOut().get("stops.json") as StopColumns;
+  const [country, village, mixed] = [sum(stops, COUNTRY), sum(stops, place(9051)), sum(stops, place(9050))];
+  assert.deepEqual([country.not_compared, country.on_demand, country.silent, stopsInBar(country)], [1, 1, 0, HALTS.length]);
+  assert.deepEqual([country.old, country.new, country.counted], [417, 409, 18]);
+  assert.deepEqual([isLeftOut(village), isLeftOut(mixed), isLeftOut(country)], [true, false, false]);
+  assert.deepEqual(leftOutLines(village), ["1 Haltestelle noch nicht verglichen", "1 Haltestelle nur auf Bestellung, nicht mitgezählt"]);
+  assert.deepEqual(leftOutLines({ not_compared: 1200, on_demand: 2 }), ["1’200 Haltestellen noch nicht verglichen", "2 Haltestellen nur auf Bestellung, nicht mitgezählt"]);
+  assert.deepEqual([mixed.not_compared, sum(stops, place(9050), "sunday").not_compared], [0, 1]);
+  const state = (at: number, dayType: DayType = "weekday") => stopNumbers(stops, changesOn(stops, dayType), dayType, at).state;
+  const { cable, onDemand, mixed: both } = LEFT_OUT_STOPS;
+  assert.deepEqual([state(cable), state(onDemand), state(both), state(both, "sunday"), state(index("Gleichwil, Ende"), "sunday")], ["not_compared", "on_demand", "sure", "not_compared", "silent"]);
 });
 
 test("both averages divide by the same stops, so a closed stop does not raise the new one", () => {

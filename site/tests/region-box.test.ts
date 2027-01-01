@@ -7,7 +7,7 @@ import { build as bundle } from "astro";
 import type { BrowserContext, Page } from "playwright-core";
 import type { MapFile, StopColumns } from "../src/lib/map-types.ts";
 import { write } from "./invented.ts";
-import { HALTS, inventedMap } from "./invented-map.ts";
+import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
 import { BUILDS, SITE, openBrowser, serve, type Served } from "./support.ts";
 
 const root = join(BUILDS, "region-box");
@@ -131,6 +131,44 @@ test("the bar is drawn in the colours of the map, and its parts are as long as t
   assert.deepEqual(parts.map(({ kind }) => kind), ["fewer", "same", "more", "open"]);
   assert.deepEqual(parts.slice(0, 3).map(({ color }) => color), ["rgb(227, 82, 5)", "rgb(255, 255, 255)", "rgb(23, 78, 166)"]);
   assert.ok(Math.abs(parts[1]!.width / parts[0]!.width - 6) < 0.1);
+});
+
+test("a place with a cable car only never reads as 0 stops without departures", async () => {
+  for (const [name, content] of withLeftOut()) await page.route(`${served.url}/karte/${name}`, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(content) }));
+  await open();
+  assert.ok((await text(".region-note")).includes("1 Haltestelle noch nicht verglichen"));
+  assert.ok((await text(".region-note")).includes("1 Haltestelle nur auf Bestellung, nicht mitgezählt"));
+  await show("municipality", 9051);
+  await title("Ohnehalt");
+  assert.deepEqual(await text(".region-change"), ["noch nicht verglichen"]);
+  assert.deepEqual(await text(".region-note"), ["1 Haltestelle noch nicht verglichen", "1 Haltestelle nur auf Bestellung, nicht mitgezählt"]);
+  assert.equal((await text(".region-tab-change"))[0] ?? (await page.locator(".region-tab-change").textContent()), "noch nicht verglichen");
+  const body = (await text(".region-body")).join(" ");
+  assert.doesNotMatch(body, /keine|0 Haltestellen|2027 0/);
+  assert.deepEqual(await text(".region-averages tbody tr"), ["Ohnehalt – –", "Schweiz 23.2 22.7"]);
+  await accessible();
+  const { cable, onDemand, mixed } = LEFT_OUT_STOPS;
+  for (const [stop, name, day, row] of [
+    [cable, "Talstation", "weekday", "Seilbahn, noch nicht verglichen"],
+    [onDemand, "Weiler", "weekday", "Rufbus 700, auf Bestellung, nicht mitgezählt"],
+    [mixed, "Dorf", "sunday", "Seilbahn, noch nicht verglichen, nur 2027"],
+    [mixed, "Dorf", "weekday", "Seilbahn, noch nicht verglichen, nur 2027"],
+  ] as const) {
+    await show("stop", stop, day);
+    await title(name);
+    await page.locator(".left-out").waitFor();
+    assert.deepEqual(await text(".left-out"), [row]);
+    assert.equal((await page.locator(".region-body").innerText()).includes("An diesem Tag keine Abfahrt"), false);
+    assert.equal(await page.locator(".stop-total").count(), stop === mixed && day === "weekday" ? 1 : 0);
+  }
+  await accessible();
+  await emit("gebiet", { level: "municipality", id: 9051, dayType: "weekday", compared: [place(9051), place(9001)], focus: false });
+  await title("Vergleich");
+  const rows = await text(".region-table tbody tr");
+  assert.equal(rows[rows.indexOf("Haltestellen noch nicht verglichen") + 1], "1 0 1");
+  assert.equal(rows[rows.indexOf("Haltestellen") + 1], "– 4 18");
+  assert.deepEqual((await text(".region-table .region-change"))[0], "noch nicht verglichen");
+  assert.deepEqual(problems, []);
 });
 
 test("the box follows the region and the day type of the map", async () => {

@@ -27,6 +27,7 @@ export interface StopLines {
   municipality: string;
   unsure: boolean;
   expected: { old: number; new: number };
+  leftOut: string[];
   nearest: ReadonlyMap<string, StillServed>;
   open: (stop: number) => void;
   choose: (line: { line: string; mode: Mode } | null) => void;
@@ -81,10 +82,15 @@ function timetable({ times }: LineRow, years: [number, number]): HTMLElement {
   );
 }
 
-export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, nearest, open, choose }: StopLines): Node[] {
+export function leftOutGroup(texts: string[]): HTMLElement[] {
+  if (texts.length === 0) return [];
+  return [element("section", "stop-group", element("h3", "", "Nicht mitgezählt"), element("ul", "", ...texts.map((text) => element("li", "left-out", text))))];
+}
+
+export function linesOf({ place, stop, dayType, years, municipality, unsure, expected, leftOut, nearest, open, choose }: StopLines): Node[] {
   const rows = rowsAt(place, stop, dayType, unsure);
   const moved = movedFrom(place, stop, dayType);
-  if (rows.length + moved.length === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt")];
+  if (rows.length + moved.length === 0) return [element("p", "region-note", "An diesem Tag keine Abfahrt"), ...leftOutGroup(leftOut)];
   const hours = hoursOf(rows);
   const most = Math.max(...rows.flatMap((row) => perHour(row, hours).flatMap(({ old, new: now }) => [old, now])));
   const name = (at: number) => shortName(place.name(at), municipality);
@@ -180,7 +186,7 @@ export function linesOf({ place, stop, dayType, years, municipality, unsure, exp
     "stop-foot",
     `Abfahrten pro Stunde. Zeiten vom ${day(days.old)} und ${day(days.new)}.${differs ? ` An diesen Tagen ${number(shown.old)} und ${number(shown.new)} Abfahrten.` : ""}${place.file.unusual?.[dayType] ? " Der Vergleichstag ist hier kein gewöhnlicher Tag." : ""}`,
   );
-  return [...(rows.length > ROWS_WITHOUT_SEARCH ? [lineSearch(sections)] : []), ...sections, foot];
+  return [...(rows.length > ROWS_WITHOUT_SEARCH ? [lineSearch(sections)] : []), ...sections, ...leftOutGroup(leftOut), foot];
 }
 
 function lineSearch(sections: HTMLElement[]): HTMLElement {

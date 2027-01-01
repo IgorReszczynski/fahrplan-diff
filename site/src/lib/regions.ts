@@ -1,7 +1,7 @@
 import { number } from "./format.ts";
 import { CANTON } from "./labels.ts";
 import type { MapFile, StopColumns } from "./map-types.ts";
-import { isMark, type Changes } from "./marks.ts";
+import { isMark, leftOutAt, type Changes, type LeftOut } from "./marks.ts";
 import { search, searchIndex, type SearchIndex } from "./search.ts";
 import type { Canton, DayType, Side } from "./types.ts";
 
@@ -23,6 +23,8 @@ export interface Summary {
   uneven: number;
   missing: number;
   silent: number;
+  not_compared: number;
+  on_demand: number;
   moved: number;
 }
 
@@ -31,7 +33,7 @@ export interface StopNumbers {
   new: number;
   change: number;
   moved: number;
-  state: "sure" | "uneven" | "missing";
+  state: "sure" | "uneven" | "missing" | "silent" | LeftOut;
 }
 
 export interface Difference {
@@ -92,7 +94,7 @@ export function membersOf(map: MapFile, stops: StopColumns, { level, id }: Regio
 }
 
 export function summarise(stops: StopColumns, { change }: Changes, dayType: DayType, belongs: Belongs): Summary {
-  const sum: Summary = { old: 0, new: 0, counted: 0, kinds: { fewer: 0, same: 0, more: 0, open: 0 }, uneven: 0, missing: 0, silent: 0, moved: 0 };
+  const sum: Summary = { old: 0, new: 0, counted: 0, kinds: { fewer: 0, same: 0, more: 0, open: 0 }, uneven: 0, missing: 0, silent: 0, not_compared: 0, on_demand: 0, moved: 0 };
   stops.x.forEach((_, index) => {
     if (!belongs(index)) return;
     const [old, now, own] = [stops.old[dayType][index]!, stops.new[dayType][index]!, change[index]!];
@@ -106,7 +108,7 @@ export function summarise(stops: StopColumns, { change }: Changes, dayType: DayT
       sum.uneven += 1;
       sum.kinds.open += 1;
     } else if (old === 0 && now === 0) {
-      sum.silent += 1;
+      sum[leftOutAt(stops, dayType, index) ?? "silent"] += 1;
       return;
     } else sum.kinds[isMark(own) ? (own < 0 ? "fewer" : "more") : "same"] += 1;
     sum.counted += 1;
@@ -117,8 +119,9 @@ export function summarise(stops: StopColumns, { change }: Changes, dayType: DayT
 }
 
 export function stopNumbers(stops: StopColumns, { change }: Changes, dayType: DayType, index: number): StopNumbers {
-  const state = stops.incomplete[index] === 1 ? "missing" : stops.uneven[dayType][index] === 1 ? "uneven" : "sure";
-  return { old: stops.old[dayType][index]!, new: stops.new[dayType][index]!, change: change[index]!, moved: stops.moved[dayType][index]!, state };
+  const [old, now] = [stops.old[dayType][index]!, stops.new[dayType][index]!];
+  const state = stops.incomplete[index] === 1 ? "missing" : stops.uneven[dayType][index] === 1 ? "uneven" : old + now > 0 ? "sure" : (leftOutAt(stops, dayType, index) ?? "silent");
+  return { old, new: now, change: change[index]!, moved: stops.moved[dayType][index]!, state };
 }
 
 export function largest({ order, change }: Changes, belongs: Belongs): { fewer: number[]; more: number[] } {
@@ -133,6 +136,21 @@ export function largest({ order, change }: Changes, belongs: Belongs): { fewer: 
 
 export function stopsInBar({ kinds }: Summary): number {
   return KINDS.reduce((total, kind) => total + kinds[kind], 0);
+}
+
+export function isLeftOut({ counted, missing, not_compared, on_demand }: Summary): boolean {
+  return counted + missing === 0 && not_compared + on_demand > 0;
+}
+
+export function stateText({ missing, not_compared, on_demand }: Pick<Summary, "missing" | LeftOut>): string {
+  if (missing > 0) return "nicht vergleichbar";
+  if (not_compared > 0) return "noch nicht verglichen";
+  return on_demand > 0 ? "nur auf Bestellung" : "keine Abfahrten";
+}
+
+export function leftOutLines({ not_compared, on_demand }: Pick<Summary, LeftOut>): string[] {
+  const stops = (amount: number) => `${number(amount)} ${amount === 1 ? "Haltestelle" : "Haltestellen"}`;
+  return [...(not_compared > 0 ? [`${stops(not_compared)} noch nicht verglichen`] : []), ...(on_demand > 0 ? [`${stops(on_demand)} nur auf Bestellung, nicht mitgezählt`] : [])];
 }
 
 function oneDecimal(value: number): string {

@@ -378,3 +378,44 @@ export function inventedMap(): Map<string, unknown> {
   for (const [name, content] of network(cantons, places)) files.set(name, content);
   return files;
 }
+
+export const LEFT_OUT_STOPS = { cable: HALTS.length, onDemand: HALTS.length + 1, mixed: indexOf("Weitwil, Dorf") };
+
+export function withLeftOut(): Map<string, unknown> {
+  const files = inventedMap();
+  const { cable, onDemand, mixed } = LEFT_OUT_STOPS;
+  const bfs = 9051;
+  const [x, y] = corner(bfs);
+  const old = files.get("stops.json") as StopColumns;
+  const longer = (column: Record<DayType, number[]>) => perDay((day) => [...column[DAY_TYPES[day]!], 0, 0]);
+  const flags = (...found: number[]) => [...HALTS, null, null].map((_, index) => Number(found.includes(index)));
+  files.set("stops.json", {
+    x: [...old.x, x + 2500, x + 3500],
+    y: [...old.y, y + 2500, y + 1500],
+    bfs: [...old.bfs, bfs, bfs],
+    old: longer(old.old),
+    new: longer(old.new),
+    moved: longer(old.moved),
+    uneven: longer(old.uneven),
+    incomplete: [...old.incomplete, 0, 0],
+    not_compared: flags(cable, mixed),
+    on_demand: flags(onDemand),
+  } satisfies StopColumns);
+  const map = files.get("map.json") as MapFile;
+  const own: Record<number, Partial<MapFile["municipalities"][number]>> = { [bfs]: { stops: 2, not_compared: 1, on_demand: 1 }, [HALTS[mixed]!.bfs]: { not_compared: 1 } };
+  files.set("map.json", { ...map, not_compared: 2, on_demand: 1, municipalities: map.municipalities.map((one) => ({ ...one, not_compared: 0, on_demand: 0, ...own[one.bfs_nr] })) } satisfies MapFile);
+  files.set("search.json", [...(files.get("search.json") as SearchFile), ["Ohnehalt, Talstation", cable], ["Ohnehalt, Weiler", onDemand]] satisfies SearchFile);
+  const canton = (code: Canton) => `stops/${code}.json`;
+  const grisons = files.get(canton("GR")) as CantonFile;
+  files.set(canton("GR"), {
+    stops: [
+      ...grisons.stops,
+      { i: cable, stop_number: 9900000 + cable, name: "Ohnehalt, Talstation", lines: [], not_compared: [{ mode: "cable", old: true, new: true }] },
+      { i: onDemand, stop_number: 9900000 + onDemand, name: "Ohnehalt, Weiler", lines: [], on_demand: [{ name: "700", operator: "Erfunden AG", old: { weekday: 6, saturday: 0, sunday: 0 }, new: { weekday: 6, saturday: 0, sunday: 0 } }] },
+    ],
+  } satisfies CantonFile);
+  const zurich = files.get(canton("ZH")) as CantonFile;
+  files.set(canton("ZH"), { stops: zurich.stops.map((stop) => (stop.i === mixed ? { ...stop, not_compared: [{ mode: "cable" as const, old: false, new: true }] } : stop)) } satisfies CantonFile);
+  files.set(`places/${bfs}.json`, { bfs_nr: bfs, days: DAYS, stops: [], lines: [], patterns: [], other_dates: [], moved: [] } satisfies PlaceFile);
+  return files;
+}

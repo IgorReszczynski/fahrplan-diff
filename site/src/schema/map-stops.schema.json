@@ -21,6 +21,8 @@
       }
     },
     "incomplete": {"type": "array", "items": {"enum": [0, 1]}},
+    "not_compared": {"type": "array", "items": {"enum": [0, 1]}},
+    "on_demand": {"type": "array", "items": {"enum": [0, 1]}},
     "uneven": {
       "type": "object",
       "additionalProperties": false,

@@ -2,7 +2,7 @@ import type { Direct, Place } from "../lib/direct.ts";
 import type { Frame } from "../lib/frames.ts";
 import { KILOMETRE, toGround, toScreen, type Size, type View } from "../lib/viewport.ts";
 import type { Box, MapFile, MapMunicipality, StopColumns } from "../lib/map-types.ts";
-import { dotRadius, pointedMark, LARGEST_RADIUS, type Changes, type Circle, type Placed } from "../lib/marks.ts";
+import { dotRadius, leftOutAt, pointedMark, LARGEST_RADIUS, type Changes, type Circle, type Placed } from "../lib/marks.ts";
 import { number } from "../lib/format.ts";
 import { beside, overlaps, placeNames, within, type Name, type PlacedName } from "../lib/names.ts";
 import { contains, type Borders, type Line, type Polygon } from "../lib/topology.ts";
@@ -368,7 +368,7 @@ export class Painter {
 
   #markOf(stops: StopColumns, view: View, size: Size, dayType: DayType, change: number, stop: number): StopMark {
     const [x, y] = toScreen(view, size, stops.x[stop]!, stops.y[stop]!);
-    const state = change < 0 ? "fewer" : change > 0 ? "more" : stops.incomplete[stop] === 1 ? "incomplete" : stops.uneven[dayType][stop] === 1 ? "uneven" : "same";
+    const state = change < 0 ? "fewer" : change > 0 ? "more" : stops.incomplete[stop] === 1 ? "incomplete" : stops.uneven[dayType][stop] === 1 ? "uneven" : (leftOutAt(stops, dayType, stop) ?? "same");
     return { stop, x, y, change, old: stops.old[dayType][stop]!, new: stops.new[dayType][stop]!, state, key: false };
   }
 

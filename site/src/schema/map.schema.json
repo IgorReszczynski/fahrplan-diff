@@ -34,6 +34,8 @@
     "more": {"$ref": "#/$defs/per_day"},
     "uneven": {"$ref": "#/$defs/per_day"},
     "incomplete": {"$ref": "#/$defs/per_day"},
+    "not_compared": {"type": "integer", "minimum": 0},
+    "on_demand": {"type": "integer", "minimum": 0},
     "lines_differ": {"$ref": "#/$defs/per_day"},
     "no_normal_day": {"$ref": "#/$defs/per_day"},
     "checked_by_hand": {"type": "integer", "minimum": 0},
@@ -103,7 +105,9 @@
           "fewer": {"$ref": "#/$defs/per_day"},
           "more": {"$ref": "#/$defs/per_day"},
           "uneven": {"$ref": "#/$defs/per_day"},
-          "incomplete": {"$ref": "#/$defs/per_day"}
+          "incomplete": {"$ref": "#/$defs/per_day"},
+          "not_compared": {"type": "integer", "minimum": 0},
+          "on_demand": {"type": "integer", "minimum": 0}
         }
       }
     }

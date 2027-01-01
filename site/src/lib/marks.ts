@@ -32,6 +32,14 @@ export function onlyIn(stops: StopColumns, index: number): Side | null {
   return old === now ? null : old ? "old" : "new";
 }
 
+export type LeftOut = "not_compared" | "on_demand";
+export const LEFT_OUT: LeftOut[] = ["not_compared", "on_demand"];
+
+export function leftOutAt(stops: StopColumns, dayType: DayType, index: number): LeftOut | null {
+  if (stops.incomplete[index] === 1 || stops.uneven[dayType][index] === 1 || stops.old[dayType][index]! + stops.new[dayType][index]! > 0) return null;
+  return LEFT_OUT.find((kind) => stops[kind]?.[index] === 1) ?? null;
+}
+
 export function changesOn(stops: StopColumns, dayType: DayType): Changes {
   const change = Int32Array.from(stops.x, (_, index) => (stops.incomplete[index] === 1 ? 0 : changeAt(stops, dayType, index)));
   const marked = [...change.keys()].filter((index) => isMark(change[index]!));
@@ -45,14 +53,17 @@ export interface Counts {
   more: PerDay<number>;
   uneven: PerDay<number>;
   incomplete: PerDay<number>;
+  not_compared: number;
+  on_demand: number;
 }
 
 export function countsByMunicipality(stops: StopColumns): Map<number, Counts> {
   const none = () => ({ weekday: 0, saturday: 0, sunday: 0 });
   const counts = new Map<number, Counts>();
   stops.bfs.forEach((bfs, index) => {
-    const count = counts.get(bfs) ?? { stops: 0, fewer: none(), more: none(), uneven: none(), incomplete: none() };
+    const count = counts.get(bfs) ?? { stops: 0, fewer: none(), more: none(), uneven: none(), incomplete: none(), not_compared: 0, on_demand: 0 };
     count.stops += 1;
+    for (const kind of LEFT_OUT) count[kind] += stops[kind]?.[index] ?? 0;
     for (const dayType of DAY_TYPES) {
       const change = changeAt(stops, dayType, index);
       const uneven = stops.uneven[dayType][index] === 1;
@@ -64,7 +75,7 @@ export function countsByMunicipality(stops: StopColumns): Map<number, Counts> {
   return counts;
 }
 
-export type MarkState = "fewer" | "more" | "same" | "uneven" | "incomplete";
+export type MarkState = "fewer" | "more" | "same" | "uneven" | "incomplete" | LeftOut;
 export type MarkLevel = "country" | "canton" | "municipality" | "station";
 
 export interface Mark {

@@ -95,6 +95,7 @@ One box at the right edge, about 300 px wide, that can be folded away. It tells 
 
 * *Large:* departures a day, old and new, and the change in percent. Percent is allowed here, because regions of different size are compared.
 * *The plain sum.* The departures of a region are the sum of its stops as they stand in the data, each year for itself. The sum of the municipalities is the sum of the country. Stops with a gap in a file are left out in both years. Stops that are not classified count with their own values.
+* *What is not compared yet, such as cable cars, and buses that run on demand only* are not in the sum. A stop where nothing else runs is a grey dot, and the box counts such stops in lines of their own: "3 Haltestellen noch nicht verglichen", "2 Haltestellen nur auf Bestellung, nicht mitgezählt". A place that has only such stops shows "noch nicht verglichen" and no zero. At a stop they stand under "Nicht mitgezählt".
 * *One bar:* how many stops have fewer, the same, more, and how many are not classified.
 * *Average per stop,* old and new, and beside it the value for all of Switzerland as a measure.
 * *The three largest losses and the three largest gains* in the region. A click goes there.

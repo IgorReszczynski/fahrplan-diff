@@ -1,6 +1,7 @@
 import { number } from "../lib/format.ts";
 import type { CantonStop, StopColumns } from "../lib/map-types.ts";
-import { changeAt } from "../lib/marks.ts";
+import { leftOutTexts } from "../lib/left-out.ts";
+import { changeAt, leftOutAt } from "../lib/marks.ts";
 import type { DayType } from "../lib/types.ts";
 import { element, find } from "./files.ts";
 import { means } from "./place-panel.ts";
@@ -41,20 +42,23 @@ export class StopList {
   show(own: CantonStop[], stops: StopColumns, dayType: DayType): void {
     const kind = ({ i, year }: CantonStop) => {
       if (stops.incomplete[i] === 1 || year?.[dayType]) return "open";
+      const left = leftOutAt(stops, dayType, i);
+      if (left) return left;
       const change = changeAt(stops, dayType, i);
       return change === 0 ? "same" : change < 0 ? "fewer" : "more";
     };
     const size = ({ i }: CantonStop) => Math.abs(changeAt(stops, dayType, i));
     const groups = Map.groupBy([...own].sort((a, b) => size(b) - size(a) || a.name.localeCompare(b.name, "de")), kind);
-    const titles = { fewer: "Weniger Abfahrten", more: "Mehr Abfahrten", same: "Gleich viele Abfahrten", open: "Nicht eingestuft" } as const;
+    const titles = { fewer: "Weniger Abfahrten", more: "Mehr Abfahrten", same: "Gleich viele Abfahrten", open: "Nicht eingestuft", not_compared: "Noch nicht verglichen", on_demand: "Nur auf Bestellung, nicht mitgezählt" } as const;
     this.#content.replaceChildren(
-      ...(["fewer", "more", "same", "open"] as const).flatMap((name) => {
+      ...(["fewer", "more", "same", "open", "not_compared", "on_demand"] as const).flatMap((name) => {
         const rows = groups.get(name) ?? [];
         if (rows.length === 0) return [];
         const title = `${titles[name]}: ${rows.length} ${rows.length === 1 ? "Haltestelle" : "Haltestellen"}`;
         const list = element("ul", "row-list", ...rows.map((stop) => this.#row(stop, stops, dayType)));
-        const closed = name === "same" || name === "open";
-        return [element("section", "kind", ...(closed ? [element("details", "rest", element("summary", "", title), this.#yearsRow(), list)] : [element("h3", "", title), this.#yearsRow(), list]))];
+        const closed = name !== "fewer" && name !== "more";
+        const content = name === "not_compared" || name === "on_demand" ? [list] : [this.#yearsRow(), list];
+        return [element("section", "kind", ...(closed ? [element("details", "rest", element("summary", "", title), ...content)] : [element("h3", "", title), ...content]))];
       }),
     );
   }
@@ -65,11 +69,13 @@ export class StopList {
     return years;
   }
 
-  #row({ i, name, year }: CantonStop, stops: StopColumns, dayType: DayType): HTMLElement {
+  #row(stop: CantonStop, stops: StopColumns, dayType: DayType): HTMLElement {
+    const { i, name, year } = stop;
+    const counts = leftOutAt(stops, dayType, i) === null;
     const half = (side: "old" | "new") =>
       element("p", `half ${side}`, element("span", "hidden", `${this.#years[side]}: `), element("span", "row-value", number(stops[side][dayType][i]!)));
     const mean = year?.[dayType];
-    const notes = [...(mean ? [means(mean)] : []), ...(stops.incomplete[i] === 1 ? ["In der Datei fehlen Fahrten."] : [])];
+    const notes = [...(mean ? [means(mean)] : []), ...(stops.incomplete[i] === 1 ? ["In der Datei fehlen Fahrten."] : []), ...leftOutTexts(stop, [this.#years.old, this.#years.new])];
     const button = element("button", "station-link", name);
     button.type = "button";
     button.addEventListener("click", () => this.#choose(i));
@@ -77,7 +83,7 @@ export class StopList {
       "li",
       "",
       element("div", "row-name", element("p", "name", button), ...notes.map((note) => element("p", "small", note))),
-      element("div", "row-days", element("div", "pair", half("old"), half("new"))),
+      ...(counts ? [element("div", "row-days", element("div", "pair", half("old"), half("new")))] : []),
     );
   }
 }

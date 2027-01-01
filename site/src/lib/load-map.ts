@@ -14,7 +14,7 @@ import { leavingMinutes } from "./direct.ts";
 import { DAY_TYPES } from "./labels.ts";
 import { DataError, ajv, demand, read, type Comparison } from "./load.ts";
 import type { Box, CantonFile, Geometry, MapFile, PlaceFile, SearchFile, StopColumns, Topology } from "./map-types.ts";
-import { countsByMunicipality, isMark, changeAt } from "./marks.ts";
+import { LEFT_OUT, countsByMunicipality, isMark, changeAt } from "./marks.ts";
 import { sectionOf, sectionsWithGaps, type LinkFile, type NetworkIndex, type RoadFile, type SectionFile, type TrackFile } from "./network.ts";
 import { arcsOf } from "./topology.ts";
 import type { Side } from "./types.ts";
@@ -70,6 +70,7 @@ function checkStops(path: string, stops: StopColumns, map: MapFile): void {
     ["y", stops.y],
     ["bfs", stops.bfs],
     ["incomplete", stops.incomplete],
+    ...LEFT_OUT.flatMap((kind) => (stops[kind] ? [[kind, stops[kind]] as const] : [])),
     ...(["old", "new", "moved", "uneven"] as const).flatMap((name) => DAY_TYPES.map((dayType) => [`${name}.${dayType}`, stops[name][dayType]] as const)),
   ] as const;
   for (const [name, column] of columns) demand(column.length === length, path, `die Spalte ${name} hat ${column.length} Werte, x hat ${length}`);
@@ -84,8 +85,13 @@ function checkStops(path: string, stops: StopColumns, map: MapFile): void {
   });
   const counts = countsByMunicipality(stops);
   const none = { weekday: 0, saturday: 0, sunday: 0 };
-  for (const { bfs_nr, name, stops: listed, fewer, more, uneven, incomplete } of map.municipalities) {
-    const counted = counts.get(bfs_nr) ?? { stops: 0, fewer: none, more: none, uneven: none, incomplete: none };
+  for (const place of map.municipalities) {
+    const { bfs_nr, name, stops: listed, fewer, more, uneven, incomplete } = place;
+    const counted = counts.get(bfs_nr) ?? { stops: 0, fewer: none, more: none, uneven: none, incomplete: none, not_compared: 0, on_demand: 0 };
+    for (const kind of LEFT_OUT) {
+      const found = stops[kind] && counted[kind];
+      demand(place[kind] === found, path, `${name}: ${kind} ergibt ${found}, map.json nennt ${place[kind]}`);
+    }
     demand(listed === counted.stops, path, `${name}: ${counted.stops} Haltestellen, map.json nennt ${listed}`);
     for (const dayType of DAY_TYPES) {
       const all = { "mit weniger Abfahrten": [fewer, counted.fewer], "mit mehr Abfahrten": [more, counted.more], "ohne Einstufung": [uneven, counted.uneven], "mit einer Lücke": [incomplete, counted.incomplete] } as const;
@@ -93,6 +99,10 @@ function checkStops(path: string, stops: StopColumns, map: MapFile): void {
         demand(told[dayType] === found[dayType], path, `${name}, ${dayType}: ${found[dayType]} Haltestellen ${words}, map.json nennt ${told[dayType]}`);
       }
     }
+  }
+  for (const kind of LEFT_OUT) {
+    const found = stops[kind]?.reduce((sum, one) => sum + one, 0);
+    demand(map[kind] === found, path, `${kind} ergibt über alle Haltestellen ${found}, map.json nennt ${map[kind]}`);
   }
   for (const dayType of DAY_TYPES) {
     for (const kind of ["fewer", "more", "uneven", "incomplete"] as const) {
@@ -107,15 +117,21 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): Map<numbe
   const named = new Map<number, string>();
   const means = new Map<number, CantonFile["stops"][number]["year"]>();
   const incomplete = new Set<number>();
+  const leftOut = { not_compared: new Set<number>(), on_demand: new Set<number>() };
   for (const { code } of map.cantons) {
     const path = join(root, "stops", `${code}.json`);
-    for (const { i, name, lines, year } of read<CantonFile>(path, validators.canton).stops) {
+    for (const stop of read<CantonFile>(path, validators.canton).stops) {
+      const { i, name, lines, year } = stop;
       demand(i < stops.x.length, path, `${name}: die Haltestelle ${i} fehlt in stops.json`);
       demand(cantonOf.get(stops.bfs[i]!) === code, path, `${name} liegt nicht im Kanton ${code}`);
       demand(!named.has(i), path, `${name}: die Haltestelle ${i} steht zweimal`);
       named.set(i, name);
       means.set(i, year);
       if (lines.some((line) => line.incomplete !== undefined)) incomplete.add(i);
+      for (const kind of LEFT_OUT) {
+        if (stop[kind]) leftOut[kind].add(i);
+        for (const { old, new: now } of stop[kind] ?? []) demand(Boolean(old) || Boolean(now), path, `${name}: ein Eintrag in ${kind} fährt in keinem Jahr`);
+      }
       for (const line of lines) {
         for (const move of [...(line.moved_to ?? []), ...(line.moved_from ?? [])]) {
           demand(move.i < stops.x.length, path, `${name}, ${line.name}: die Haltestelle ${move.i} fehlt in stops.json`);
@@ -128,6 +144,10 @@ function checkCantons(root: string, map: MapFile, stops: StopColumns): Map<numbe
   demand(unnamed < 0, join(root, "stops"), `die Haltestelle ${unnamed} ändert sich und hat keinen Namen`);
   const gap = stops.incomplete.findIndex((value, index) => (value === 1) !== incomplete.has(index));
   demand(gap < 0, join(root, "stops"), `Haltestelle ${gap}: incomplete in stops.json passt nicht zu den Linien`);
+  for (const kind of LEFT_OUT) {
+    const wrong = stops.x.findIndex((_, index) => (stops[kind]?.[index] === 1) !== leftOut[kind].has(index));
+    demand(wrong < 0, join(root, "stops"), `Haltestelle ${wrong}: ${kind} in stops.json passt nicht zur Datei des Kantons`);
+  }
   for (const dayType of DAY_TYPES) {
     const wrong = stops.uneven[dayType].findIndex((uneven, index) => (uneven === 1) !== (means.get(index)?.[dayType] !== undefined));
     demand(wrong < 0, join(root, "stops"), `Haltestelle ${wrong}, ${dayType}: Jahresmittel und uneven in stops.json passen nicht zusammen`);

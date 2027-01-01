@@ -6,15 +6,15 @@ import { DataError, loadSite } from "../src/lib/load.ts";
 import { loadMap } from "../src/lib/load-map.ts";
 import type { LinkRow } from "../src/lib/network.ts";
 import { FEEDS, inventedFiles, write } from "./invented.ts";
-import { HALTS, inventedMap } from "./invented-map.ts";
+import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
 import { WORK } from "./support.ts";
 
 const root = join(WORK, "load-map");
 after(() => rmSync(root, { recursive: true, force: true }));
 const { comparisons } = loadSite(write(join(root, "data"), inventedFiles()));
 
-function load(change: (files: Map<string, any>) => void) {
-  const files = new Map<string, any>([...inventedMap()].map(([name, content]) => [name, JSON.parse(JSON.stringify(content))]));
+function load(change: (files: Map<string, any>) => void, from = inventedMap) {
+  const files = new Map<string, any>([...from()].map(([name, content]) => [name, JSON.parse(JSON.stringify(content))]));
   change(files);
   return loadMap(write(join(root, "map"), files), comparisons);
 }
@@ -127,3 +127,19 @@ for (const [name, [message, change]] of Object.entries(BROKEN)) {
       (error) => error instanceof DataError && message.test(error.message) || assert.fail(String(error)),
     ));
 }
+
+test("stops with a cable car or a bus on demand agree in all three kinds of files, or the build stops", () => {
+  const { cable, onDemand } = LEFT_OUT_STOPS;
+  const stopOf = (files: Map<string, any>, index: number) => files.get("stops/GR.json").stops.find(({ i }: { i: number }) => i === index);
+  assert.deepEqual(load(() => {}, withLeftOut).stops.not_compared!.filter((one) => one === 1).length, 2);
+  const broken: [RegExp, (files: Map<string, any>) => void][] = [
+    [/die Spalte on_demand hat 19 Werte, x hat 20/, (files) => files.get("stops.json").on_demand.pop()],
+    [/not_compared ergibt über alle Haltestellen 2, map\.json nennt 3/, (files) => (files.get("map.json").not_compared = 3)],
+    [/Ohnehalt: on_demand ergibt 1, map\.json nennt 0/, (files) => (files.get("map.json").municipalities.find(({ name }: { name: string }) => name === "Ohnehalt").on_demand = 0)],
+    [/not_compared ergibt undefined, map\.json nennt 0/, (files) => delete files.get("stops.json").not_compared],
+    [new RegExp(`Haltestelle ${cable}: not_compared in stops\\.json passt nicht`), (files) => delete stopOf(files, cable).not_compared],
+    [/Ohnehalt, Weiler: ein Eintrag in on_demand fährt in keinem Jahr/, (files) => Object.assign(stopOf(files, onDemand).on_demand[0], { old: null, new: null })],
+    [/GR\.json: verletzt das Schema/, (files) => (stopOf(files, cable).not_compared[0].mode = "rakete")],
+  ];
+  for (const [message, change] of broken) assert.throws(() => load(change, withLeftOut), message);
+});
