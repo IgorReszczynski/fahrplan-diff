@@ -12,7 +12,7 @@ const cantons = country.map.cantons
   .sort((a, b) => natural(a.name, b.name));
 ---
 
-<section class="cantons">
+<section class="cantons" data-heading>
   <h2 tabindex="-1">Gemeinden nach Kanton</h2>
   {
     cantons.map(({ code, name, municipalities }) => (

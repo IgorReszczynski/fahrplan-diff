@@ -70,26 +70,35 @@ export class StopLabel {
   readonly #box = find(".stop-label", HTMLElement);
   #key: string | null = null;
   #timer = 0;
+  #pinned = false;
+  #at: readonly [number, number] = [0, 0];
 
-  constructor(root: HTMLElement) {
-    root.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") this.close();
-    });
+  get open(): boolean {
+    return !this.#box.hidden;
+  }
+
+  get pinned(): boolean {
+    return this.#pinned;
   }
 
   close(): void {
     clearTimeout(this.#timer);
+    this.#pinned = false;
     this.#key = null;
     this.#box.hidden = true;
   }
 
-  show(key: string, at: readonly [number, number], size: Size, content: Content | (() => Promise<Content>), pointer: "mouse" | "touch"): void {
-    if (key === this.#key) return;
+  show(key: string, at: readonly [number, number], size: Size, content: Content | (() => Promise<Content>), pointer: "mouse" | "touch", pinned: boolean): void {
+    if (key === this.#key && pinned === this.#pinned) return;
     this.close();
     this.#key = key;
+    this.#pinned = pinned;
+    this.#at = at;
     const open = (parts: Content) => {
       if (this.#key !== key) return;
-      this.#place(at, size, parts);
+      this.#box.replaceChildren(...parts);
+      this.#box.hidden = false;
+      this.move(this.#at, size);
       if (pointer === "touch") this.#timer = window.setTimeout(() => this.close(), TOUCH_STAYS);
     };
     if (typeof content !== "function") {
@@ -102,14 +111,14 @@ export class StopLabel {
           open([element("p", "", "Die Haltestelle ist nicht geladen.")]);
           throw error;
         }),
-      pointer === "mouse" ? REST : 0,
+      pinned ? 0 : REST,
     );
   }
 
-  #place([x, y]: readonly [number, number], size: Size, parts: Content): void {
+  move(at: readonly [number, number], size: Size): void {
+    this.#at = at;
+    const [x, y] = at;
     const box = this.#box;
-    box.replaceChildren(...parts);
-    box.hidden = false;
     const { width, height } = box.getBoundingClientRect();
     const left = x + GAP + width > size.width ? x - GAP - width : x + GAP;
     const top = y - GAP - height < 0 ? y + GAP : y - GAP - height;
