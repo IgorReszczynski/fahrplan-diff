@@ -570,8 +570,8 @@ test("images are only the drawings and the page icon", () => {
     const html = readFileSync(join(out, path, "index.html"), "utf8");
     const map = path === "/" ? ["canvas", "img"] : [];
     assert.deepEqual([...html.matchAll(/<(img|picture|video|canvas|iframe)\b/g)].map(([, tag]) => tag).sort(), map, path);
-    const outsideTheSearch = html.replace(/<div class="search"[\s\S]*?<\/symbol>\s*<\/svg>\s*<\/div>/, "");
-    for (const [tag] of outsideTheSearch.matchAll(/<svg\b[^>]*>/g)) assert.match(tag, /class="drawing /, path);
+    const ownDrawings = html.replace(/<div class="search"[\s\S]*?<\/symbol>\s*<\/svg>\s*<\/div>/, "").replace(/<button[^>]*data-locate[\s\S]*?<\/button>/, "");
+    for (const [tag] of ownDrawings.matchAll(/<svg\b[^>]*>/g)) assert.match(tag, /class="drawing /, path);
   }
 });
 

@@ -3,6 +3,7 @@ import { DAY_NAME, DAY_SHORT, DAY_TYPES } from "../lib/labels.ts";
 import { pictureSize } from "../lib/picture.ts";
 import { country } from "../lib/site.ts";
 import CountryList from "./CountryList.astro";
+import Locate from "./Locate.astro";
 import RegionBox from "./RegionBox.astro";
 import Search from "./Search.astro";
 
@@ -110,6 +111,7 @@ const shows = [
     <button type="button" data-zoom="in" aria-label="Näher" title="Näher"><span class="plus"></span></button>
     <button type="button" data-zoom="out" aria-label="Weiter weg" title="Weiter weg"><span class="minus"></span></button>
     <button type="button" data-zoom="whole" aria-label="Ganze Schweiz" title="Ganze Schweiz"><span class="whole"></span></button>
+    <Locate />
   </div>
 </div>
 

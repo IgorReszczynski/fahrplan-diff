@@ -883,8 +883,10 @@ document.addEventListener("gemeinde-vorschau", (event) => {
 document.addEventListener("vergleich", (event) => compare((event as CustomEvent<{ regions: Measured[] }>).detail.regions));
 document.addEventListener("gebiet-waehlen", (event) => {
   const { level: kind, id } = (event as CustomEvent<Measured>).detail;
+  const canton = kind === "canton" ? ({ kind, code: onMap({ level: kind, id }).canton as Canton } as const) : null;
   if (kind === "country") go(COUNTRY, filters);
-  else if (kind === "canton") go({ kind: "canton", code: onMap({ level: kind, id }).canton as Canton }, filters);
+  else if (canton && level && !compared && sameLevel(canton, level)) lookAtLevel();
+  else if (canton) go(canton, filters);
   else if (kind === "municipality") go({ kind: "municipality", number: Number(id), direct: false, stop: null }, filters);
   else if (loaded) void chooseStop(loaded.stops.bfs[Number(id)]!, Number(id));
 });
