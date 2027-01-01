@@ -1,0 +1,135 @@
+import { HALO, LARGEST_RADIUS, SIGN_FROM, SIGN_LENGTH, SIGN_THICKNESS, STAMPS, placeMarks, pointedMark, type Mark, type MarkKind, type MarkLevel, type Placed } from "../lib/marks.ts";
+
+export interface MarkView {
+  scale: number;
+  level: MarkLevel;
+  dark: false;
+}
+
+const TOKENS = { paper: "--paper", ink: "--ink", fewer: "--old", more: "--new", dot: "--stop" } as const;
+const DOT_LINE = 1;
+const END_LINE = 1.75;
+const LAYERS: MarkKind[] = ["open", "same", "more", "fewer", "end"];
+
+type Colors = Record<keyof typeof TOKENS, string>;
+
+interface Sheet {
+  density: number;
+  image: ImageBitmap;
+  colors: Colors;
+  at: Map<number, number>;
+}
+
+let sheet: Sheet | null = null;
+
+function readColors(canvas: HTMLCanvasElement): Colors {
+  const probe = document.createElement("span");
+  probe.style.forcedColorAdjust = "none";
+  (canvas.parentElement ?? document.body).append(probe);
+  const read = Object.fromEntries(
+    Object.entries(TOKENS).map(([name, token]) => {
+      probe.style.color = `var(${token})`;
+      return [name, getComputedStyle(probe).color];
+    }),
+  ) as Colors;
+  probe.remove();
+  return read;
+}
+
+function forget(): void {
+  sheet?.image.close();
+  sheet = null;
+}
+
+for (const query of ["(forced-colors: active)", "(prefers-color-scheme: dark)", "print"]) matchMedia(query).addEventListener("change", forget);
+
+function whole(length: number, like: number): number {
+  const rounded = Math.max(1, Math.round(length));
+  return rounded % 2 === like % 2 ? rounded : length > rounded || rounded === 1 ? rounded + 1 : rounded - 1;
+}
+
+function sizeOf(kind: MarkKind, radius: number, density: number): { across: number; halo: number; thickness: number } {
+  const changed = kind === "fewer" || kind === "more";
+  const signed = changed && radius >= SIGN_FROM;
+  const thickness = signed ? Math.max(1, Math.round(radius * SIGN_THICKNESS * density)) : 0;
+  const across = signed ? whole(2 * radius * density, thickness) : Math.max(2, Math.round(2 * radius * density));
+  return { across, halo: changed || kind === "open" ? Math.max(1, Math.round((signed ? HALO.signed : HALO.plain) * density)) : 0, thickness };
+}
+
+function stamp(context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, left: number, top: number, kind: MarkKind, radius: number, density: number, { paper, ink, fewer, more, dot }: Colors): void {
+  const { across, halo, thickness } = sizeOf(kind, radius, density);
+  const middle = top + across / 2 + halo + 1;
+  const centre = left + across / 2 + halo + 1;
+  const disc = (diameter: number, color: string) => {
+    context.beginPath();
+    context.arc(centre, middle, diameter / 2, 0, 2 * Math.PI);
+    context.fillStyle = color;
+    context.fill();
+  };
+  if (halo > 0) disc(across + 2 * halo, paper);
+  if (kind === "open") disc(across, dot);
+  else if (kind === "same" || kind === "end") {
+    const line = Math.max(1, Math.round((kind === "end" ? END_LINE : DOT_LINE) * density));
+    disc(across, paper);
+    context.beginPath();
+    context.arc(centre, middle, (across - line) / 2, 0, 2 * Math.PI);
+    context.strokeStyle = kind === "end" ? ink : dot;
+    context.lineWidth = line;
+    context.stroke();
+  } else disc(across, kind === "fewer" ? fewer : more);
+  if (thickness > 0) {
+    const length = whole(radius * SIGN_LENGTH * density, thickness);
+    context.fillStyle = paper;
+    context.fillRect(centre - length / 2, middle - thickness / 2, length, thickness);
+    if (kind === "more") context.fillRect(centre - thickness / 2, middle - length / 2, thickness, length);
+  }
+}
+
+function nameOf(kind: MarkKind, radius: number): number {
+  return LAYERS.indexOf(kind) * 100 + radius;
+}
+
+function newSheet(density: number, colors: Colors): Sheet {
+  const all = LAYERS.flatMap((kind) => STAMPS[kind].map((radius) => ({ kind, radius })));
+  const cell = Math.ceil(2 * (LARGEST_RADIUS + HALO.signed) * density) + 4;
+  const canvas = new OffscreenCanvas(cell * all.length, cell);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas fehlt");
+  const at = new Map<number, number>();
+  all.forEach(({ kind, radius }, position) => {
+    at.set(nameOf(kind, radius), position * cell);
+    stamp(context, position * cell, 0, kind, radius, density, colors);
+  });
+  return { density, image: canvas.transferToImageBitmap(), colors, at };
+}
+
+export function paintMarks(context: CanvasRenderingContext2D, marks: readonly Mark[], { scale }: MarkView): Placed[] {
+  const { a: density, e: left, f: top } = context.getTransform();
+  if (sheet?.density !== density) {
+    forget();
+    sheet = newSheet(density, readColors(context.canvas));
+  }
+  const { image, colors, at } = sheet;
+  const placed = placeMarks(marks, scale);
+  const groups = Map.groupBy(placed, ({ kind, radius }) => nameOf(kind, radius));
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  for (const name of [...groups.keys()].sort((a, b) => a - b)) {
+    const from = at.get(name);
+    const group = groups.get(name)!;
+    const { kind, radius } = group[0]!;
+    if (from === undefined) throw new Error(`Zeichen fehlt: ${kind} ${radius}`);
+    const { across, halo } = sizeOf(kind, radius, density);
+    const size = across + 2 * halo + 2;
+    for (const { x, y } of group) context.drawImage(image, from, 0, size, size, Math.round(left + x * density - size / 2), Math.round(top + y * density - size / 2), size, size);
+  }
+  for (const mark of marks) {
+    if (!mark.pointed) continue;
+    const { x, y, kind, radius } = pointedMark(mark, scale);
+    const { across, halo } = sizeOf(kind, radius, density);
+    const half = across / 2 + halo + 1;
+    stamp(context, Math.round(left + x * density - half), Math.round(top + y * density - half), kind, radius, density, colors);
+  }
+  context.restore();
+  return placed;
+}

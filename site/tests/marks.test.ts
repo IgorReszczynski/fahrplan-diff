@@ -32,7 +32,7 @@ test("a stop that the year does not confirm is no mark on that day type, and the
   assert.deepEqual([weitwil.fewer.weekday, weitwil.uneven.weekday, weitwil.uneven.saturday], [0, 1, 0]);
   const sure = { ...stops, uneven: { ...stops.uneven, weekday: stops.uneven.weekday.map(() => 0) } };
   assert.equal(changeAt(sure, "weekday", badi), -14);
-  assert.equal(unevenText(1285), "1’285 Haltestellen fahren nicht an allen Tagen gleich. Sie sind nicht als Ring oder Scheibe gezeichnet.");
+  assert.equal(unevenText(1285), "1’285 Haltestellen fahren nicht an allen Tagen gleich. Sie sind graue Punkte.");
   assert.equal(unevenText(0), "");
 });
 

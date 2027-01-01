@@ -1,15 +1,18 @@
 ---
 import "../styles/search.css";
+import { ICONS, type IconName } from "../lib/icons.ts";
 import { OTHER_NAMES, checkOtherNames } from "../lib/other-names.ts";
 import { country } from "../lib/site.ts";
+import Icon from "./Icon.astro";
 
+const SIGNS: IconName[] = ["place", "stop", "train", "tram", "bus", "boat", "cable"];
 checkOtherNames(OTHER_NAMES, country.map.municipalities);
 ---
 
 <div class="search" data-search role="search">
   <label class="hidden" for="gemeinde">Ort oder Haltestelle suchen</label>
   <div class="search-box">
-    <svg class="search-lens" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75"></circle><path d="m12.75 12.75 5 5"></path></svg>
+    <Icon name="search" />
     <input
       id="gemeinde"
       type="text"
@@ -25,15 +28,14 @@ checkOtherNames(OTHER_NAMES, country.map.municipalities);
       aria-controls="vorschlaege"
     />
     <button class="search-clear" type="button" aria-label="Suche leeren" hidden>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"></path></svg>
+      <Icon name="clear" />
     </button>
     <ul id="vorschlaege" class="search-list" role="listbox" aria-label="Orte und Haltestellen" hidden></ul>
     <p class="search-status" hidden></p>
   </div>
   <p class="search-count hidden" role="status"></p>
   <svg class="hidden" aria-hidden="true">
-    <symbol id="zeichen-place" viewBox="0 0 16 16"><path d="m2 5.5 4.5-3 3.5 1.5 3.5-1 .5 6-3 4.5-5 .5-4-4z"></path></symbol>
-    <symbol id="zeichen-stop" viewBox="0 0 16 16"><path d="M8 .5v15"></path><circle class="full" cx="8" cy="8" r="3.25"></circle></symbol>
+    {SIGNS.map((name) => <symbol id={`zeichen-${name}`} viewBox="0 0 20 20">{ICONS[name].map((path) => <path d={path}></path>)}</symbol>)}
   </svg>
 </div>
 

@@ -1,18 +1,19 @@
 ---
 import "../styles/region-box.css";
+import Icon from "./Icon.astro";
 ---
 
 <section class="region-box" data-region-box aria-label="Zahlen zum Gebiet" hidden>
   <button type="button" class="region-tab" aria-expanded="false" aria-controls="region-zahlen">
     <span class="region-tab-name"></span>
     <span class="region-tab-change"></span>
-    <span class="region-tab-sign" aria-hidden="true"></span>
+    <span class="region-tab-sign"><Icon name="down" /></span>
   </button>
   <div id="region-zahlen" class="region-panel" hidden>
     <div class="region-head">
       <h2 class="region-name"></h2>
       <p class="region-day"></p>
-      <button type="button" class="region-close" aria-label="Zahlen schliessen"><span class="region-cross"></span></button>
+      <button type="button" class="region-close" aria-label="Zahlen schliessen"><Icon name="clear" /></button>
     </div>
     <div class="region-body" tabindex="0" role="group" aria-label="Zahlen"></div>
     <div class="region-foot">
@@ -32,6 +33,7 @@ import "../styles/region-box.css";
         <ul id="gebiet-vorschlaege" role="listbox" aria-label="Gebiete" hidden></ul>
       </div>
       <p class="region-status" role="status"></p>
+      <Icon name="compare" />
       <button type="button" class="region-compare" aria-pressed="false">Vergleichen</button>
     </div>
   </div>

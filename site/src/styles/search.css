@@ -8,24 +8,11 @@
   z-index: 2;
 }
 
-.search svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
-
-.search .full {
-  fill: currentColor;
-  stroke: none;
-}
-
-.search .search-lens {
+.search .search-box > .icon {
   position: absolute;
+  top: calc(50% - 0.625rem);
   left: 0.875rem;
-  top: 0.875rem;
-  width: 1.25rem;
-  height: 1.25rem;
-  stroke-width: 1.75;
+  color: var(--ink-soft);
   pointer-events: none;
 }
 
@@ -35,7 +22,7 @@
   height: 3rem;
   padding: 0 2.75rem;
   border: var(--line) solid var(--control);
-  border-radius: var(--radius);
+  border-radius: var(--round);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -57,12 +44,14 @@
   position: absolute;
   right: 0;
   top: 0;
+  bottom: 0;
   display: grid;
   place-items: center;
   width: 3rem;
-  height: 3rem;
+  min-height: var(--target);
   padding: 0;
   border: 0;
+  border-radius: var(--round);
   background: none;
   color: var(--ink-soft);
   cursor: pointer;
@@ -80,23 +69,20 @@
   outline-offset: calc(-1 * var(--focus-width));
 }
 
-.search .search-clear svg {
-  width: 1.25rem;
-  height: 1.25rem;
-  stroke-width: 1.75;
-}
-
 .search .search-list,
 .search .search-status {
   position: absolute;
   inset-inline: 0;
-  top: calc(100% + var(--focus-width) - 2 * var(--line));
+  top: calc(100% + var(--space-2));
   margin: 0;
-  border: var(--line) solid var(--control);
+  border: var(--line) solid transparent;
+  border-radius: var(--round);
   background: var(--paper);
+  box-shadow: var(--float);
 }
 
 .search .search-list {
+  padding: var(--space-1);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -110,15 +96,21 @@
   align-items: center;
   column-gap: 0.75rem;
   min-height: var(--target);
-  padding: 0 0.75rem 0 1rem;
+  padding: 0 0.75rem 0 0.625rem;
+  border-radius: var(--round-inner);
   white-space: nowrap;
   cursor: pointer;
 }
 
 .search .search-sign {
   flex: none;
-  width: 1rem;
-  height: 1rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   color: var(--ink-soft);
 }
 
@@ -142,7 +134,7 @@
 
 @media (hover: hover) {
   .search .search-list [role="option"]:hover {
-    background: color-mix(in srgb, var(--ink) 8%, var(--paper));
+    background: var(--pointed);
     text-decoration: none;
   }
 }

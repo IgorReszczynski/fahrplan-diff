@@ -3,9 +3,11 @@ import { DAY_NAME, DAY_SHORT, DAY_TYPES } from "../lib/labels.ts";
 import { pictureSize } from "../lib/picture.ts";
 import { country } from "../lib/site.ts";
 import CountryList from "./CountryList.astro";
+import Icon from "./Icon.astro";
 import Locate from "./Locate.astro";
 import RegionBox from "./RegionBox.astro";
 import Search from "./Search.astro";
+import Sign from "./Sign.astro";
 
 const { map } = country;
 const { old, new: now } = map.timetables;
@@ -25,7 +27,7 @@ const shows = [
       src="/karte.svg"
       width={size.width}
       height={size.height}
-      alt={`Karte der Schweiz, Montag bis Freitag: Ringe, wo ${now.timetable_year} weniger Abfahrten sind als ${old.timetable_year}, Scheiben, wo es mehr sind.`}
+      alt={`Karte der Schweiz, Montag bis Freitag: Minus in Orange, wo ${now.timetable_year} weniger Abfahrten sind als ${old.timetable_year}, Plus in Blau, wo es mehr sind.`}
     />
     <canvas class="map-canvas" tabindex="0" role="application" aria-label="Karte" aria-describedby="karte-hilfe" hidden></canvas>
     <p id="karte-hilfe" class="hidden">Pfeiltasten verschieben die Karte, Plus und Minus zoomen. Eine Gemeinde wählen Sie mit der Suche. Alles, was die Karte zeigt, steht auch in der Liste.</p>
@@ -36,7 +38,7 @@ const shows = [
       <Search />
     </div>
     <nav class="path" aria-label="Gebiet" hidden>
-      <button type="button" data-up aria-label="Eine Ebene zurück" title="Zurück"><span class="back"></span></button>
+      <button type="button" data-up aria-label="Eine Ebene zurück" title="Zurück"><Icon name="back" /></button>
       <ol></ol>
     </nav>
     <form class="filters" aria-label="Filter">
@@ -66,9 +68,9 @@ const shows = [
             }
           </fieldset>
           <select name="ab" aria-label="Ab Haltestelle" autocomplete="off"></select>
-          <button type="button" data-more aria-expanded="false" aria-controls="mehr-filter">Filter</button>
+          <button type="button" data-more aria-expanded="false" aria-controls="mehr-filter"><Icon name="filter" />Filter</button>
         </div>
-        <button type="button" data-list aria-expanded="false" aria-controls="liste">Liste</button>
+        <button type="button" data-list aria-expanded="false" aria-controls="liste"><Icon name="list" />Liste</button>
       </div>
       <div id="mehr-filter" class="more-filters" hidden>
         <select name="von" aria-label="Abfahrt von" autocomplete="off">{hours.slice(0, 24).map((value) => <option value={value}>von {value} Uhr</option>)}</select>
@@ -83,7 +85,7 @@ const shows = [
   <p class="hidden place-announcement" role="status"></p>
   <div class="stop-label" hidden></div>
   <section id="liste" class="list-panel" aria-label="Liste">
-    <button type="button" class="list-close" data-list-close aria-label="Liste schliessen"><span class="cross"></span></button>
+    <button type="button" class="list-close" data-list-close aria-label="Liste schliessen"><Icon name="clear" /></button>
     <div class="own-stops" data-heading hidden>
       <h2 tabindex="-1"></h2>
       <div class="own-stops-list"></div>
@@ -99,18 +101,20 @@ const shows = [
   </section>
   <RegionBox />
   <div class="map-edge">
-    <p class="legend legend-country"><span><span class="sign ring" aria-hidden="true"></span>weniger</span> <span><span class="sign disc" aria-hidden="true"></span>mehr</span></p>
-    <p class="legend legend-place">
-      <span><span class="sign line gone" aria-hidden="true"></span>weg</span> <span><span class="sign line new" aria-hidden="true"></span>neu</span>
-      <span><span class="sign line both" aria-hidden="true"></span>bleibt</span>
-      <span class="legend-open" hidden><span class="sign line open" aria-hidden="true"></span>unklar</span>
+    <p class="legend legend-country">
+      <span><Sign kind="fewer" line /><Sign kind="fewer" />weniger</span> <span><Sign kind="more" line /><Sign kind="more" />mehr</span>
+      <span><Sign kind="same" line /><Sign kind="same" />gleich</span> <span class="legend-stops"><Sign kind="open" />nicht eingestuft</span>
     </p>
-    <p class="map-foot">Inoffizielle Vorschau · <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> · {map.boundaries.credit} · <a href="/hilfe/">Hilfe</a></p>
+    <p class="legend legend-place">
+      <span><Sign kind="fewer" line />weniger</span> <span><Sign kind="more" line />mehr</span>
+      <span><Sign kind="same" line />gleich<span class="legend-open" hidden> oder unklar</span></span>
+    </p>
+    <p class="map-foot">Inoffizielle Vorschau · <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> · {map.boundaries.credit} · <a class="help" href="/hilfe/"><Icon name="help" />Hilfe</a></p>
   </div>
   <div class="map-buttons">
-    <button type="button" data-zoom="in" aria-label="Näher" title="Näher"><span class="plus"></span></button>
-    <button type="button" data-zoom="out" aria-label="Weiter weg" title="Weiter weg"><span class="minus"></span></button>
-    <button type="button" data-zoom="whole" aria-label="Ganze Schweiz" title="Ganze Schweiz"><span class="whole"></span></button>
+    <button type="button" data-zoom="in" aria-label="Näher" title="Näher"><Icon name="plus" /></button>
+    <button type="button" data-zoom="out" aria-label="Weiter weg" title="Weiter weg"><Icon name="minus" /></button>
+    <button type="button" data-zoom="whole" aria-label="Ganze Schweiz" title="Ganze Schweiz"><Icon name="whole" /></button>
     <Locate />
   </div>
 </div>

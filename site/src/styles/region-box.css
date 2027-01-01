@@ -2,14 +2,15 @@
   --fewer: var(--old);
   --fewer-text: #b93a08;
   --more: var(--new);
-  --same: var(--stop);
   --region-edge: 0.75rem;
 
   position: absolute;
   z-index: 2;
   inset: auto 0 0;
-  border-top: var(--line) solid var(--control);
+  border: var(--line) solid transparent;
+  border-radius: var(--round) var(--round) 0 0;
   background: var(--paper);
+  box-shadow: var(--float);
   color: var(--ink);
   font-size: 0.875rem;
   line-height: 1.4;
@@ -22,7 +23,7 @@
 
 .region-box button {
   border: 0;
-  border-radius: 0;
+  border-radius: var(--round-inner);
   background: none;
   color: inherit;
   font: inherit;
@@ -30,7 +31,11 @@
 }
 
 .region-box button:hover {
-  background: var(--lake);
+  background: var(--pointed);
+}
+
+.region-box button:active {
+  background: var(--pressed);
 }
 
 .region-box :focus-visible {
@@ -62,16 +67,12 @@
 
 .region-tab-sign {
   flex: none;
-  width: 0.55rem;
-  height: 0.55rem;
   margin-left: auto;
-  border: solid currentColor;
-  border-width: 2px 0 0 2px;
-  transform: translateY(0.15rem) rotate(45deg);
+  transform: rotate(180deg);
 }
 
 .open .region-tab-sign {
-  transform: translateY(-0.15rem) rotate(225deg);
+  transform: none;
 }
 
 .region-panel {
@@ -87,7 +88,7 @@
 }
 
 .region-head .region-name,
-.region-close {
+.region-box .region-close {
   display: none;
 }
 
@@ -181,8 +182,20 @@
 .region-bar {
   display: flex;
   gap: 2px;
-  height: 0.875rem;
-  margin-block: 0.375rem;
+  height: 0.75rem;
+  margin-block: 0.5rem;
+}
+
+.region-bar span:first-child {
+  border-radius: 0.25rem 0 0 0.25rem;
+}
+
+.region-bar span:last-child {
+  border-radius: 0 0.25rem 0.25rem 0;
+}
+
+.region-bar span:only-child {
+  border-radius: 0.25rem;
 }
 
 .region-bar span {
@@ -204,27 +217,51 @@
 }
 
 .region-box .same:is(span) {
-  background: var(--same);
+  box-shadow: inset 0 0 0 1px var(--stop);
+  background: var(--paper);
 }
 
 .region-box .open:is(span) {
-  border: 1px solid var(--control);
-  background: repeating-linear-gradient(135deg, var(--control) 0 1px, var(--paper) 1px 4px);
+  background: var(--stop);
 }
 
 .region-key {
+  position: relative;
   display: inline-block;
   flex: none;
-  width: 0.625rem;
-  height: 0.625rem;
+  align-self: center;
+  width: 0.75rem;
+  height: 0.75rem;
   margin-right: 0.25rem;
+  border-radius: 50%;
+  vertical-align: -0.0625rem;
+}
+
+.region-key:is(.same, .open) {
+  width: 0.375rem;
+  height: 0.375rem;
+  margin: 0 0.4375rem 0 0.1875rem;
+  vertical-align: 0.125rem;
+}
+
+.region-key:is(.fewer, .more)::before,
+.region-key.more::after {
+  content: "";
+  position: absolute;
+  inset: 5px 3px;
+  background: var(--paper);
+}
+
+.region-key.more::after {
+  inset: 3px 5px;
 }
 
 .region-legend {
   display: grid;
   grid-template-columns: auto 1fr;
-  column-gap: 0.5rem;
+  column-gap: 0.625rem;
   font-size: 0.8125rem;
+  white-space: nowrap;
 }
 
 .region-legend li {
@@ -234,7 +271,7 @@
 
 .region-legend b {
   margin-left: auto;
-  padding-left: 0.5rem;
+  padding-left: 0.25rem;
 }
 
 .region-columns {
@@ -293,7 +330,7 @@
 
 .region-stop .name {
   text-decoration: underline;
-  text-decoration-color: var(--control);
+  text-decoration-color: var(--stop);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
 }
@@ -315,9 +352,20 @@
 }
 
 .region-foot .region-compare {
-  width: 100%;
+  display: block;
+  width: calc(100% - 2 * var(--space-1));
   min-height: var(--target);
+  margin: var(--space-1);
+  padding-left: 2.5rem;
   font-weight: var(--bold);
+  text-align: left;
+}
+
+.region-foot > .icon {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  pointer-events: none;
 }
 
 .region-status:not(:empty) {
@@ -341,7 +389,7 @@
   height: var(--target);
   padding: 0 0.75rem;
   border: var(--line) solid var(--control);
-  border-radius: 0;
+  border-radius: var(--round-inner);
   background: var(--paper);
   color: inherit;
   font: inherit;
@@ -355,8 +403,11 @@
   bottom: calc(100% - 1.75rem);
   left: 1rem;
   max-height: 16rem;
-  border: var(--line) solid var(--control);
+  padding: var(--space-1);
+  border: var(--line) solid transparent;
+  border-radius: var(--round);
   background: var(--paper);
+  box-shadow: var(--float);
   overflow-y: auto;
 }
 
@@ -366,7 +417,8 @@
   justify-content: space-between;
   gap: 1rem;
   min-height: var(--target);
-  padding: 0 0.75rem;
+  padding: 0 0.625rem;
+  border-radius: var(--round-inner);
   cursor: pointer;
 }
 
@@ -375,7 +427,7 @@
 }
 
 .region-search li:hover {
-  background: var(--lake);
+  background: var(--pointed);
 }
 
 .region-search li[aria-selected="true"],
@@ -481,7 +533,9 @@
   top: calc(50% - 1px);
   left: 0;
   width: 100%;
-  border-top: 2px solid currentColor;
+  height: 1.75px;
+  border-radius: 1px;
+  background: currentcolor;
   transform: rotate(45deg);
 }
 
@@ -492,7 +546,7 @@
 @media (min-width: 48em) {
   .region-box {
     inset: var(--region-edge) var(--region-edge) auto auto;
-    border: var(--line) solid var(--control);
+    border-radius: var(--round);
   }
 
   .region-box.open {
@@ -514,11 +568,11 @@
 
   .region-tab-sign,
   .open .region-tab-sign {
-    transform: rotate(-45deg);
+    transform: none;
   }
 
   .region-panel {
-    max-height: calc(100dvh - 9rem);
+    max-height: calc(100dvh - 2 * var(--region-edge) - 2 * var(--line));
     border-top: 0;
   }
 
@@ -526,8 +580,7 @@
     padding: 0.625rem 3rem 0.375rem 1rem;
   }
 
-  .region-head .region-name,
-  .region-close {
+  .region-head .region-name {
     display: block;
   }
 
@@ -542,19 +595,28 @@
     width: 2rem;
   }
 
-  .region-close {
+  .region-box .region-close {
     position: absolute;
-    top: 0;
-    right: 0;
+    top: var(--space-1);
+    right: var(--space-1);
+    display: grid;
+    place-items: center;
     width: var(--target);
     height: var(--target);
     padding: 0;
   }
 }
 
-@media (min-width: 48em) and (pointer: coarse) {
-  .region-panel {
-    max-height: calc(100dvh - 10.5rem);
+@media (prefers-reduced-motion: no-preference) {
+  .region-box button {
+    transition: background-color var(--move);
+  }
+}
+
+@media (forced-colors: active) {
+  .region-box .region-key::before,
+  .region-box .region-key::after {
+    background: Canvas;
   }
 }
 
