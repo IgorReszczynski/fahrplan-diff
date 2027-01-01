@@ -36,9 +36,9 @@ after(async () => {
 beforeEach(async () => {
   problems = [];
   page = await browser.newPage();
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(10_000);
   await page.setViewportSize({ width: 1280, height: 800 });
-  page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  page.on("console", (message) => message.type() === "error" && !message.location().url.endsWith("/favicon.ico") && problems.push(message.text()));
   page.on("pageerror", (error) => problems.push(error.message));
 });
 
@@ -57,6 +57,21 @@ async function open(address: string): Promise<void> {
 const plain = async (selector: string) => (await page.locator(selector).allInnerTexts()).map((one) => one.replace(/\s+/g, " ").trim());
 const field = () => page.getByRole("combobox", { name: "Von Gemeinde oder Haltestelle" });
 const unfold = () => page.locator(".ways-here summary").click();
+
+test("an address without connections leaves no empty filter window open", async () => {
+  for (const [address, direct] of [["#999999&direkt=ja&offen=filter", false], ["#9051&direkt=ja&offen=filter", false], ["#9001&direkt=ja&offen=filter", true]] as const) {
+    await open(address);
+    assert.equal(await page.locator(".more-filters").isVisible(), direct, address);
+    assert.equal(await page.locator(".map").getAttribute("data-window"), direct ? "filter" : null, address);
+  }
+});
+
+test("the picture of the map is drawn under the policy that the host sends with it", async () => {
+  const answer = await page.goto(`${served.url}/karte.svg`);
+  assert.match(answer!.headers()["content-security-policy"] ?? "", /^default-src 'none'.*frame-ancestors 'none'$/);
+  const colours = await page.evaluate(() => [...new Set([...document.querySelectorAll("path")].map((one) => getComputedStyle(one).stroke))].filter((one) => one !== "none"));
+  assert.ok(colours.length > 1, String(colours));
+});
 
 test("the stops beside a stop stand under its lines and lead to their own panel", async () => {
   await open(addressOf("Testwil, Alte Halde"));

@@ -570,6 +570,11 @@ function existing(base: Level, with_: Compared[]): Compared[] {
   return with_.filter((one) => (one.level === "canton" || loaded!.places.has(one.id)) && !own.some((other) => sameRegion(other, one))).slice(0, MOST_REGIONS - own.length);
 }
 
+function windowAt(at: Level, window: Window_ | null): Window_ | null {
+  const hasFilters = at.kind === "municipality" && at.direct && loaded!.places.get(at.number)!.stops > 0;
+  return window === "filter" && !hasFilters ? null : window;
+}
+
 function stackFor(window: Window_ | null): Window_[] {
   if (window === null) return [];
   const at = windows.indexOf(window);
@@ -590,7 +595,7 @@ async function show(state: State, wrong: string[]): Promise<void> {
   filters = state.filters;
   pointed = null;
   label.close();
-  showWindows(stackFor(state.window));
+  showWindows(stackFor(windowAt(next, state.window)));
   const say = (wrongs: string[]) => {
     const all = [...unknown, ...wrongs];
     if (all.length > 0) status.textContent = `Diesen Filter gibt es hier nicht: ${namesOf(all).join(", ")}.`;
