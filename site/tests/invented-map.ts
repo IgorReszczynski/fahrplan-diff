@@ -1,5 +1,6 @@
 import { CANTON, DAY_TYPES } from "../src/lib/labels.ts";
 import type { CantonFile, Geometry, MapFile, Pattern, PlaceFile, PlaceStop, SearchFile, StopColumns, Topology } from "../src/lib/map-types.ts";
+import type { LinkFile, LinkKind, RoadFile, SectionFile, TrackFile } from "../src/lib/network.ts";
 import type { Canton, DayType } from "../src/lib/types.ts";
 import { FEEDS, NOTICE, PLACES, VERSION } from "./invented.ts";
 
@@ -193,6 +194,91 @@ function placeFile(bfs: number): PlaceFile {
   };
 }
 
+const KINDS: Partial<Record<PlaceFile["lines"][number]["mode"], LinkKind>> = { bus: "bus", rail: "rail" };
+export const WITHOUT_WAY = ["Weitwil, Dorf", "Rätselwil, Dorf"];
+const FORK: [number, number] = [ORIGIN + 8000, ORIGIN + 1500];
+const OVER_FORK: [string, string][] = [["Weitwil, Dorf", "Testwil, Post"], ["Testwil, Kirche", "Weitwil, Dorf"]];
+export const SHARED_WAY = { from: FORK, to: "Weitwil, Dorf" };
+export const STRAIGHT_WAY = ["Gleichwil, Schloss", "Gleichwil, Ende"];
+
+function positionOf(name: string): [number, number] {
+  if (name === ABROAD) return [ORIGIN + 40000, ORIGIN + 12500];
+  const halt = HALTS[indexOf(name)]!;
+  return corner(halt.bfs).map((value, axis) => value + halt.at[axis]!) as [number, number];
+}
+
+interface Section {
+  file: string;
+  points: [number, number][];
+  kind: LinkKind;
+  straight: boolean;
+  trips: Record<"old" | "new", Days>;
+}
+
+function network(cantons: Canton[], places: PlaceFile[]): Map<string, unknown> {
+  const sections = new Map<string, Section>();
+  const links = new Map<string, { file: string; kind: LinkKind; names: [string, string]; way: [string, boolean][] }>();
+  const use = (key: string, section: Omit<Section, "trips">, side: "old" | "new", trips: Days) => {
+    const known = sections.get(key) ?? { ...section, trips: { old: [0, 0, 0], new: [0, 0, 0] } };
+    known.trips[side] = known.trips[side].map((value, day) => value + trips[day]!) as Days;
+    sections.set(key, known);
+  };
+  for (const { stops, lines, patterns } of places) {
+    for (const { side, line, calls, departures } of patterns) {
+      const kind = KINDS[lines[line]!.mode]!;
+      const trips = DAY_TYPES.map((dayType) => departures[dayType].length) as Days;
+      for (let at = 1; at < calls.length; at++) {
+        const names = [stops[calls[at - 1]!]![1], stops[calls[at]!]![1]].sort() as [string, string];
+        if (names.every((name) => WITHOUT_WAY.includes(name))) continue;
+        const [from, to] = names.map(positionOf) as [[number, number], [number, number]];
+        const file = kind === "rail" ? "rail" : MUNICIPALITIES.find(({ bfs_nr }) => bfs_nr === HALTS[indexOf(names[0])]!.bfs)!.canton;
+        const key = `${kind} ${names.join(" > ")}`;
+        if (OVER_FORK.some((pair) => pair.every((name) => names.includes(name)))) {
+          const other = names.find((name) => name !== SHARED_WAY.to)!;
+          use(`${other} > fork`, { file: "TG", points: [positionOf(other), FORK], kind, straight: false }, side, trips);
+          use("fork", { file: "ZH", points: [FORK, positionOf(SHARED_WAY.to)], kind, straight: false }, side, trips);
+          links.set(key, { file, kind, names, way: names[0] === SHARED_WAY.to ? [["fork", true], [`${other} > fork`, true]] : [[`${other} > fork`, false], ["fork", false]] });
+          continue;
+        }
+        const straight = names.every((name) => STRAIGHT_WAY.includes(name)) || names.includes(ABROAD);
+        const bend: [number, number] = [from[0], Math.round((from[1] + to[1]) / 2)];
+        use(key, { file, points: straight ? [from, to] : [from, bend, to], kind, straight }, side, trips);
+        links.set(key, { file, kind, names, way: [[key, false]] });
+      }
+    }
+  }
+  const files = new Map<string, unknown>();
+  const numbers = new Map<string, number>();
+  for (const file of ["rail", ...cantons]) {
+    const own = [...sections].filter(([, section]) => section.file === file);
+    const first = numbers.size;
+    for (const [key] of own) numbers.set(key, numbers.size);
+    const column = (side: "old" | "new") => perDay((day) => own.map(([, { trips }]) => trips[side][day]!));
+    files.set(file === "rail" ? "network/rail.json" : `network/local/${file}.json`, {
+      schema_version: 1,
+      first,
+      sections: {
+        path: own.map(([, { points }]) => points.flatMap((point, position) => (position === 0 ? point : point.map((value, axis) => value - points[position - 1]![axis]!)))),
+        kind: own.map(([, { kind }]) => kind),
+        straight: own.map(([, { straight }]) => (straight ? 1 : 0)),
+        old: column("old"),
+        new: column("new"),
+        uneven: perDay(() => own.map(() => 0 as const)),
+      },
+    } satisfies SectionFile);
+    if (file !== "rail") files.set(`network/roads/${file}.json`, { main: [[...FORK, 3000, 1000]], small: [[...FORK, -2000, 500]] } satisfies RoadFile);
+  }
+  const numberOf = (name: string) => (name === ABROAD ? null : indexOf(name));
+  for (const file of ["rail", ...cantons]) {
+    const rows = [...links.values()].filter((link) => link.file === file);
+    files.set(`network/links/${file}.json`, {
+      links: rows.map(({ kind, names, way }) => [numberOf(names[0]), numberOf(names[1]), kind, way.map(([key, back]) => (back ? -numbers.get(key)! - 1 : numbers.get(key)!)), ...names.filter((name) => name === ABROAD)]),
+    } satisfies LinkFile);
+  }
+  files.set("network/tracks.json", { path: [[ORIGIN + 1000, ORIGIN + 14000, 9000, -500]] } satisfies TrackFile);
+  return files;
+}
+
 export function inventedMap(): Map<string, unknown> {
   const cantons = [...new Set(MUNICIPALITIES.map(({ canton }) => canton))].sort();
   const position = (halt: Halt) => corner(halt.bfs).map((value, axis) => value + halt.at[axis]!) as [number, number];
@@ -278,5 +364,7 @@ export function inventedMap(): Map<string, unknown> {
     files.set(`borders/${code}.topojson`, topology([own], false));
   }
   for (const { bfs_nr } of MUNICIPALITIES) if (!WITHOUT_STOPS.includes(bfs_nr)) files.set(`places/${bfs_nr}.json`, placeFile(bfs_nr));
+  const places = MUNICIPALITIES.filter(({ bfs_nr }) => !WITHOUT_STOPS.includes(bfs_nr)).map(({ bfs_nr }) => placeFile(bfs_nr));
+  for (const [name, content] of network(cantons, places)) files.set(name, content);
   return files;
 }

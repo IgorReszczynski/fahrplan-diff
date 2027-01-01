@@ -28,15 +28,28 @@ async function open(page: Page, hash: string): Promise<void> {
   await page.locator(".map.drawn").waitFor();
 }
 
-test("the key names the marks that are drawn: two in the country, four closer", async () => {
+test("the key names what is drawn: lines everywhere, stops only in a municipality", async () => {
   const browser = await openBrowser(true, "controls-look");
   try {
     const page = await browser.newPage();
-    const key = () => page.locator(".legend-country > span").evaluateAll((all) => all.filter((one) => one.checkVisibility()).map((one) => [one.querySelector("svg")?.getAttribute("class"), one.textContent]));
+    const key = () =>
+      page.locator(".legend > span").evaluateAll((all) =>
+        all.filter((one) => one.checkVisibility()).map((one) => [...[...one.querySelectorAll("svg")].filter((sign) => sign.checkVisibility()).map((sign) => sign.getAttribute("class")), one.textContent]),
+      );
+    const lines = [["strand mark-fewer", "weniger"], ["strand mark-more", "mehr"], ["strand mark-same", "gleich"]];
     await open(page, "");
-    assert.deepEqual(await key(), [["mark mark-fewer", "weniger"], ["mark mark-more", "mehr"]]);
+    assert.deepEqual(await key(), lines);
     await open(page, "#9001");
     assert.deepEqual(await key(), [["mark mark-fewer", "weniger"], ["mark mark-more", "mehr"], ["mark mark-same", "gleich"], ["mark mark-open", "nicht eingestuft"]]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert.deepEqual(await key(), [
+      ["strand mark-fewer", "mark mark-fewer", "weniger"],
+      ["strand mark-more", "mark mark-more", "mehr"],
+      ["strand mark-same", "mark mark-same", "gleich"],
+      ["mark mark-open", "nicht eingestuft"],
+    ]);
+    await open(page, "#9001&direkt=ja");
+    assert.deepEqual((await key()).map(([sign]) => sign), lines.map(([sign]) => sign));
   } finally {
     await browser.close();
   }

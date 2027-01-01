@@ -1,6 +1,6 @@
 import type { Box } from "./map-types.ts";
 import type { MapData } from "./load-map.ts";
-import { HALO, SIGN_FROM, SIGN_LENGTH, SIGN_THICKNESS, changesOn, placeMarks, type Mark } from "./marks.ts";
+import { THINNEST, drawnBefore, strandsOn, strokeWidth, strokesOf, trace, type StrandKind } from "./network.ts";
 import { Borders, type Line } from "./topology.ts";
 
 const METRES_PER_UNIT = 100;
@@ -27,7 +27,7 @@ function numbers(values: number[]): string {
   return values.map((value, index) => (index > 0 && value >= 0 ? " " : "") + value).join("");
 }
 
-export function picture({ map, stops, borders: topology }: MapData, css: string): string {
+export function picture({ map, borders: topology, rail, tracks, network }: MapData, css: string): string {
   const [west, , , north] = margined(map.extent);
   const { width, height } = pictureSize(map.extent);
   const place = (east: number, up: number): [number, number] => [Math.round((east - west) / METRES_PER_UNIT), Math.round((north - up) / METRES_PER_UNIT)];
@@ -47,40 +47,11 @@ export function picture({ map, stops, borders: topology }: MapData, css: string)
     path += numbers(steps);
     return steps.length === 0 ? "" : closed ? `${path}z` : path;
   };
-  const points = (positions: [number, number][], before: string, each: string) => {
-    let [x, y] = [0, 0];
-    return positions
-      .map(([nextX, nextY], position) => {
-        const step = numbers([nextX - x, nextY - y]);
-        [x, y] = [nextX, nextY];
-        return `${position === 0 ? before : "m"}${step}${each}`;
-      })
-      .join("");
-  };
-
-  const { order, change } = changesOn(stops, "weekday");
-  const marks = [...order].map((index): Mark => {
-    const [x, y] = place(stops.x[index]!, stops.y[index]!);
-    const value = change[index]!;
-    return { x: x / pixel, y: y / pixel, change: value, old: stops.old.weekday[index]!, new: stops.new.weekday[index]!, state: value < 0 ? "fewer" : "more", key: false };
-  });
-  const groups = Map.groupBy(placeMarks(marks, scale, "country"), ({ kind, radius }) => `${radius} ${kind}`);
-  const unit = (pixels: number) => Math.round(pixels * pixel);
-  const paper = token(css, "paper");
-  const signs = [...groups.values()].map((group) => {
-    const { kind, radius } = group[0]!;
-    const near = group.map(({ x, y }): [number, number] => [Math.round(x * pixel), Math.round(y * pixel)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const signed = radius >= SIGN_FROM;
-    const discs = points(near, "m", "h0");
-    const half = unit((radius * SIGN_LENGTH) / 2);
-    const bars = `m${-half} 0h${2 * half}${kind === "more" ? `m${-half} ${-half}v${2 * half}m0 ${-half}` : `m${-half} 0`}`;
-    const white = `<path stroke="${paper}" stroke-linecap="butt" stroke-width="${unit(2 * radius * SIGN_THICKNESS) / 2}" d="${points(near, "m", bars)}"/>`;
-    return [
-      `<path stroke="${paper}" stroke-width="${unit(2 * (radius + (signed ? HALO.signed : HALO.plain)))}" d="${discs}"/>`,
-      `<path stroke="${token(css, kind === "fewer" ? "old" : "new")}" stroke-width="${unit(2 * radius)}" d="${discs}"/>`,
-      ...(signed ? [white] : []),
-    ].join("");
-  });
+  const color: Record<StrandKind, string> = { none: token(css, "rule"), open: token(css, "control"), same: token(css, "control"), more: token(css, "new"), fewer: token(css, "old") };
+  const railways = strokesOf(strandsOn(rail, "weekday", new Set(network.gaps)))
+    .filter(({ straight }) => !straight)
+    .sort(drawnBefore)
+    .map((stroke) => `<path stroke="${color[stroke.kind]}" stroke-width="${(strokeWidth(stroke, scale) * pixel).toFixed(1)}" d="${stroke.lines.map((line) => outline(line, false)).join("")}"/>`);
   const borders = new Borders(topology);
   const lakes = [...borders.polygons("lakes").values()].flat(2).map((ring) => outline(ring, true));
   const lines = (times: 1 | 2) => borders.shared("cantons", times).map((line) => outline(line, false)).join("");
@@ -89,8 +60,9 @@ export function picture({ map, stops, borders: topology }: MapData, css: string)
     `<path fill="${token(css, "lake")}" d="${lakes.join("")}"/>`,
     `<g fill="none" stroke-linejoin="round" stroke-linecap="round">`,
     `<path stroke="${token(css, "rule")}" stroke-width="${(pixel * 0.8).toFixed(1)}" d="${lines(2)}"/>`,
-    `<path stroke="${token(css, "control")}" stroke-width="${pixel.toFixed(1)}" d="${lines(1)}"/>`,
-    ...signs,
+    `<path stroke="${token(css, "rule")}" stroke-width="${(pixel * 1.6).toFixed(1)}" d="${lines(1)}"/>`,
+    `<path stroke="${color.none}" stroke-width="${(THINNEST * pixel).toFixed(1)}" d="${tracks.path.map((line) => outline(trace(line), false)).join("")}"/>`,
+    ...railways,
     "</g></svg>",
   ].join("");
 }

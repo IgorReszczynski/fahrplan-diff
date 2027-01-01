@@ -6,12 +6,14 @@ import { CANTON } from "../lib/labels.ts";
 import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, PlaceFile, StopColumns, Topology } from "../lib/map-types.ts";
 import { changesOn, type Changes } from "../lib/marks.ts";
 import { regionName, sameRegion, type Region as Measured } from "../lib/regions.ts";
+import { Network, type LinkFile, type NetworkIndex, type OwnTrips, type RoadFile, type SectionFile, type TrackFile } from "../lib/network.ts";
 import { Borders, contains } from "../lib/topology.ts";
 import type { Canton, DayType } from "../lib/types.ts";
 import { KILOMETRE, around, fit, keepInside, moveBy, toGround, toScreen, zoomAt, type Margins, type Size, type View } from "../lib/viewport.ts";
-import { Painter, STOPS_FROM, type Pointed, type Region } from "./canvas.ts";
+import { DETAIL_FROM, Painter, type Pointed, type Region } from "./canvas.ts";
 import { element, file, find } from "./files.ts";
 import { listen, type Pointer } from "./gestures.ts";
+import { stationsOf } from "./network-painter.ts";
 import { PlacePanel } from "./place-panel.ts";
 import { StopLabel, destinationLabel, stopLabel } from "./stop-label.ts";
 import { StopList } from "./stop-list.ts";
@@ -26,7 +28,6 @@ const LEAN_TO_TOP = 0.4;
 const BAR_BESIDE_MAP = "(min-width: 75em)";
 const NUMBERS_BESIDE_MAP = "(min-width: 48em)";
 const LOADING_AFTER = 300;
-const DETAIL_FROM = 8;
 const CLOSER_THAN_CANTON = 1.5;
 const STOP_REACH = { mouse: 8, touch: 14 };
 
@@ -69,7 +70,7 @@ let filters: Filters = NO_FILTERS;
 let place: Place | null = null;
 let direct: Direct | null = null;
 let pointed: Pointed | null = null;
-let chosenStop: { number: number; stop: number; name: string } | null = null;
+let chosenStop: { number: number; stop: number; name: string; place: Place | null; direct: Direct | null } | null = null;
 let margins: Margins = { top: 0, right: 0, bottom: 0, left: 0 };
 let home: Margins = margins;
 let waiting = 0;
@@ -77,7 +78,9 @@ let hovering = 0;
 let compared: Measured[] | null = null;
 let told: (Measured & { dayType: DayType }) | null = null;
 const changes = new Map<DayType, Changes>();
-const details = new Set<string>();
+const requested = new Set<string>();
+let network: Network | null = null;
+let drawnWays: object | null = null;
 
 const panel = new PlacePanel(years, {
   filter: (next) => go(level ?? COUNTRY, next),
@@ -133,11 +136,20 @@ function paint(): void {
   const frames = compared && inFrames() ? framesOf(loaded, compared) : [];
   showFrames(frames);
   if (frames.length > 0) {
-    loaded.painter.drawFrames(frames, changesNow(loaded.stops));
+    loaded.painter.drawFrames(frames, changesNow(loaded.stops), filters.dayType);
     return;
   }
   const own = municipality();
-  loaded.painter.draw(view, size, changesNow(loaded.stops), region(), own && isDirect() ? { number: own.bfs_nr, place, direct } : null, pointed ?? (compared ? null : chosenStop), (compared ?? []).filter((one) => one.level !== "country").map(onMap));
+  loaded.painter.draw({
+    view,
+    size,
+    dayType: filters.dayType,
+    changes: changesNow(loaded.stops),
+    region: region(),
+    chosen: own && isDirect() ? { number: own.bfs_nr, place, direct } : compared ? null : chosenStop,
+    pointed: pointed ?? (compared ? null : chosenStop),
+    outlined: (compared ?? []).filter((one) => one.level !== "country").map(onMap),
+  });
 }
 
 interface NamedFrame extends Frame {
@@ -187,8 +199,10 @@ function look(next: View): void {
   if (chosenStop && label.pinned) label.move(toScreen(view, size, ...positionOf(chosenStop.stop)), size);
   else label.close();
   const current = region();
-  if (current) loadDetail(loaded, current.canton);
-  else if (view.scale >= DETAIL_FROM) loadDetails(loaded);
+  if (current) {
+    loadDetail(loaded, current.canton);
+    for (const code of cantonsIn(loaded, ground(loaded))) loadLocal(loaded, code);
+  } else if (view.scale >= DETAIL_FROM) loadDetails(loaded);
   redraw();
 }
 
@@ -197,28 +211,78 @@ function positionOf(stop: number): [number, number] {
   return [loaded.stops.x[stop]!, loaded.stops.y[stop]!];
 }
 
+function cantonsIn({ map }: Loaded, [west, south, east, north]: Box): string[] {
+  return map.cantons.filter(({ bbox }) => bbox[0] <= east && bbox[2] >= west && bbox[1] <= north && bbox[3] >= south).map(({ code }) => code);
+}
+
 function loadDetails(all: Loaded): void {
   const [west, north] = toGround(view, size, 0, 0);
   const [east, south] = toGround(view, size, size.width, size.height);
-  for (const { code, bbox } of all.map.cantons) {
-    if (bbox[0] <= east && bbox[2] >= west && bbox[1] <= north && bbox[3] >= south) loadDetail(all, code);
-  }
+  for (const code of cantonsIn(all, [west, south, east, north])) loadDetail(all, code);
 }
 
-function loadDetail({ painter }: Loaded, code: string): void {
-  if (details.has(code)) return;
-  details.add(code);
-  void file<Topology>(`borders/${code}.topojson`).then(
-    (topology) => {
-      painter.useDetail(code, new Borders(topology));
+function loadOnce<T>(name: string, use: (content: T) => void, missing: string): void {
+  if (requested.has(name)) return;
+  requested.add(name);
+  void file<T>(name).then(
+    (content) => {
+      use(content);
       redraw();
     },
     (error: unknown) => {
-      details.delete(code);
-      status.textContent = `Die genauen Grenzen im Kanton ${CANTON[code as keyof typeof CANTON]} sind nicht geladen.`;
+      requested.delete(name);
+      status.textContent = `${missing} nicht geladen.`;
       throw error;
     },
   );
+}
+
+function loadDetail(all: Loaded, code: string): void {
+  const canton = CANTON[code as Canton];
+  loadOnce<Topology>(`borders/${code}.topojson`, (topology) => all.painter.useDetail(code, new Borders(topology)), `Die genauen Grenzen im Kanton ${canton} sind`);
+  loadOnce<RoadFile>(`network/roads/${code}.json`, (roads) => all.painter.network.useRoads(code, roads), `Die Strassen im Kanton ${canton} sind`);
+  loadLocal(all, code);
+}
+
+function loadLocal({ painter }: Loaded, code: string): void {
+  loadOnce<SectionFile>(sectionsOf(code), (sections) => painter.network.useSections(code, sections), `Die Linien von Bus und Tram im Kanton ${CANTON[code as Canton]} sind`);
+}
+
+function sectionsOf(name: string): string {
+  return name === "rail" ? "network/rail.json" : `network/local/${name}.json`;
+}
+
+async function networkFor(all: Loaded, trips: OwnTrips[]): Promise<Network> {
+  const { firsts } = await file<NetworkIndex>("netz.json");
+  const known = (network ??= new Network(firsts));
+  const cantonOf = (stop: number) => all.places.get(all.stops.bfs[stop]!)!.canton;
+  const names = new Set(trips.flatMap(({ ends, mode }) => (mode === "rail" ? ["rail"] : ends.flatMap(({ stop }) => (stop === null ? [] : [cantonOf(stop)])))));
+  for (const links of await Promise.all([...names].map((name) => file<LinkFile>(`network/links/${name}.json`)))) known.useLinks(links);
+  await Promise.all(known.filesFor(trips).map(async (name) => known.useSections(name, await file<SectionFile>(sectionsOf(name)))));
+  return known;
+}
+
+async function drawWays(from: Place, { segments }: Direct): Promise<void> {
+  const all = loaded;
+  if (!all) return;
+  const current = {};
+  drawnWays = current;
+  const end = (stop: number): OwnTrips["ends"][number] => ({ stop: from.file.stops[stop]![0], name: from.name(stop), at: from.positions[stop]! });
+  const trips = segments.map(({ from: first, to, mode, old, new: now, open }): OwnTrips => ({ ends: [end(first), end(to)], mode, old, new: now, open }));
+  try {
+    const strands = (await networkFor(all, trips)).strandsOf(trips);
+    if (drawnWays !== current) return;
+    all.painter.network.useOwn(strands);
+    redraw();
+  } catch (error) {
+    if (drawnWays === current) status.textContent = "Die Wege der Linien sind nicht geladen. Prüfen Sie Ihre Verbindung und laden Sie die Seite neu.";
+    throw error;
+  }
+}
+
+function clearWays(): void {
+  drawnWays = null;
+  loaded?.painter.network.useOwn([]);
 }
 
 function freeMargins(): Margins {
@@ -288,6 +352,7 @@ function lookAtLevel(): void {
 function applyFilters(): void {
   if (!place || !loaded) return;
   direct = place.direct(filters);
+  void drawWays(place, direct);
   const gaps = loaded.map.incomplete.filter(({ operator }) => place?.file.lines.some((line) => line.operator === operator && line.incomplete !== undefined));
   status.textContent = gapText(loaded.map, gaps);
   openLegend.hidden = !direct.segments.some(({ kind }) => kind === "open");
@@ -419,6 +484,7 @@ async function show(next: Level, wanted: Filters, wrong: string[]): Promise<void
   place = null;
   direct = null;
   chosenStop = null;
+  clearWays();
   const own = municipality();
   const current = region();
   const stays = current !== null && before?.canton === current.canton && before.number === current.number;
@@ -478,14 +544,32 @@ async function showRegion(): Promise<void> {
   const wanted = started?.kind === "municipality" ? started.stop : null;
   const found = known.find(({ stop_number }) => String(stop_number) === wanted);
   if (found) {
-    chosenStop = { number: own.bfs_nr, stop: found.i, name: found.name };
+    chosenStop = { number: own.bfs_nr, stop: found.i, name: found.name, place: null, direct: null };
     showName();
     labelStop(found.i, "mouse", true);
+    redraw();
+    await showWaysFrom(own, found);
   } else if (wanted !== null) {
     status.textContent = `Die Haltestelle ${wanted} gibt es in ${own.name} nicht.`;
     tell(true);
   }
   redraw();
+}
+
+async function showWaysFrom(own: MapMunicipality, { i, name }: CantonStop): Promise<void> {
+  if (!loaded) return;
+  const { dayType } = filters;
+  const data = await file<PlaceFile>(`places/${own.bfs_nr}.json`);
+  if (chosenStop?.stop !== i || filters.dayType !== dayType) return;
+  const from = new Place(data, loaded.stops, loaded.map.near_m);
+  const stop = from.departureStop(name, dayType);
+  if (stop === null) {
+    clearWays();
+    return;
+  }
+  const ways = from.direct({ ...NO_FILTERS, dayType, stop });
+  chosenStop = { ...chosenStop, place: from, direct: ways };
+  await drawWays(from, ways);
 }
 
 async function showDirect(own: MapMunicipality, wrong: string[], say: (wrongs: string[]) => void): Promise<void> {
@@ -580,14 +664,15 @@ function stopAt(x: number, y: number, pointer: Pointer): number | null {
   const { stops, painter } = loaded;
   const { change } = changesNow(stops);
   const inside = painter.stopsInside(region());
-  const all = view.scale >= STOPS_FROM || municipality() !== undefined;
+  const all = painter.showsStops(view, region());
+  if (!all && (isDirect() || (!region() && view.scale < DETAIL_FROM))) return null;
   let best: { index: number; distance: number } | null = null;
   for (let index = 0; index < stops.x.length; index++) {
-    if (inside?.[index] === 0 || (!all && change[index] === 0)) continue;
+    if (inside?.[index] === 0 || !painter.isShown(index, all)) continue;
     const [left, top] = toScreen(view, size, stops.x[index]!, stops.y[index]!);
     const distance = Math.hypot(left - x, top - y);
     if (distance > STOP_REACH[pointer]) continue;
-    const felt = !isDirect() && change[index] !== 0 ? distance / 2 : distance;
+    const felt = all && !isDirect() && change[index] !== 0 ? distance / 2 : distance;
     if (best === null || felt < best.distance) best = { index, distance: felt };
   }
   return best?.index ?? null;
@@ -798,8 +883,10 @@ document.addEventListener("gemeinde-vorschau", (event) => {
 document.addEventListener("vergleich", (event) => compare((event as CustomEvent<{ regions: Measured[] }>).detail.regions));
 document.addEventListener("gebiet-waehlen", (event) => {
   const { level: kind, id } = (event as CustomEvent<Measured>).detail;
+  const canton = kind === "canton" ? ({ kind, code: onMap({ level: kind, id }).canton as Canton } as const) : null;
   if (kind === "country") go(COUNTRY, filters);
-  else if (kind === "canton") go({ kind: "canton", code: onMap({ level: kind, id }).canton as Canton }, filters);
+  else if (canton && level && !compared && sameLevel(canton, level)) lookAtLevel();
+  else if (canton) go(canton, filters);
   else if (kind === "municipality") go({ kind: "municipality", number: Number(id), direct: false, stop: null }, filters);
   else if (loaded) void chooseStop(loaded.stops.bfs[Number(id)]!, Number(id));
 });
@@ -818,12 +905,25 @@ function departuresByMunicipality({ bfs, new: now }: StopColumns): Map<number, n
 
 async function start(): Promise<void> {
   try {
-    const [map, stops, topology] = await Promise.all([file<MapFile>("map.json"), file<StopColumns>("stops.json"), file<Topology>("borders.topojson"), document.fonts.ready]);
+    const [map, stops, topology, rail, tracks, links, { gaps }] = await Promise.all([
+      file<MapFile>("map.json"),
+      file<StopColumns>("stops.json"),
+      file<Topology>("borders.topojson"),
+      file<SectionFile>(sectionsOf("rail")),
+      file<TrackFile>("network/tracks.json"),
+      file<LinkFile>("network/links/rail.json"),
+      file<NetworkIndex>("netz.json"),
+      document.fonts.ready,
+    ]);
     const painter = new Painter(canvas, map.extent);
     const borders = new Borders(topology);
     painter.useMap(map, departuresByMunicipality(stops));
     painter.useStops(stops);
     painter.useBorders(borders);
+    painter.useStations(stationsOf(links, stops.x.length));
+    painter.network.useSections("rail", rail);
+    painter.network.useGaps(gaps);
+    painter.network.useTracks(tracks);
     loaded = { map, stops, borders, painter, places: new Map(map.municipalities.map((one) => [one.bfs_nr, one])) };
   } catch (error) {
     status.textContent = "Die Karte ist nicht geladen. Prüfen Sie die Verbindung und laden Sie die Seite neu.";

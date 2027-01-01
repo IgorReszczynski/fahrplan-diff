@@ -5,11 +5,16 @@ import cantonSchema from "../schema/map-canton.schema.json" with { type: "json" 
 import placeSchema from "../schema/map-place.schema.json" with { type: "json" };
 import searchSchema from "../schema/map-search.schema.json" with { type: "json" };
 import stopsSchema from "../schema/map-stops.schema.json" with { type: "json" };
+import linksSchema from "../schema/map-links.schema.json" with { type: "json" };
+import networkSchema from "../schema/map-network.schema.json" with { type: "json" };
+import roadsSchema from "../schema/map-roads.schema.json" with { type: "json" };
+import tracksSchema from "../schema/map-tracks.schema.json" with { type: "json" };
 import mapSchema from "../schema/map.schema.json" with { type: "json" };
 import { DAY_TYPES } from "./labels.ts";
 import { DataError, ajv, demand, read, type Comparison } from "./load.ts";
 import type { Box, CantonFile, Geometry, MapFile, PlaceFile, SearchFile, StopColumns, Topology } from "./map-types.ts";
 import { countsByMunicipality, isMark, changeAt } from "./marks.ts";
+import { sectionOf, sectionsWithGaps, type LinkFile, type NetworkIndex, type RoadFile, type SectionFile, type TrackFile } from "./network.ts";
 import { arcsOf } from "./topology.ts";
 import type { Side } from "./types.ts";
 
@@ -19,6 +24,9 @@ export interface MapData {
   map: MapFile;
   stops: StopColumns;
   borders: Topology;
+  rail: SectionFile;
+  tracks: TrackFile;
+  network: NetworkIndex;
 }
 
 const SIDES: Side[] = ["old", "new"];
@@ -32,6 +40,10 @@ const validators = {
   search: ajv.compile(searchSchema),
   borders: ajv.compile(bordersSchema),
   place: ajv.compile(placeSchema),
+  network: ajv.compile(networkSchema),
+  links: ajv.compile(linksSchema),
+  tracks: ajv.compile(tracksSchema),
+  roads: ajv.compile(roadsSchema),
 };
 
 function holds([west, south, east, north]: Box, x: number, y: number): boolean {
@@ -134,6 +146,33 @@ function checkBorders(path: string, topology: Topology, map: MapFile, canton: st
   for (const { code, name } of map.cantons) demand(!wanted({ canton: code }) || cantons.has(code), path, `${name}: die Grenze fehlt`);
 }
 
+function checkNetwork(root: string, map: MapFile, stops: StopColumns): Pick<MapData, "rail" | "tracks" | "network"> {
+  const at = (name: string) => join(root, "network", name);
+  const names = ["rail", ...map.cantons.map(({ code }) => code).sort()];
+  const pathOf = (name: string) => at(name === "rail" ? "rail.json" : `local/${name}.json`);
+  const files = new Map(names.map((name) => [name, read<SectionFile>(pathOf(name), validators.network)]));
+  let next = 0;
+  for (const [name, { first, sections }] of files) {
+    demand(first === next, pathOf(name), `beginnt mit dem Abschnitt ${first}, erwartet ist ${next}`);
+    const { path, kind, straight } = sections;
+    const columns = [kind, straight, ...(["old", "new", "uneven"] as const).flatMap((column) => DAY_TYPES.map((dayType) => sections[column][dayType]))];
+    demand(columns.every(({ length }) => length === path.length), pathOf(name), `eine Spalte hat nicht ${path.length} Werte`);
+    demand(path.every(({ length }) => length % 2 === 0), pathOf(name), "ein Abschnitt hat eine halbe Koordinate");
+    demand(kind.every((one) => (one === "rail") === (name === "rail")), pathOf(name), "Bahn und Nahverkehr sind vermischt");
+    next += path.length;
+  }
+  const links = new Map(names.map((name) => [at(`links/${name}.json`), read<LinkFile>(at(`links/${name}.json`), validators.links)]));
+  for (const [path, file] of links) {
+    for (const [from, to, , sections, ...abroad] of file.links) {
+      demand([from, to].every((stop) => stop === null || (stop >= 0 && stop < stops.x.length)), path, `die Haltestelle ${from} oder ${to} fehlt in stops.json`);
+      demand([from, to].filter((stop) => stop === null).length === abroad.length, path, `${from} bis ${to}: ein Halt ohne Nummer hat keinen Namen`);
+      demand(sections.every((section) => sectionOf(section) < next), path, `${from} bis ${to}: ein Abschnitt fehlt`);
+    }
+  }
+  for (const { code } of map.cantons) read<RoadFile>(at(`roads/${code}.json`), validators.roads);
+  return { rail: files.get("rail")!, tracks: read<TrackFile>(at("tracks.json"), validators.tracks), network: { firsts: Object.fromEntries([...files].map(([name, { first }]) => [name, first])), gaps: sectionsWithGaps([...links.values()], stops.incomplete) } };
+}
+
 function daysApart(old: string, now: string): number {
   const inYear = (iso: string) => Date.parse(`2001${iso.slice(4).replace("-02-29", "-02-28")}T00:00:00Z`) / DAY_MS;
   const apart = Math.abs(inYear(old) - inYear(now));
@@ -201,7 +240,10 @@ export function loadMap(folder: string | undefined, comparisons: Comparison[]): 
     "stops.json",
     "search.json",
     "borders.topojson",
-    ...map.cantons.flatMap(({ code }) => [`stops/${code}.json`, `borders/${code}.topojson`]),
+    "network/rail.json",
+    "network/tracks.json",
+    "network/links/rail.json",
+    ...map.cantons.flatMap(({ code }) => [`network/local/${code}.json`, `network/links/${code}.json`, `network/roads/${code}.json`, `stops/${code}.json`, `borders/${code}.topojson`]),
     ...map.municipalities.filter(({ stops }) => stops > 0).map(({ bfs_nr }) => `places/${bfs_nr}.json`),
   ];
   checkListing(root, new Set(files));
@@ -223,5 +265,5 @@ export function loadMap(folder: string | undefined, comparisons: Comparison[]): 
     const path = at(`places/${bfs_nr}.json`);
     if (count > 0) checkPlace(path, bfs_nr, stops, read<PlaceFile>(path, validators.place));
   }
-  return { root, files, map, stops, borders };
+  return { root, files, map, stops, borders, ...checkNetwork(root, map, stops) };
 }

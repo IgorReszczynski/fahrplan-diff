@@ -27,6 +27,10 @@ export interface Segment {
   from: number;
   to: number;
   kind: "gone" | "new" | "both" | "open";
+  mode: Mode;
+  old: number;
+  new: number;
+  open: boolean;
 }
 
 export interface Direct {
@@ -50,9 +54,10 @@ interface Counted {
   trips: Record<Side, Int32Array>;
   linked: Record<Side, Int32Array>;
   served: Set<number>[];
-  segments: Map<number, Record<Side, number>>;
+  segments: Map<number, Record<Side, number> & { trips: Record<Side, number>; sure: Record<Side, number> }>;
 }
 
+const MODES: Mode[] = ["rail", "tram", "bus", "ship", "cable", "other"];
 const MINUTES = 60;
 const HOURS = 24;
 const LEAST_DIFFERENCE = 1;
@@ -170,7 +175,7 @@ export class Place {
     const trips: Record<Side, Int32Array> = { old: new Int32Array(size), new: new Int32Array(size) };
     const linked: Record<Side, Int32Array> = { old: new Int32Array(size), new: new Int32Array(size) };
     const served = Array.from({ length: size }, () => new Set<number>());
-    const segments = new Map<number, Record<Side, number>>();
+    const segments: Counted["segments"] = new Map();
     const reached = new Uint8Array(size);
     const allDay = filters.from % HOURS === filters.to % HOURS;
 
@@ -189,11 +194,13 @@ export class Place {
         for (let at = first + 1; at < calls.length; at++) {
           const stop = calls[at]!;
           const overLink = linked_from !== undefined && at > linked_from;
-          const key = Math.min(calls[at - 1]!, stop) * size + Math.max(calls[at - 1]!, stop);
+          const key = (MODES.indexOf(mode) * size + Math.min(calls[at - 1]!, stop)) * size + Math.max(calls[at - 1]!, stop);
           const way = (overLink && at <= firstAfterLink) || at > lastSure || incomplete ? UNSURE : DIRECT;
-          const segment = segments.get(key);
-          if (!segment) segments.set(key, { old: 0, new: 0, [side]: way });
-          else if (segment[side] < way) segment[side] = way;
+          const segment = segments.get(key) ?? { old: 0, new: 0, trips: { old: 0, new: 0 }, sure: { old: 0, new: 0 } };
+          segment[side] = Math.max(segment[side], way);
+          segment.trips[side] += count;
+          if (way === DIRECT) segment.sure[side] += count;
+          segments.set(key, segment);
           if (closed.has(at)) continue;
           if (!open.some((entry) => entry < at && calls[entry] !== stop)) continue;
           const reach = incomplete || (overLink && !open.some((entry) => entry < at && entry >= linked_from && calls[entry] !== stop)) ? UNSURE : DIRECT;
@@ -230,7 +237,10 @@ export class Place {
     return {
       destinations: destinations.filter(({ kind }) => wanted(kind)),
       segments: [...segments]
-        .map(([key, { old, new: now }]): Segment => ({ from: Math.floor(key / size), to: key % size, kind: segmentKind(old, now) }))
+        .map(([key, { old, new: now, trips: all, sure }]): Segment => {
+          const from = Math.floor(key / size);
+          return { from: from % size, to: key % size, kind: segmentKind(old, now), mode: MODES[Math.floor(from / size)]!, ...all, open: all.new !== all.old && !provenWithoutLinks(all.new - all.old, sure.new - sure.old, LEAST_DIFFERENCE) };
+        })
         .filter(({ from, to, kind }) => from !== to && wanted(kind)),
     };
   }

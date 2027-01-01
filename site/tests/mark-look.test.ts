@@ -12,41 +12,35 @@ const near = (placed: Placed[], x: number) => placed.find((one) => one.x === x);
 
 test("where marks would overlap the larger change stays and the other becomes a dot", () => {
   for (const marks of [[at(0, 5), at(14, -80)], [at(14, -80), at(0, 5)]]) {
-    const placed = placeMarks(marks, TOWN, "municipality");
+    const placed = placeMarks(marks, TOWN);
     assert.deepEqual(near(placed, 14), { x: 14, y: 0, kind: "fewer", radius: 8 });
     assert.deepEqual(near(placed, 0), { x: 0, y: 0, kind: "more", radius: YIELDED });
   }
-  const apart = placeMarks([at(0, 5), at(15, -80)], TOWN, "municipality");
+  const apart = placeMarks([at(0, 5), at(15, -80)], TOWN);
   assert.equal(near(apart, 0)?.radius, 4.5);
 });
 
 test("no two marks touch in a crowd, and the largest change is always there", () => {
   const crowd = Array.from({ length: 1500 }, (_, index): Mark => ({ ...at((index * 7919) % 400, ((index * 31) % 241) - 120), y: (index * 104_729) % 300 }));
   const largest = Math.max(...crowd.map(({ change }) => Math.abs(change)));
-  for (const [scale, level] of [[TOWN, "municipality"], [CANTON, "canton"], [COUNTRY, "country"]] as const) {
-    const placed = placeMarks(crowd, scale, level);
+  for (const scale of [TOWN, CANTON, COUNTRY]) {
+    const placed = placeMarks(crowd, scale);
     assert.ok(placed.length > 50);
     placed.forEach((a, index) => {
-      for (const b of placed.slice(index + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.radius + b.radius + 1, `${level}: ${JSON.stringify([a, b])}`);
+      for (const b of placed.slice(index + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.radius + b.radius + 1, `${scale}: ${JSON.stringify([a, b])}`);
     });
     assert.ok(placed.some(({ x, y, radius }) => radius === markRadius(largest, scale) && crowd.some((one) => one.x === x && one.y === y && Math.abs(one.change) === largest)));
   }
 });
 
 test("a key stop keeps its place beside a larger change", () => {
-  const placed = placeMarks([at(0, 0, { key: true }), at(6, 500)], TOWN, "station");
+  const placed = placeMarks([at(0, 0, { key: true }), at(6, 500)], TOWN);
   assert.equal(near(placed, 0)?.kind, "end");
   assert.notEqual(near(placed, 6)?.radius, LARGEST_RADIUS);
 });
 
-test("the country shows no stop without a change and none below 10 departures", () => {
-  const marks = [at(0, 0), at(50, 9), at(100, -10), at(150, 0, { state: "uneven" })];
-  assert.deepEqual(placeMarks(marks, COUNTRY, "country").map(({ x }) => x), [100]);
-  assert.deepEqual(placeMarks(marks, CANTON, "canton").map(({ x }) => x).sort((a, b) => a - b), [0, 50, 100, 150]);
-});
-
 test("a stop that is not classified never looks like one without a change", () => {
-  const placed = placeMarks([at(0, 0), at(50, 0, { state: "uneven" }), at(100, 0, { state: "incomplete" })], TOWN, "municipality");
+  const placed = placeMarks([at(0, 0), at(50, 0, { state: "uneven" }), at(100, 0, { state: "incomplete" })], TOWN);
   assert.deepEqual(placed.map(({ kind }) => kind), ["same", "open", "open"]);
 });
 

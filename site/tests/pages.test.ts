@@ -571,7 +571,7 @@ test("images are only the drawings and the page icon", () => {
     const map = path === "/" ? ["canvas", "img"] : [];
     assert.deepEqual([...html.matchAll(/<(img|picture|video|canvas|iframe)\b/g)].map(([, tag]) => tag).sort(), map, path);
     const outsideTheSearch = html.replace(/<div class="search"[\s\S]*?<\/symbol>\s*<\/svg>\s*<\/div>/, "");
-    for (const [tag] of outsideTheSearch.matchAll(/<svg\b[^>]*>/g)) assert.match(tag, path === "/" ? /class="(icon|mark mark-(fewer|more|same|open))"/ : /class="drawing /, path);
+    for (const [tag] of outsideTheSearch.matchAll(/<svg\b[^>]*>/g)) assert.match(tag, path === "/" ? /class="(icon|(mark|strand) mark-(fewer|more|same|open))"/ : /class="drawing /, path);
   }
 });
 

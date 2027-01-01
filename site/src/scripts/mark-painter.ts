@@ -103,14 +103,14 @@ function newSheet(density: number, colors: Colors): Sheet {
   return { density, image: canvas.transferToImageBitmap(), colors, at };
 }
 
-export function paintMarks(context: CanvasRenderingContext2D, marks: readonly Mark[], { scale, level }: MarkView): Placed[] {
+export function paintMarks(context: CanvasRenderingContext2D, marks: readonly Mark[], { scale }: MarkView): Placed[] {
   const { a: density, e: left, f: top } = context.getTransform();
   if (sheet?.density !== density) {
     forget();
     sheet = newSheet(density, readColors(context.canvas));
   }
   const { image, colors, at } = sheet;
-  const placed = placeMarks(marks, scale, level);
+  const placed = placeMarks(marks, scale);
   const groups = Map.groupBy(placed, ({ kind, radius }) => nameOf(kind, radius));
   context.save();
   context.setTransform(1, 0, 0, 1, 0, 0);

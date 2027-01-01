@@ -1098,11 +1098,6 @@ h1.statement + .sentence {
   margin-bottom: var(--space-2);
 }
 
-.sign {
-  display: inline-block;
-  margin-right: 0.3em;
-}
-
 .mark {
   margin-right: 0.3em;
   vertical-align: -0.15em;
@@ -1130,22 +1125,24 @@ h1.statement + .sentence {
   stroke: var(--paper);
 }
 
-.sign.line {
-  width: 1.5em;
-  border-top: 1px solid var(--ink);
-  vertical-align: 0.3em;
+.strand {
+  margin-right: 0.3em;
+  vertical-align: -0.15em;
+  fill: none;
+  stroke-linecap: round;
+  print-color-adjust: exact;
 }
 
-.sign.line.gone {
-  border-top: 3px dashed var(--old);
+.strand .trips {
+  stroke: var(--stop);
 }
 
-.sign.line.new {
-  border-top: 3px solid var(--new);
+.strand.mark-fewer .change {
+  stroke: var(--old);
 }
 
-.sign.line.open {
-  border-top: 2px dotted var(--control);
+.strand.mark-more .change {
+  stroke: var(--new);
 }
 
 .help {
@@ -1240,16 +1237,17 @@ h1.statement + .sentence {
   white-space: nowrap;
 }
 
-.legend .sign {
-  margin-right: 0.35em;
-}
-
-.legend-stops {
+.legend-stops,
+.legend-country .mark {
   display: none;
 }
 
-[data-level]:not([data-level="country"]) .legend-stops {
+[data-level="municipality"] .legend-stops {
   display: inline;
+}
+
+[data-level="municipality"] .legend-country .mark {
+  display: inline-block;
 }
 
 .map:not(.chosen) .legend-place,
@@ -1876,6 +1874,10 @@ h1.statement + .sentence {
 }
 
 @media screen and (scripting: enabled) and (max-width: 47.99em) {
+  [data-level="municipality"] .legend-country .strand {
+    display: none;
+  }
+
   .listed .map-buttons,
   .map:has(.region-box.open) .map-buttons,
   .listed .map-edge,

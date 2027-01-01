@@ -128,8 +128,7 @@ const DOT = { far: 1.5, middle: 2, near: 3 } as const;
 const CHANGED = [...new Set([YIELDED, ...Object.values(RADII).flat()])].sort((a, b) => a - b);
 export const STAMPS: Record<MarkKind, readonly number[]> = { fewer: CHANGED, more: CHANGED, same: Object.values(DOT), open: Object.values(DOT), end: [END] };
 const GAP = 2;
-const COUNTRY_GAP = 4;
-const CELL = 2 * LARGEST_RADIUS + COUNTRY_GAP;
+const CELL = 2 * LARGEST_RADIUS + GAP;
 const BUCKETS = 4096;
 
 function nearness(scale: number): keyof typeof RADII {
@@ -201,25 +200,23 @@ class Taken {
   }
 }
 
-export function placeMarks(marks: readonly Mark[], scale: number, level: MarkLevel): Placed[] {
+export function placeMarks(marks: readonly Mark[], scale: number): Placed[] {
   const taken = new Taken(marks.length);
   const placed: Placed[] = [];
   const put = (one: Placed) => {
     taken.add(one);
     placed.push(one);
   };
-  const [least, gap] = level === "country" ? [MIDDLE_FROM, COUNTRY_GAP] : [LEAST_CHANGE, GAP];
   const order = marks
-    .filter((mark) => mark.key || (isChanged(mark) && Math.abs(mark.change) >= least))
+    .filter((mark) => mark.key || (isChanged(mark) && isMark(mark.change)))
     .sort((a, b) => Number(b.key) - Number(a.key) || Math.abs(b.change) - Math.abs(a.change));
   const yielded: Mark[] = [];
   for (const mark of order) {
     const { x, y, state, change, key } = mark;
     const radius = isChanged(mark) ? markRadius(Math.abs(change), scale) : END;
-    if (key || taken.isFree(x, y, radius, gap)) put({ x, y, kind: state === "fewer" || state === "more" ? state : "end", radius: key ? Math.max(radius, END) : radius });
+    if (key || taken.isFree(x, y, radius, GAP)) put({ x, y, kind: state === "fewer" || state === "more" ? state : "end", radius: key ? Math.max(radius, END) : radius });
     else yielded.push(mark);
   }
-  if (level === "country") return placed;
   for (const { x, y, state } of yielded) if (taken.isFree(x, y, YIELDED, GAP)) put({ x, y, kind: state as "fewer" | "more", radius: YIELDED });
   const radius = dotRadius(scale);
   for (const mark of marks) {

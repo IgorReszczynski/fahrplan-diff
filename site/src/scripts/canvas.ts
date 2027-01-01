@@ -1,13 +1,15 @@
-import type { Direct, Place, Segment } from "../lib/direct.ts";
+import type { Direct, Place } from "../lib/direct.ts";
 import type { Frame } from "../lib/frames.ts";
 import { KILOMETRE, toGround, toScreen, type Size, type View } from "../lib/viewport.ts";
 import type { Box, MapFile, MapMunicipality, StopColumns } from "../lib/map-types.ts";
 import { HOLE, discRadius, pointRadius, ringRadius, type Changes } from "../lib/marks.ts";
 import { contains, type Borders, type Line, type Polygon } from "../lib/topology.ts";
+import type { DayType } from "../lib/types.ts";
+import { NetworkPainter } from "./network-painter.ts";
 
 const COLORS = ["paper", "ink", "old", "new", "rule", "control", "lake", "stop"] as const;
-const MUNICIPALITIES_FROM = 5;
-export const STOPS_FROM = 6;
+export const DETAIL_FROM = 8;
+export const STOPS_FROM = 25;
 const ALL_NAMES_FROM = 11;
 const PIXELS_PER_NAME = 80_000;
 const FEWEST_NAMES = 5;
@@ -19,7 +21,8 @@ const LARGEST_PLACE_MARK = 9;
 const PLACE_MARK_GROWTH = 0.1;
 const STATION = 1.5;
 const POINTED = 9;
-const DASH = [5, 3];
+const STATIONS_FROM = 5;
+const STATION_DOT = { radius: 2.2, line: 1.2 };
 
 export type Colors = Record<(typeof COLORS)[number], string>;
 
@@ -55,6 +58,17 @@ export interface Chosen {
   direct: Direct | null;
 }
 
+export interface Scene {
+  view: View;
+  size: Size;
+  dayType: DayType;
+  changes: Changes;
+  region: Region | null;
+  chosen: Chosen | null;
+  pointed: Pointed | null;
+  outlined: Region[];
+}
+
 export class Painter {
   readonly #canvas: HTMLCanvasElement;
   readonly #context: CanvasRenderingContext2D;
@@ -74,6 +88,9 @@ export class Painter {
   #stopNames: [number, string][] = [];
   #shift: [number, number] = [0, 0];
   #markScale: number | null = null;
+  #lineScale: number | null = null;
+  #stations: Uint8Array | null = null;
+  readonly network = new NetworkPainter((lines) => this.#path(lines));
 
   constructor(canvas: HTMLCanvasElement, extent: Box) {
     const context = canvas.getContext("2d");
@@ -88,6 +105,18 @@ export class Painter {
 
   useStops(stops: StopColumns): void {
     this.#stops = stops;
+  }
+
+  useStations(stations: Uint8Array): void {
+    this.#stations = stations;
+  }
+
+  showsStops(view: View, region: Region | null): boolean {
+    return view.scale >= STOPS_FROM || typeof region?.number === "number";
+  }
+
+  isShown(index: number, all: boolean): boolean {
+    return all || this.#stations?.[index] === 1;
   }
 
   useStopNames(names: [number, string][]): void {
@@ -191,15 +220,21 @@ export class Painter {
     return path;
   }
 
-  #drawRegion(view: View, size: Size, region: Region, paths: Paths): void {
+  #cantonsIn(box: Box): string[] {
+    return (this.#map?.cantons ?? []).filter(({ bbox }) => overlaps(bbox, box)).map(({ code }) => code);
+  }
+
+  #drawRegion(view: View, size: Size, region: Region, paths: Paths, dayType: DayType, quiet: boolean): void {
     const context = this.#context;
     const colors = this.#colors;
+    const cantons = this.#cantonsIn(this.#visible(view, size));
     const shape = this.#outlines(this.#polygons(region));
     this.#ground(view, size, (pixel) => {
       context.fillStyle = colors.lake;
       context.globalAlpha = OUTSIDE;
       context.fill(paths.lakes);
       context.globalAlpha = 1;
+      this.network.drawHint(context, colors, ["rail"], pixel);
       context.save();
       context.clip(shape, "evenodd");
       context.fillStyle = colors.paper;
@@ -212,6 +247,9 @@ export class Painter {
         context.lineWidth = pixel;
         context.stroke(inner);
       }
+      this.network.drawRoads(context, colors, cantons, pixel, region.number !== null || view.scale >= STOPS_FROM);
+      if (quiet) this.network.drawHint(context, colors, ["rail", ...cantons], pixel);
+      else this.network.draw(context, colors, ["rail", ...cantons], { dayType, scale: this.#lineScale ?? view.scale, pixel, straight: true, service: "stop" });
       context.restore();
       context.strokeStyle = colors.ink;
       context.lineWidth = 1.5 * pixel;
@@ -219,14 +257,14 @@ export class Painter {
     });
   }
 
-  #drawBorders(view: View, size: Size, chosen: Chosen | null, paths: Paths): void {
+  #drawBorders({ view, size, chosen, dayType }: Scene, paths: Paths): void {
     const context = this.#context;
     const colors = this.#colors;
     const seen = this.#visible(view, size);
     this.#ground(view, size, (pixel) => {
       context.fillStyle = colors.lake;
       context.fill(paths.lakes);
-      if (view.scale >= MUNICIPALITIES_FROM && !chosen) {
+      if (view.scale >= DETAIL_FROM && !chosen) {
         context.strokeStyle = colors.rule;
         context.lineWidth = 0.8 * pixel;
         for (const { code, bbox } of this.#map?.cantons ?? []) {
@@ -235,11 +273,15 @@ export class Painter {
         }
       }
       context.strokeStyle = colors.rule;
-      context.lineWidth = (!chosen && view.scale >= MUNICIPALITIES_FROM ? 2 : 1) * pixel;
+      context.lineWidth = (!chosen && view.scale >= DETAIL_FROM ? 2 : 0.7) * pixel;
       context.stroke(paths.inner);
-      context.strokeStyle = chosen ? colors.rule : colors.control;
-      context.lineWidth = (chosen || view.scale < SMALL_MAP ? 0.8 : 1.2) * pixel;
+      context.lineWidth = (chosen || view.scale < SMALL_MAP ? 0.8 : 1.6) * pixel;
       context.stroke(paths.outline);
+      const close = !chosen && view.scale >= DETAIL_FROM;
+      const cantons = close ? this.#cantonsIn(seen) : [];
+      this.network.drawRoads(context, colors, cantons, pixel, view.scale >= STOPS_FROM);
+      if (chosen) this.network.drawHint(context, colors, ["rail"], pixel);
+      else this.network.draw(context, colors, ["rail", ...cantons], { dayType, scale: view.scale, pixel, straight: close, service: close ? "stop" : "control" });
       const canton = chosen && this.#map?.municipalities.find(({ bfs_nr }) => bfs_nr === chosen.number)?.canton;
       if (!canton) return;
       context.strokeStyle = colors.ink;
@@ -269,6 +311,26 @@ export class Painter {
       if (e < west || e > east || n < south || n > north || (!chosen && changes.change[index] !== 0) || inside?.[index] === 0) continue;
       context.fillRect(left + e * scale - radius, top - n * scale - radius, 2 * radius, 2 * radius);
     }
+  }
+
+  #drawStations(view: View, size: Size, inside: Uint8Array | null): void {
+    const stops = this.#stops;
+    if (!stops || !this.#stations) return;
+    const context = this.#context;
+    const [west, south, east, north] = this.#visible(view, size, STATION_DOT.radius);
+    context.beginPath();
+    for (let index = 0; index < this.#stations.length; index++) {
+      const [e, n] = [stops.x[index]!, stops.y[index]!];
+      if (this.#stations[index] === 0 || inside?.[index] === 0 || e < west || e > east || n < south || n > north) continue;
+      const [x, y] = toScreen(view, size, e, n);
+      context.moveTo(x + STATION_DOT.radius, y);
+      context.arc(x, y, STATION_DOT.radius, 0, 2 * Math.PI);
+    }
+    context.fillStyle = this.#colors.paper;
+    context.fill();
+    context.strokeStyle = this.#colors.ink;
+    context.lineWidth = STATION_DOT.line;
+    context.stroke();
   }
 
   #drawMarks(view: View, size: Size, { order, change }: Changes, rings: boolean, inside: Uint8Array | null): void {
@@ -365,30 +427,11 @@ export class Painter {
     }
   }
 
-  #drawPlace(view: View, size: Size, place: Place, { destinations, segments }: Direct): void {
+  #drawPlace(view: View, size: Size, dayType: DayType, place: Place, { destinations }: Direct): void {
     const context = this.#context;
     const colors = this.#colors;
     const at = (stop: number) => toScreen(view, size, ...place.positions[stop]!);
-    const style: Record<Segment["kind"], [string, number, number[]]> = {
-      open: [colors.control, 1.5, [2, 3]],
-      both: [colors.ink, 1, []],
-      new: [colors.new, 2.5, []],
-      gone: [colors.old, 2.5, DASH],
-    };
-    for (const kind of ["open", "both", "new", "gone"] as const) {
-      const [color, width, dash] = style[kind];
-      context.beginPath();
-      for (const segment of segments) {
-        if (segment.kind !== kind) continue;
-        context.moveTo(...at(segment.from));
-        context.lineTo(...at(segment.to));
-      }
-      context.strokeStyle = color;
-      context.lineWidth = width;
-      context.setLineDash(dash);
-      context.stroke();
-    }
-    context.setLineDash([]);
+    this.#ground(view, size, (pixel) => this.network.drawOwn(context, colors, { dayType, scale: view.scale, pixel, straight: true, service: "control" }));
     context.fillStyle = colors.ink;
     for (const { stop } of destinations) {
       const [x, y] = at(stop);
@@ -463,13 +506,14 @@ export class Painter {
     this.#context.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
   }
 
-  drawFrames(frames: (Frame & { region: Region })[], changes: Changes): void {
+  drawFrames(frames: (Frame & { region: Region })[], changes: Changes, dayType: DayType): void {
     const context = this.#context;
     const paths = this.#paths;
     if (!paths) return;
     this.#clear();
     const scales = frames.map(({ view }) => view.scale);
     this.#markScale = Math.sqrt(Math.min(...scales) * Math.max(...scales));
+    this.#lineScale = Math.max(DETAIL_FROM, Math.min(...scales));
     for (const { left, top, size, view, region } of frames) {
       const inside = this.stopsInside(region);
       this.#shift = [left, top];
@@ -478,15 +522,14 @@ export class Painter {
       context.beginPath();
       context.rect(0, 0, size.width, size.height);
       context.clip();
-      this.#drawRegion(view, size, region, paths);
-      this.#drawPoints(view, size, changes, false, inside);
-      this.#drawMarks(view, size, changes, false, inside);
-      this.#drawMarks(view, size, changes, true, inside);
+      this.#drawRegion(view, size, region, paths, dayType, false);
+      this.#drawStops(view, size, region, changes, inside);
       if (region.number === null) this.#drawNames(view, size, region);
       context.restore();
     }
     this.#shift = [0, 0];
     this.#markScale = null;
+    this.#lineScale = null;
   }
 
   #drawOutlines(view: View, size: Size, regions: Region[]): void {
@@ -498,24 +541,34 @@ export class Painter {
     });
   }
 
-  draw(view: View, size: Size, changes: Changes, region: Region | null, chosen: Chosen | null, pointed: Pointed | null, outlined: Region[]): void {
+  #drawStops(view: View, size: Size, region: Region | null, changes: Changes, inside: Uint8Array | null): void {
+    if (!this.showsStops(view, region)) {
+      if (view.scale >= STATIONS_FROM) this.#drawStations(view, size, inside);
+      return;
+    }
+    this.#drawPoints(view, size, changes, false, inside);
+    this.#drawMarks(view, size, changes, false, inside);
+    this.#drawMarks(view, size, changes, true, inside);
+  }
+
+  draw(scene: Scene): void {
+    const { view, size, dayType, changes, region, chosen, pointed, outlined } = scene;
     const context = this.#context;
     const paths = this.#paths;
     if (!paths) return;
     const inside = this.stopsInside(region);
     this.#clear();
     context.setTransform(this.#density, 0, 0, this.#density, 0, 0);
-    if (region) this.#drawRegion(view, size, region, paths);
-    else this.#drawBorders(view, size, chosen, paths);
-    if (view.scale >= STOPS_FROM || region?.number) this.#drawPoints(view, size, changes, chosen !== null, inside);
+    if (region) this.#drawRegion(view, size, region, paths, dayType, chosen !== null);
+    else this.#drawBorders(scene, paths);
     if (chosen) {
+      if (this.showsStops(view, region)) this.#drawPoints(view, size, changes, true, inside);
       if (chosen.place && chosen.direct) {
-        this.#drawPlace(view, size, chosen.place, chosen.direct);
+        this.#drawPlace(view, size, dayType, chosen.place, chosen.direct);
         this.#drawEndNames(view, size, chosen.place, chosen.direct);
       }
     } else {
-      this.#drawMarks(view, size, changes, false, inside);
-      this.#drawMarks(view, size, changes, true, inside);
+      this.#drawStops(view, size, region, changes, inside);
       if (region?.number) this.#drawStopNames(view, size, changes);
       else this.#drawNames(view, size, region);
     }
