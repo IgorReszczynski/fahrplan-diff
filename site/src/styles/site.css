@@ -895,11 +895,11 @@ summary:hover {
 }
 
 .open-places {
-  max-width: var(--measure);
   margin-top: var(--space-4);
 }
 
-.open-places p {
+.open-places > p {
+  max-width: var(--measure);
   margin-top: var(--space-1);
 }
 

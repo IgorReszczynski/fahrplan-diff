@@ -273,11 +273,11 @@ test("a page can say changed without a single named event", async () => {
 
 test("stops come first, then lines, with what is gone and new in both", async () => {
   await open("/g/9001/");
-  assert.equal(await page.locator(".statement").innerText(), "Testwil, Post: 9 Abfahrten weniger pro Tag");
-  assert.equal(flat(await page.locator(".main-statement .sentence").innerText()), "Von Montag bis Freitag sind es 32 statt 41. In ganz Testwil sind es 32 statt 41.");
+  assert.equal(await page.locator(".statement").innerText(), "Nach Beispielstadt: 22 direkte Fahrten weniger pro Tag");
+  assert.equal(flat(await page.locator(".main-statement .sentence").innerText()), "Von Montag bis Freitag sind es 18 statt 40. In ganz Testwil sind es 32 statt 41 Abfahrten.");
   assert.equal(
     flat(await page.locator(".sentence.more").innerText()),
-    "Nicht mehr in Testwil: Linie 998 (14 pro Tag, Montag bis Freitag). Neu in Testwil: Linie N7 (11 pro Tag, Montag bis Freitag). Eine Gemeinde ist nicht mehr ohne Umsteigen erreichbar. Weniger direkte Fahrten nach Beispielstadt: 18 statt 40 pro Tag.",
+    "Nicht mehr in Testwil: Linie 998 (14 pro Tag, Montag bis Freitag). Neu in Testwil: Linie N7 (11 pro Tag, Montag bis Freitag). Eine Gemeinde ist nicht mehr ohne Umsteigen erreichbar.",
   );
   assert.deepEqual(await page.locator(".by-line h4").allInnerTexts(), ["Weniger Abfahrten", "Mehr Abfahrten"]);
   assert.deepEqual(await rowsOf(".by-line .row-list > li"), [
