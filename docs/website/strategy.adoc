@@ -71,7 +71,7 @@ Decided by the owner on 1 January 2027: dots alone do not make sense, lines end 
 [#levels]
 === Country, canton, municipality, station
 
-* A click goes one level deeper, and *only the chosen region stays*: Zürich fills the window, everything outside its border is blank paper with a hint of the lakes and the railways leading out. No other region can be clicked by accident.
+* A click goes one level deeper, and *only the chosen region stays*: Zürich fills the window, everything outside its border is blank paper with a hint of the lakes and the railways leading out. A click on the blank paper outside goes one level up: from the municipality to its canton, from the canton to the country. Dragging the map is not a click.
 * The path is always visible under the search field and every part can be clicked: "Schweiz › Zürich (Kanton) › Zürich". The x beside the name is a real button, at least 44 px, dark on white.
 * *Municipality:* its own map with its changes. The button "Verbindungen ab hier" greys out the rest of the country and shows where one gets directly.
 * *Station:* only its own lines, on the network, with the card of <<station>>. Only the ends of the lines and the stops that change carry a name.
