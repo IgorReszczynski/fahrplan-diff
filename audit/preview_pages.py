@@ -219,6 +219,7 @@ def load_feed(con, work, files, feed, spill):
         f"CREATE TABLE {feed}.ends AS SELECT DISTINCT line, stops[1] AS first_stop, dep_s, stops[-1] AS last_stop, arr_s "
         f"FROM {feed}.path JOIN {feed}.trip USING (t)"
     )
+    con.execute(f"CREATE TABLE {feed}.span AS SELECT t, dep_s, arr_s FROM {feed}.path")
     con.execute(f"DROP TABLE {feed}.path")
     folder = spill / feed
     folder.mkdir(parents=True, exist_ok=True)
@@ -237,13 +238,17 @@ def load_feed(con, work, files, feed, spill):
         WHERE x.transfer_type = '4' AND a.t <> b.t
         """
     )
+    backwards = con.execute(
+        f"DELETE FROM {feed}.link USING {feed}.span a, {feed}.span b WHERE a.t = from_t AND b.t = to_t AND b.dep_s < a.arr_s"
+    ).fetchone()[0]
+    print(f"{feed}: {backwards} links left out, because the second trip starts before the first one ends")
     Path(transfers).unlink()
     folder.rmdir()
     version, first, last = con.execute(
         "SELECT strptime(feed_version, '%Y%m%d')::DATE, strptime(feed_start_date, '%Y%m%d')::DATE, strptime(feed_end_date, '%Y%m%d')::DATE "
         f"FROM '{base}/feed_info.parquet'"
     ).fetchone()
-    return {"published_on": version, "first": first, "last": last}
+    return {"published_on": version, "first": first, "last": last, "links_left_out": backwards}
 
 
 def load_days(con, feed, info):

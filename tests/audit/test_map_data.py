@@ -130,7 +130,7 @@ def test_a_closure_on_few_dates_changes_no_normal_day(make):
     result = make(rides("5", (8, 9), [A1, B1]), rides("5", (8, 9), [A1, B1], "reopened"))
     assert result.normal(A1) == (2, 2, 0)
     assert result.counts(1) == (0, 0)
-    assert Place(result, 1).document["days"]["weekday"] == {"old": "2025-12-15", "new": "2026-12-29"}
+    assert Place(result, 1).document["days"]["weekday"] == {"old": "2025-12-29", "new": "2026-12-29"}
     assert Place(result, 1).patterns()[0]["departures"] == {"weekday": [485, 545], "saturday": [], "sunday": []}
 
 
@@ -140,12 +140,69 @@ def test_dates_without_a_departure_count_and_an_even_number_takes_the_lower_midd
     assert result.normal(A1) == (0, 0, 0)
 
 
+def test_a_season_of_half_a_year_is_uneven_and_no_change(make):
+    result = make(rides("5", (8, 9, 10), [A1, B1], "half"), rides("5", (8, 9, 10), [A1, B1], "most"))
+    assert result.normal(A1) == (0, 3, 0)
+    assert (result.column("uneven", A1), result.column("uneven", A1, "sunday"), result.column("uneven", D1)) == (1, 0, 0)
+    assert result.listed[A1]["year"] == {"weekday": [1.5, 1.5]} and "year" not in result.listed[D1]
+    assert (result.counts(1), result.municipality(1)["uneven"]["weekday"], result.map["uneven"]["weekday"]) == ((0, 0), 1, 1)
+
+
+def test_more_departures_on_less_than_half_of_the_dates_are_uneven(make):
+    result = make([], rides("5", (8, 9, 10), [A1, B1], "last_months"))
+    assert (result.normal(A1), result.column("uneven", A1), result.listed[A1]["year"]) == ((0, 0, 0), 1, {"weekday": [0.0, 1.0]})
+    assert result.counts(1) == (0, 0)
+    assert result.map["no_normal_day"] == {"weekday": 3, "saturday": 3, "sunday": 3}
+
+
+@pytest.mark.parametrize("difference, yearly, stated", [(4, 2, True), (4, 1.9, False), (-4, -2, True), (-4, 3, False)])
+def test_a_change_needs_the_mean_in_the_same_direction_and_half_the_size(difference, yearly, stated):
+    assert map_data.confirmed(difference, yearly) == stated
+
+
+def test_a_moved_stop_stays_moved_when_the_mean_is_compared(make):
+    result = make(rides("5", (8, 9), [A1, B1]), rides("5", (8, 9), [A2, B1]))
+    assert result.map["uneven"]["weekday"] == 0
+
+
 def test_the_total_of_a_stop_is_the_median_of_the_days_and_not_the_sum_of_its_lines(make):
     early = [*rides("5", (8,), [A1, B1], "monday"), *rides("5", (8,), [A1, B1], "midweek")]
     late = rides("6", (8,), [A1, B1], "from_wednesday")
     result = make(early + late, early + late)
     assert [result.line(A1, name)["new"]["weekday"] for name in "56"] == [1, 1]
     assert result.normal(A1) == (1, 1, 0)
+    assert result.listed[A1]["lines_differ"] == ["weekday"] and "lines_differ" not in result.listed[D1]
+    assert result.map["lines_differ"] == {"weekday": 1, "saturday": 0, "sunday": 0}
+
+
+def test_a_line_with_another_name_on_the_same_trips_is_one_line(make):
+    old = rides("5", (8, 9, 10), [A1, B1, C1])
+    result = make(old, [{**one, "name": "15", "operator": "2"} for one in old])
+    assert [{name: line.get(name) for name in ("name", "name_old", "operator", "operator_old", "uncertain")} for line in result.listed[A1]["lines"]] == [
+        {"name": "15", "name_old": "5", "operator": "Tram AG", "operator_old": "Bus AG", "uncertain": None}
+    ]
+    assert (result.line(A1, "15")["old"]["weekday"], result.line(A1, "15")["new"]["weekday"]) == (3, 3)
+    assert Place(result, 1).document["lines"][0]["name_old"] == "5"
+
+
+def test_a_new_name_that_fits_two_lines_is_marked_and_not_joined(make):
+    old = rides("5", (8, 9, 10), [A1, B1, C1])
+    result = make(old, rides("6", (8, 9, 10), [A1, B1, C1]) + rides("7", (8, 9, 10), [A1, B1, C1]))
+    assert [(line["name"], line.get("uncertain"), line.get("name_old")) for line in result.listed[A1]["lines"]] == [("5", True, None), ("6", True, None), ("7", True, None)]
+
+
+def test_an_operator_that_is_in_one_file_until_march_only_is_marked(make):
+    trips = {service: [{**one, "operator": "2"} for one in rides("5", (8, 9), [A1, B1], service)] for service in ("until_march", "daily")}
+    result = make(trips["until_march"], trips["daily"])
+    assert result.map["incomplete"] == [{"operator": "Tram AG", "side": "old", "first": "2025-12-14", "last": "2026-03-31"}]
+    assert [result.stops["incomplete"][result.listed[stop]["i"]] for stop in (A1, D1)] == [1, 0]
+    assert result.line(A1, "5")["incomplete"] == "old" and Place(result, 1).document["lines"][0]["incomplete"] == "old"
+    assert result.normal(A1) == (0, 2, 0) and result.counts(1) == (0, 1)
+
+
+def test_an_operator_with_the_same_season_in_both_files_is_complete(make):
+    trips = [{**one, "operator": "2"} for one in rides("5", (8, 9), [A1, B1], "until_march")]
+    assert make(trips, trips).map["incomplete"] == []
 
 
 def test_a_line_that_moved_to_a_stop_nearby_is_no_loss(make):
@@ -222,6 +279,8 @@ def test_every_municipality_is_listed_with_a_point_inside(make):
     result = make(rides("5", (8,), [A1, B1]), rides("5", (8,), [A1, B1]))
     assert [row["bfs_nr"] for row in result.map["municipalities"]] == [1, 2, 3, 4, 5]
     assert [row["stops"] for row in result.map["municipalities"]] == [1, 1, 1, 1, 0]
+    assert [source["id"] for source in result.map["sources"]] == ["opentransportdata.swiss", "bfs-municipality-register", "swisstopo"]
+    assert result.map["timetables"]["old"] == {"timetable_year": 2026, "published_on": "2025-12-10", "file_hash": result.map["timetables"]["old"]["file_hash"]}
     first = result.municipality(1)
     assert first["bbox"] == [CORNER[0], CORNER[1], CORNER[0] + SIZE, CORNER[1] + SIZE]
     east, north = first["at"][0] - CORNER[0], first["at"][1] - CORNER[1]
@@ -278,6 +337,53 @@ def test_a_journey_over_a_link_goes_on_and_ends_where_the_vehicle_comes_back(mak
     assert place.patterns(line="6")[0]["calls"] == [A2, B2]
 
 
+def test_a_link_to_a_trip_that_starts_before_the_first_one_ends_is_not_followed(make):
+    first, second = trip("5", "workday", 23.9, [A1, B1]), trip("6", "workday", 0.1, [B1, C1])
+    result = make([first, second], [first, second], links={"final2027": [(0, 1)]})
+    assert result.map["links_left_out"] == {"old": 0, "new": 1}
+    pattern = Place(result, 1).patterns(line="5")[0]
+    assert (pattern["calls"], "linked_from" in pattern, pattern["departures"]["weekday"]) == ([A1, B1], False, [1439])
+    assert Place(result, 2).patterns(line="6")[0]["calls"] == [B1, C1]
+
+
+def test_times_that_run_backwards_stop_the_run(make, monkeypatch):
+    line = rides("5", (8,), [A1, B1, C1])
+    kept = map_data.finish
+    monkeypatch.setattr(map_data, "finish", lambda *arguments: (found := kept(*arguments)) and (found[0], (0, 9, 5)[: len(found[1])], *found[2:]))
+    with pytest.raises(SystemExit, match="run backwards"):
+        make(line, line)
+
+
+def test_the_two_dates_of_a_place_lie_in_the_same_season(make):
+    always = rides("5", (8, 9), [A1, B1])
+    result = make(always + rides("6", (8,), [A1, B1], "most"), always + rides("6", (8,), [A1, B1], "last_months") + rides("7", (8,), [A1, B1], "reopened"))
+    days = Place(result, 1).document["days"]["weekday"]
+    assert days == {"old": "2025-12-29", "new": "2026-12-29"}
+
+
+def test_the_turn_of_the_year_does_not_part_two_dates(make):
+    result = make(rides("5", (8,), [A1, B1], "from_january"), rides("5", (8,), [A1, B1]) + rides("6", (8,), [A1, B1], "spring") + rides("7", (8,), [A1, B1], "autumn"))
+    assert Place(result, 1).document["days"]["weekday"] == {"old": "2026-01-05", "new": "2026-12-28"}
+
+
+def test_a_boat_of_the_summer_is_not_gone_when_the_other_date_has_none(make):
+    always = rides("5", (8, 9), [A1, B1])
+    boat = [trip("6", "most", 10, [A1, C1]), trip("6", "workday", 10, [A1, B1, C2])]
+    result = make(always + boat, always + [{**boat[0], "service": "half"}])
+    place = Place(result, 1)
+    other = {(int(place.names[stop].split()[1]), day_type): (old, new) for stop, day_type, old, new in place.document["other_dates"]}
+    assert other == {(C1, "weekday"): (126, 127)}
+    assert "gone 2, on other dates and not called gone 1" in result.output
+
+
+def test_a_destination_over_a_link_counts_on_other_dates_too(make):
+    first, second = trip("5", "workday", 8, [A1, B1]), trip("6", "most", 8.25, [B1, C1])
+    old = [first, second, trip("8", "most", 9, [A1, B1])]
+    result = make(old, [first, *({**one, "service": "half"} for one in old[1:])], links={"final2026": [(0, 1)], "final2027": [(0, 1)]})
+    place = Place(result, 1)
+    assert [(place.names[stop], day_type, old, new) for stop, day_type, old, new in place.document["other_dates"]] == [(f"Halt {C1}", "weekday", 126, 127)]
+
+
 def test_a_train_that_splits_reaches_every_stop_once(make):
     trips = [trip("5", "workday", 8, [A1, B1]), trip("5", "workday", 8.25, [B1, B2, C1]), trip("5", "workday", 8.5, [B1, B2, C2])]
     result = make(trips, trips, links={"final2027": [(0, 1), (0, 2)]})
@@ -292,6 +398,21 @@ def test_patterns_that_lose_a_trip_stop_the_run(make, monkeypatch):
     via = [trip("5", "sunday", 10, [D1, B1, C1])]
     with pytest.raises(SystemExit, match="does not agree|do not give the direct trips"):
         make(via, via)
+
+
+def test_the_former_result_comes_back_when_the_new_one_cannot_take_its_place(tmp_path, monkeypatch):
+    target, staging = tmp_path / "data", tmp_path / "data-staging"
+    target.mkdir()
+    (target / "map.json").write_text("former", encoding="utf-8")
+    monkeypatch.setattr(map_data, "RENAME_ATTEMPTS", 2)
+    with pytest.raises(FileNotFoundError):
+        map_data.replace_folder(target, staging)
+    assert (target / "map.json").read_text(encoding="utf-8") == "former"
+    staging.mkdir()
+    (staging / "map.json").write_text("new", encoding="utf-8")
+    map_data.replace_folder(target, staging)
+    assert (target / "map.json").read_text(encoding="utf-8") == "new"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["data"]
 
 
 def topology(arcs, ids=(1, 2)):
