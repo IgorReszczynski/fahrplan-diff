@@ -19,6 +19,7 @@ CABLE_TYPES = "route_type BETWEEN 1300 AND 1499 OR route_type IN (6, 7)"
 ON_DEMAND = 715
 FEEDS = {"old": ("final2026", "GTFS_FP2026_20251210.zip"), "new": ("final2027", "GTFS_FP2027_20261210.zip")}
 PAIR_FILES = {"old": "OeV_Sammlung_CH_HRDF_5_40_41_2026_20250523_212417.zip", "new": "OeV_Sammlung_CH_HRDF_5_40_41_2027_20261218_204413.zip"}
+PAIR_BYTES = 330_000
 
 
 def stored(store, name):
@@ -42,8 +43,9 @@ def load_pair_rows(con, store):
     con.execute("CREATE TABLE pair_row (file TEXT, stop_number INT, operator TEXT, category TEXT, name TEXT, direction TEXT, operator_2 TEXT, category_2 TEXT, name_2 TEXT, direction_2 TEXT, seconds INT)")
     for side, file in PAIR_FILES.items():
         with zipfile.ZipFile(stored(store, file)) as archive:
-            numbered = {"#" + text[:7]: text[12:].strip() for text in archive.read("LINIE").decode("utf-8").splitlines() if text[8] == "N"}
-            for text in archive.read("UMSTEIGL").decode("utf-8").splitlines():
+            lines, pairs = checked_members(archive, ["LINIE", "UMSTEIGL"], PAIR_BYTES)
+            numbered = {"#" + text[:7]: text[12:].strip() for text in archive.read(lines).decode("utf-8").splitlines() if text[8] == "N"}
+            for text in archive.read(pairs).decode("utf-8").splitlines():
                 one = [text[a:b].strip() for a, b in ((8, 14), (15, 18), (19, 27), (28, 29))]
                 two = [text[a:b].strip() for a, b in ((30, 36), (37, 40), (41, 49), (50, 51))]
                 for end in (one, two):

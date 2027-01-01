@@ -65,6 +65,7 @@ PROVEN_SHARE = 0.9
 PAIRS_CHECKED = 200
 PAIRS_SEED = 2027
 CHANGE_TIME_FILES = ("OeV_Sammlung_CH_HRDF_5_40_41_2026_20250523_212417.zip", "OeV_Sammlung_CH_HRDF_5_40_41_2027_20261218_204413.zip")
+PAIR_BYTES = 330_000
 CHANGE_TIME_SOURCE = "https://www.tp-info.ch/sites/default/files/2023-03/datenmanagement_umsteigezeit_transfertzeit_ski_v.0.3_de.pdf"
 PAIR_ROW = re.compile(r"(\d{7}) (.{6}) (.{3}) (.{8}) ([HR*]) (.{6}) (.{3}) (.{8}) ([HR*]) (\d{3})[! ]")
 DIRECTIONS = {"H": "0", "R": "1"}
@@ -1712,10 +1713,10 @@ def load_change_times(con, files, spill):
 def pair_rows(files, name):
     with zipfile.ZipFile(files[name]["path"]) as archive:
         members = {member.rsplit("/", 1)[-1]: member for member in archive.namelist()}
-        names = {f"#{row[:7]}": row[12:].strip() for row in archive.read(members["LINIE"]).decode("utf-8").splitlines() if row[8:12] == "N T "}
-        listed = archive.read(members["UMSTEIGL"]).decode("utf-8").splitlines()
+        lines, pairs = (archive.read(member).decode("utf-8").splitlines() for member in checked_members(archive, [members["LINIE"], members["UMSTEIGL"]], PAIR_BYTES))
+        names = {f"#{row[:7]}": row[12:].strip() for row in lines if row[8:12] == "N T "}
     rows = []
-    for number, text in enumerate(listed):
+    for number, text in enumerate(pairs):
         found = PAIR_ROW.match(text)
         if not found:
             raise SystemExit(f"{name}: UMSTEIGL has a row of another form: {text}")
@@ -1730,7 +1731,7 @@ def load_pair_times(con, work, files):
     for side, name in zip(SIDES, CHANGE_TIME_FILES):
         con.executemany("INSERT INTO pair_row VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [(side, *row) for row in pair_rows(files, name)])
     for feed in SIDES.values():
-        base = (work / feed).as_posix()
+        base = quoted(work / feed)
         con.execute(
             f"""
             CREATE TABLE {feed}.line_at_stop AS

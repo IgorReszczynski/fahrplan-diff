@@ -122,3 +122,10 @@ def test_a_cable_car_runs_at_every_interval_up_to_the_end_and_not_at_all_if_it_i
 def test_a_bus_on_demand_is_no_connection(calculate):
     result = calculate([DIRECT], [DIRECT, {**trip("70", "workday", 9, [A1, C1]), "type": 715}])
     assert result["new"] == result["old"]
+
+
+def test_the_pairs_of_lines_are_not_read_from_an_archive_that_unpacks_to_too_much(calculate):
+    abroad = (8000001, bus("1"), bus("2"), 3)
+    assert calculate([DIRECT], [DIRECT], pairs={"new": [abroad] * 1000})["new"]["count"] == 1
+    with pytest.raises(SystemExit, match="LINIE, UMSTEIGL would unpack to"):
+        calculate([DIRECT], [DIRECT], pairs={"new": [abroad] * 6000})

@@ -446,12 +446,12 @@ def expand_cable_intervals(con, work, feed):
         SELECT t, k * every AS later, (SELECT max(t) FROM {feed}.trip) + row_number() OVER (ORDER BY t, k) AS new_t
         FROM (
           SELECT t, headway_secs::INT AS every, unnest(range(1, ({seconds("end_time")} - {seconds("start_time")}) // headway_secs::INT + 1)) AS k
-          FROM '{frequencies.as_posix()}' JOIN {feed}.trip USING (trip_id) SEMI JOIN (FROM {feed}.line WHERE mode = 'cable') USING (line)
+          FROM '{quoted(frequencies)}' JOIN {feed}.trip USING (trip_id) SEMI JOIN (FROM {feed}.line WHERE mode = 'cable') USING (line)
         )
         """
     )
     wrong = con.execute(
-        f"SELECT trip_id FROM '{frequencies.as_posix()}' f JOIN {feed}.trip USING (trip_id) JOIN {feed}.call USING (t) GROUP BY trip_id, start_time HAVING min(dep_s) <> {seconds('start_time')} LIMIT 5"
+        f"SELECT trip_id FROM '{quoted(frequencies)}' f JOIN {feed}.trip USING (trip_id) JOIN {feed}.call USING (t) GROUP BY trip_id, start_time HAVING min(dep_s) <> {seconds('start_time')} LIMIT 5"
     ).fetchall()
     if wrong:
         raise SystemExit(f"{feed}: intervals that do not start with the times of their trip: {wrong}")

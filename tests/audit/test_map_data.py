@@ -985,3 +985,16 @@ def test_borders_need_every_municipality_one_shared_line_and_a_small_file():
     ):
         with pytest.raises(SystemExit, match=problem):
             map_data.check_borders("CH", *arguments)
+
+
+def test_the_pairs_of_lines_are_not_read_from_an_archive_that_unpacks_to_too_much(tmp_path):
+    name = "pairs.zip"
+    abroad = (8000001, ("abroad", "B", "1", "*"), ("abroad", "B", "2", "*"), 3)
+    for rows, fits in ((1000, True), (6000, False)):
+        (tmp_path / name).write_bytes(change_time_file([abroad] * rows))
+        read = lambda: map_data.pair_rows({name: {"path": tmp_path / name}}, name)
+        if fits:
+            assert len(read()) == 2 * (rows + 1)
+        else:
+            with pytest.raises(SystemExit, match="LINIE, UMSTEIGL would unpack to"):
+                read()
