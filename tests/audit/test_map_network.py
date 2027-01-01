@@ -10,7 +10,7 @@ from array import array
 from pathlib import Path
 
 import pytest
-from preview_feeds import A1, A2, A3, B1, C1, archive, trip, write_feed, write_store
+from preview_feeds import A1, A2, A3, B1, C1, change_time_file, trip, write_feed, write_store
 from test_map_data import ABROAD, PLACES, POSITIONS, QUIET, boundaries, map_data, published
 
 SCRIPT = Path(__file__).parents[2] / "audit" / "map_network.py"
@@ -96,7 +96,7 @@ def make(tmp_path, capsys):
         for feed, trips in (("final2026", old), ("final2027", new)):
             write_feed(tmp_path / "work", feed, QUIET + trips, places=where, positions=where)
         files = {map_data.BOUNDARY_FILE: boundaries(tmp_path / "boundaries.gpkg"), network.LAYER_FILE: layers(tmp_path / "layers.gpkg", **shapes)}
-        files |= {name: archive("UMSTEIGB", "9999999 02 02 STANDARD\n") for name in map_data.CHANGE_TIME_FILES}
+        files |= {name: change_time_file() for name in map_data.CHANGE_TIME_FILES}
         write_store(tmp_path / "raw", {}, PLACES, files)
         published(tmp_path / "pages")
         shared = {"store": tmp_path / "raw", "work": tmp_path / "work", "memory": "700MB"}
@@ -131,6 +131,13 @@ def test_a_trip_under_two_routes_runs_once_on_its_track_and_a_bus_on_demand_not_
     result = make(once, twice + ride("70", 715, [A1, B1]), railway=[TRACK], road=[ROAD])
     assert [section["weekday"] for section in result.link(A1, B1, "rail")] == [(1, 1)]
     assert {row[2] for row in result.links if result.index[A1] in row[:2]} == {"rail"}
+
+
+def test_a_cable_car_has_numbers_only_if_both_files_describe_it_alike(make):
+    same = ride("7", 1300, [A1, B1], (8, 9)) + ride("7", 1300, [B1, A1], (8, 9))
+    result = make(same, same + ride("8", 1300, [A3, C1], (8,)) + ride("8", 1300, [C1, A3], (8,)))
+    assert [section["weekday"] for section in result.link(A1, B1, "cable")] == [(4, 4)]
+    assert [(section["weekday"], section["uneven"]) for section in result.link(A3, C1, "cable")] == [((None, None), 0)]
 
 
 def test_a_section_has_the_normal_day_of_all_its_trips(make):
