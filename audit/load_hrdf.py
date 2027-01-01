@@ -11,7 +11,7 @@ from pathlib import Path
 import duckdb
 
 sys.path.insert(0, str(Path(__file__).parent))
-from raw_store import MB, checked_members
+from raw_store import MB, checked_members, stored_path
 
 FILES = ["ECKDATEN", "FPLAN", "BITFELD", "DURCHBI", "LINIE", "BETRIEB_DE", "INFOTEXT_DE", "BAHNHOF"]
 SECTION = {"*G": (4, 7, 8, 24), "*L": (4, 12, 13, 29), "*A": (4, 6, 7, 30), "*I": (4, 6, 7, 40)}
@@ -24,7 +24,7 @@ def stored_file(store, name):
     for line in (store / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
         entry = json.loads(line)
         if entry["name"] == name:
-            return store / entry["file_hash"][:2] / entry["file_hash"]
+            return stored_path(store, entry)
     raise SystemExit(f"{name} is not in {store}")
 
 

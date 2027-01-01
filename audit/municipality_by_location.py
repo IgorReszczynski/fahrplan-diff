@@ -15,7 +15,7 @@ from pathlib import Path
 import duckdb
 
 sys.path.insert(0, str(Path(__file__).parent))
-from raw_store import MB, checked_members
+from raw_store import MB, checked_members, quoted, stored_path
 
 CELL = 500
 
@@ -24,7 +24,7 @@ def stored_file(store, name):
     for line in (store / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
         entry = json.loads(line)
         if entry["name"] == name:
-            return store / entry["file_hash"][:2] / entry["file_hash"]
+            return stored_path(store, entry)
     raise SystemExit(f"{name} is not in {store}")
 
 
@@ -152,20 +152,21 @@ if __name__ == "__main__":
     folder.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(config={"memory_limit": "1GB", "threads": 3})
     con.execute(
-        f"""
+        """
         CREATE TEMP TABLE register AS
         SELECT number::INT AS number, designationOfficial AS name, isoCountryCode AS country, fsoNumber::INT AS bfs, municipalityName AS municipality,
                stopPoint = 'true' AS is_stop, lv95East::DOUBLE AS east, lv95North::DOUBLE AS north, wgs84North::DOUBLE AS lat, wgs84East::DOUBLE AS lon, validFrom AS since
-        FROM read_csv('{stored_file(arguments.store, "full-swiss-service-point.csv").as_posix()}', all_varchar = true, header = true, delim = ';', quote = '"')
-        WHERE status = 'VALIDATED' AND validFrom <= '{arguments.register_date}' AND validTo >= '{arguments.register_date}'
-        """
+        FROM read_csv($register, all_varchar = true, header = true, delim = ';', quote = '"')
+        WHERE status = 'VALIDATED' AND validFrom <= $date AND validTo >= $date
+        """,
+        {"register": stored_file(arguments.store, "full-swiss-service-point.csv").as_posix(), "date": arguments.register_date},
     )
     sources = [("register", number, east, north) for number, east, north in con.execute("SELECT number, east, north FROM register WHERE east IS NOT NULL ORDER BY number").fetchall()]
     print("largest error of the coordinate formula in metres, stops in Switzerland:", end=" ")
     errors = [math.dist(lv95(lat, lon), (east, north)) for lat, lon, east, north in con.execute("SELECT lat, lon, east, north FROM register WHERE bfs IS NOT NULL").fetchall()]
     print(round(max(errors), 2))
     for feed in arguments.feeds:
-        base = (arguments.work / feed).as_posix()
+        base = quoted(arguments.work / feed)
         rows = con.execute(f"SELECT stop_number, arg_min((lat, lon), (NOT starts_with(stop_id, 'Parent'), stop_id)) FROM '{base}/stops.parquet' GROUP BY 1 ORDER BY 1").fetchall()
         sources += [(feed, number, *lv95(lat, lon)) for number, (lat, lon) in rows]
     points = sorted({(east, north) for _, _, east, north in sources})
@@ -189,11 +190,11 @@ if __name__ == "__main__":
                 others = sorted((distance, areas[index][0]) for index, distance in nearest[i].items() if index != inside[i])
                 border = min(nearest[i].values(), default=None)
                 writer.writerow([name, source, number, *area, border, " ".join(f"{bfs}:{distance:.1f}" for distance, bfs in others)])
-        con.execute(f"INSERT INTO place FROM read_csv('{(folder / 'place.csv').as_posix()}', header = false, all_varchar = true, quote = '\"')")
+        con.execute("INSERT INTO place FROM read_csv(?, header = false, all_varchar = true, quote = '\"')", [(folder / "place.csv").as_posix()])
         con.executemany("INSERT INTO region VALUES (?, ?, ?, ?)", [(name, *area) for area in areas])
     (folder / "place.csv").unlink()
-    con.execute(f"COPY place TO '{(folder / 'place.parquet').as_posix()}' (FORMAT parquet)")
-    con.execute(f"COPY region TO '{(folder / 'region.parquet').as_posix()}' (FORMAT parquet)")
-    con.execute(f"COPY register TO '{(folder / 'register.parquet').as_posix()}' (FORMAT parquet)")
+    con.execute(f"COPY place TO '{quoted(folder / 'place.parquet')}' (FORMAT parquet)")
+    con.execute(f"COPY region TO '{quoted(folder / 'region.parquet')}' (FORMAT parquet)")
+    con.execute(f"COPY register TO '{quoted(folder / 'register.parquet')}' (FORMAT parquet)")
     show(con, "regions per edition", "SELECT edition, kind, count(*) AS n FROM region GROUP BY ALL ORDER BY ALL")
     show(con, "points per source and kind of region", "SELECT edition, source, kind, count(*) AS n FROM place GROUP BY ALL ORDER BY ALL")

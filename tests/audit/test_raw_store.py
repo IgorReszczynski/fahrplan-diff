@@ -4,6 +4,7 @@ import struct
 import zipfile
 from pathlib import Path
 
+import duckdb
 import pytest
 
 SCRIPT = Path(__file__).parents[2] / "audit" / "raw_store.py"
@@ -37,3 +38,16 @@ def test_a_member_that_states_a_smaller_size_never_unpacks_to_more(tmp_path):
         with pytest.raises(zipfile.BadZipFile):
             archive.extract(member, tmp_path / "out")
     assert (tmp_path / "out" / "trips").stat().st_size <= 100
+
+
+def test_only_64_hex_characters_lead_to_a_stored_file(tmp_path):
+    assert raw_store.stored_path(tmp_path, {"name": "a", "file_hash": "ab" * 32}) == tmp_path / "ab" / ("ab" * 32)
+    for wrong in ("../../private", "ab" * 31 + "zz", "ab" * 32 + "\n", "AB" * 32, "ab" * 33, ""):
+        with pytest.raises(SystemExit, match="feed.zip: the file hash in the manifest is not 64 hex"):
+            raw_store.stored_path(tmp_path, {"name": "feed.zip", "file_hash": wrong})
+
+
+def test_a_folder_with_an_apostrophe_stays_one_text_in_sql(tmp_path):
+    folder = tmp_path / "x' OR 'a'='a"
+    with duckdb.connect() as con:
+        assert con.execute(f"SELECT '{raw_store.quoted(folder)}'").fetchone() == (folder.as_posix(),)

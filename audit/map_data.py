@@ -19,7 +19,7 @@ import duckdb
 sys.path.insert(0, str(Path(__file__).parent))
 import preview_pages as pages
 from municipality_by_location import lv95, place as locate, polygons, region_kind, regions, rings
-from raw_store import MB, checked_members
+from raw_store import MB, checked_members, quoted
 
 COMPARISON = "final2026-final2027"
 OLD, NEW = pages.COMPARISONS[COMPARISON][:2]
@@ -154,15 +154,16 @@ def load_counts(con, feed, cantons, labels="line_label", prefix=""):
             SELECT day.canton, stop_number, label, day_type, date, sum(n)::INT
             FROM (
               SELECT stop_number, label, date + shift AS date, n
-              FROM {feed}.{prefix}grouped JOIN {feed}.service_date USING (service_id) WHERE canton = '{canton}'
+              FROM {feed}.{prefix}grouped JOIN {feed}.service_date USING (service_id) WHERE canton = $canton
               UNION ALL
               SELECT stop_number, label, date, -count(*)
-              FROM {feed}.repeated JOIN {feed}.{labels} USING (line) WHERE canton = '{canton}' GROUP BY ALL
+              FROM {feed}.repeated JOIN {feed}.{labels} USING (line) WHERE canton = $canton GROUP BY ALL
             )
             JOIN {feed}.day USING (date)
-            WHERE day.canton = '{canton}'
+            WHERE day.canton = $canton
             GROUP BY ALL HAVING sum(n) > 0
-            """
+            """,
+            {"canton": canton},
         )
     con.execute(f"CREATE TABLE IF NOT EXISTS {feed}.dates AS SELECT canton, day_type, count(*) AS dates FROM {feed}.day GROUP BY ALL")
     for table, keys in (("line_normal", "stop_number, label"), ("stop_normal", "stop_number")):
@@ -203,7 +204,7 @@ def load_incomplete(con):
 
 
 def load_platforms(con, work, feed):
-    base = (work / feed).as_posix()
+    base = quoted(work / feed)
     con.execute(
         f"""
         CREATE TABLE {feed}.platform AS
@@ -329,7 +330,7 @@ def load_stops(con, files, municipalities):
     swiss = {
         number
         for number, country in con.execute(
-            f"SELECT number::INT, arg_max(isoCountryCode, validFrom) FROM read_csv('{register}', all_varchar = true, header = true, delim = ';') GROUP BY 1"
+            "SELECT number::INT, arg_max(isoCountryCode, validFrom) FROM read_csv(?, all_varchar = true, header = true, delim = ';') GROUP BY 1", [register]
         ).fetchall()
         if country == "CH"
     }
@@ -1480,10 +1481,11 @@ def load_change_times(con, files, spill):
             f"""
             CREATE TABLE {feed}.change_time AS
             SELECT a.stop_number AS from_stop, b.stop_number AS to_stop, min(min_transfer_time::INT) AS seconds, max(min_transfer_time::INT) AS longest
-            FROM read_csv('{path.as_posix()}', all_varchar = true, header = true, delim = ',', quote = '"') x
+            FROM read_csv(?, all_varchar = true, header = true, delim = ',', quote = '"') x
             JOIN {feed}.stop a ON a.stop_id = x.from_stop_id JOIN {feed}.stop b ON b.stop_id = x.to_stop_id
             WHERE transfer_type = '2' AND coalesce(from_trip_id, '') = '' AND coalesce(from_route_id, '') = '' GROUP BY ALL
-            """
+            """,
+            [path.as_posix()],
         )
         path.unlink()
         several = con.execute(f"SELECT from_stop, to_stop, seconds, longest FROM {feed}.change_time WHERE seconds <> longest LIMIT 5").fetchall()
