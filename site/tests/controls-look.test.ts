@@ -124,3 +124,57 @@ test("the chosen day keeps a visible ring when it has the focus", async () => {
     await browser.close();
   }
 });
+
+test("a mark grows under the mouse and goes back, and forced colours keep paper and ink apart", async () => {
+  const browser = await openBrowser(true, "controls-look");
+  try {
+    const page = await browser.newPage();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, "#9001");
+    await page.waitForTimeout(500);
+    const pixels = (at?: { x: number; y: number }) =>
+      page.evaluate((around) => {
+        const canvas = document.querySelector<HTMLCanvasElement>(".map-canvas")!;
+        const [left, top, width, height] = around ? [around.x - 12, around.y - 12, 24, 24] : [0, 0, canvas.width, canvas.height];
+        const { data } = canvas.getContext("2d")!.getImageData(left, top, width, height);
+        const count = { orange: 0, black: 0, white: 0, data: [...(around ? data : [])].join() };
+        for (let index = 0; index < data.length; index += 4) {
+          const color = [...data.slice(index, index + 4)].join();
+          if (color === "227,82,5,255") count.orange += 1;
+          if (color === "0,0,0,255") count.black += 1;
+          if (color === "255,255,255,255") count.white += 1;
+        }
+        return count;
+      }, at);
+    const at = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".map-canvas")!;
+      const { data, width } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      const isOrange = (x: number, y: number) => [227, 82, 5].every((value, part) => data[(y * width + x) * 4 + part] === value);
+      let best = { x: 0, y: 0, amount: 0 };
+      for (let y = 12; y < canvas.height - 12; y += 1) {
+        for (let x = 12; x < width - 12; x += 1) {
+          if (!isOrange(x, y)) continue;
+          let amount = 0;
+          for (let down = -7; down <= 7; down += 1) for (let right = -7; right <= 7; right += 1) amount += Number(isOrange(x + right, y + down));
+          if (amount > best.amount) best = { x, y, amount };
+        }
+      }
+      return best;
+    });
+    const before = await pixels(at);
+    await page.mouse.move(at.x, at.y);
+    await page.waitForTimeout(600);
+    const grown = await pixels(at);
+    assert.ok(grown.orange > before.orange * 1.15, `${before.orange} ${grown.orange}`);
+    await page.mouse.move(at.x + 60, at.y + 200);
+    await page.waitForTimeout(300);
+    assert.equal((await pixels(at)).data, before.data);
+    await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
+    await open(page, "");
+    await page.waitForTimeout(500);
+    const forced = await pixels();
+    assert.ok(forced.black > 100 && forced.white > 10 && forced.white < 10_000, JSON.stringify({ ...forced, data: "" }));
+  } finally {
+    await browser.close();
+  }
+});

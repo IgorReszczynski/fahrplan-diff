@@ -4,14 +4,6 @@ import type { PerDay, StopColumns } from "./map-types.ts";
 import type { DayType, Side } from "./types.ts";
 
 export const LEAST_CHANGE = 1;
-export const HOLE = 0.6;
-const INK_PER_DEPARTURE = 0.06;
-const LARGEST_GROWTH = 30;
-const POINT = 0.37;
-const POINT_GROWTH = 0.43;
-const LARGEST_POINT = 1.75;
-const SMALLEST_MARK = 1.15;
-export const LARGEST_MARK = 8;
 
 export interface Changes {
   order: Uint32Array;
@@ -70,19 +62,6 @@ export function countsByMunicipality(stops: StopColumns): Map<number, Counts> {
   return counts;
 }
 
-export function pointRadius(scale: number): number {
-  return Math.min(LARGEST_POINT, POINT * scale ** POINT_GROWTH);
-}
-
-export function discRadius(departures: number, scale: number): number {
-  const radius = Math.sqrt((INK_PER_DEPARTURE * departures * Math.min(scale, LARGEST_GROWTH)) / Math.PI);
-  return Math.min(LARGEST_MARK, Math.max(radius, SMALLEST_MARK * pointRadius(scale)));
-}
-
-export function ringRadius(departures: number, scale: number): number {
-  return discRadius(departures, scale) / Math.sqrt(1 - HOLE ** 2);
-}
-
 export type MarkState = "fewer" | "more" | "same" | "uneven" | "incomplete";
 export type MarkLevel = "country" | "canton" | "municipality" | "station";
 
@@ -99,11 +78,15 @@ export interface Mark {
 
 export type MarkKind = "fewer" | "more" | "same" | "open" | "end";
 
-export interface Placed {
+export interface Circle {
   x: number;
   y: number;
-  kind: MarkKind;
   radius: number;
+}
+
+export interface Placed<M extends Mark = Mark> extends Circle {
+  kind: MarkKind;
+  mark: M;
 }
 
 export const MIDDLE_FROM = 10;
@@ -144,12 +127,12 @@ export function dotRadius(scale: number): number {
   return DOT[nearness(scale)];
 }
 
-export function pointedMark(mark: Mark, scale: number): Placed {
+export function pointedMark<M extends Mark>(mark: M, scale: number): Placed<M> {
   const { x, y, state, change, key, pointed = 0 } = mark;
   const changed = state === "fewer" || state === "more";
   const radius = key ? END : changed ? markRadius(Math.abs(change), scale) : dotRadius(scale);
   const kind = changed ? state : key ? "end" : state === "same" ? "same" : "open";
-  return { x, y, kind, radius: Math.min(LARGEST_POINTED, Math.max(radius, key && changed ? markRadius(Math.abs(change), scale) : 0) + GROWTH * pointed) };
+  return { x, y, kind, mark, radius: Math.min(LARGEST_POINTED, Math.max(radius, key && changed ? markRadius(Math.abs(change), scale) : 0) + GROWTH * pointed) };
 }
 
 function isChanged({ state }: Mark): boolean {
@@ -189,7 +172,7 @@ class Taken {
     return true;
   }
 
-  add({ x, y, radius }: Placed): void {
+  add({ x, y, radius }: Circle): void {
     const bucket = this.#bucket(Math.floor(x / CELL), Math.floor(y / CELL));
     const at = this.#amount++;
     this.#x[at] = x;
@@ -200,29 +183,32 @@ class Taken {
   }
 }
 
-export function placeMarks(marks: readonly Mark[], scale: number): Placed[] {
+export function placeMarks<M extends Mark>(marks: readonly M[], scale: number): Placed<M>[] {
   const taken = new Taken(marks.length);
-  const placed: Placed[] = [];
-  const put = (one: Placed) => {
+  const placed: Placed<M>[] = [];
+  const put = (one: Placed<M>) => {
     taken.add(one);
     placed.push(one);
   };
   const order = marks
     .filter((mark) => mark.key || (isChanged(mark) && isMark(mark.change)))
     .sort((a, b) => Number(b.key) - Number(a.key) || Math.abs(b.change) - Math.abs(a.change));
-  const yielded: Mark[] = [];
+  const yielded: M[] = [];
   for (const mark of order) {
     const { x, y, state, change, key } = mark;
     const radius = isChanged(mark) ? markRadius(Math.abs(change), scale) : END;
-    if (key || taken.isFree(x, y, radius, GAP)) put({ x, y, kind: state === "fewer" || state === "more" ? state : "end", radius: key ? Math.max(radius, END) : radius });
+    if (key || taken.isFree(x, y, radius, GAP)) put({ x, y, mark, kind: state === "fewer" || state === "more" ? state : "end", radius: key ? Math.max(radius, END) : radius });
     else yielded.push(mark);
   }
-  for (const { x, y, state } of yielded) if (taken.isFree(x, y, YIELDED, GAP)) put({ x, y, kind: state as "fewer" | "more", radius: YIELDED });
+  for (const mark of yielded) {
+    const { x, y, state } = mark;
+    if (taken.isFree(x, y, YIELDED, GAP)) put({ x, y, mark, kind: state as "fewer" | "more", radius: YIELDED });
+  }
   const radius = dotRadius(scale);
   for (const mark of marks) {
     if (mark.key || isChanged(mark)) continue;
     const { x, y, state } = mark;
-    if (taken.isFree(x, y, radius, 1)) put({ x, y, kind: state === "same" ? "same" : "open", radius });
+    if (taken.isFree(x, y, radius, 1)) put({ x, y, mark, kind: state === "same" ? "same" : "open", radius });
   }
   return placed;
 }

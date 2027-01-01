@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { beside, overlaps, placeNames, within } from "../src/lib/names.ts";
 import { LARGEST_RADIUS, SIGN_FROM, STAMPS, YIELDED, dotRadius, markRadius, placeMarks, pointedMark, type Mark, type Placed } from "../src/lib/marks.ts";
 
 const TOWN = 60;
@@ -13,8 +14,9 @@ const near = (placed: Placed[], x: number) => placed.find((one) => one.x === x);
 test("where marks would overlap the larger change stays and the other becomes a dot", () => {
   for (const marks of [[at(0, 5), at(14, -80)], [at(14, -80), at(0, 5)]]) {
     const placed = placeMarks(marks, TOWN);
-    assert.deepEqual(near(placed, 14), { x: 14, y: 0, kind: "fewer", radius: 8 });
-    assert.deepEqual(near(placed, 0), { x: 0, y: 0, kind: "more", radius: YIELDED });
+    assert.deepEqual([near(placed, 14)?.kind, near(placed, 14)?.radius], ["fewer", 8]);
+    assert.deepEqual([near(placed, 0)?.kind, near(placed, 0)?.radius], ["more", YIELDED]);
+    for (const { x, mark } of placed) assert.equal(mark, marks.find((one) => one.x === x));
   }
   const apart = placeMarks([at(0, 5), at(15, -80)], TOWN);
   assert.equal(near(apart, 0)?.radius, 4.5);
@@ -61,6 +63,45 @@ test("a mark that is pointed at grows, keeps its kind and stays within 9 px", ()
   assert.ok(radius(5, 1) > radius(5, 0.5) && radius(5, 0.5) > markRadius(5, TOWN));
   assert.equal(radius(500, 1), 9);
   assert.deepEqual([-5, 5, 0].map((change) => pointedMark(at(0, change, { pointed: 1 }), TOWN).kind), ["fewer", "more", "same"]);
+});
+
+const WINDOW = { width: 300, height: 100 };
+const named = (text: string, x: number, width = 40) => ({ text, width, spots: beside({ x, y: 50, radius: 8 }, width) });
+
+test("a name stands beside its mark, else on the other side, above or below, and is left out if a mark or the edge is in the way everywhere", () => {
+  const spot = (marks: [number, number][], x = 150) => placeNames([named("A", x)], marks.map(([left, top]) => ({ x: left, y: top, radius: 8 })), WINDOW).map(({ left, middle }) => [left, middle]);
+  assert.deepEqual(spot([[150, 50]]), [[162, 50]]);
+  assert.deepEqual(spot([[150, 50], [180, 50]]), [[98, 50]]);
+  assert.deepEqual(spot([[150, 50], [180, 50], [110, 50]]), [[130, 33]]);
+  assert.deepEqual(spot([[150, 50], [180, 50], [110, 50], [150, 30]]), [[130, 67]]);
+  assert.deepEqual(spot([[150, 50], [180, 50], [110, 50], [150, 30], [150, 70]]), []);
+  assert.deepEqual(spot([[270, 50]], 270), [[218, 50]]);
+});
+
+test("the name of a municipality moves away from a mark, but not out of its own borders", () => {
+  const place = (area: [number, number, number, number], marks: number[][]) =>
+    placeNames([{ text: "A", width: 20, spots: within([150, 50], area, 20) }], marks.map(([x, y]) => ({ x: x!, y: y!, radius: 4 })), WINDOW).map(({ left, middle }) => [left + 10, middle]);
+  const row = [30, 50, 64, 78].map((y) => [150, y]);
+  assert.deepEqual(place([140, 40, 160, 60], []), [[150, 50]]);
+  assert.deepEqual(place([140, 40, 160, 60], row), []);
+  const [[x, y]] = place([100, 20, 200, 80], row) as [[number, number]];
+  assert.ok(x !== 150 && x >= 100 && x <= 200 && y >= 20 && y <= 80, `${x}, ${y}`);
+});
+
+test("in a crowd no name lies on a mark or on another name", () => {
+  const crowd = Array.from({ length: 60 }, (_, index) => ({ ...at((index * 7919) % 300, ((index * 31) % 241) - 120), y: (index * 104_729) % 400 }));
+  const marks = placeMarks(crowd, TOWN);
+  const width = 24;
+  const names = placeNames(marks.map((one, index) => ({ text: String(index), width, spots: beside(one, width) })), marks, { width: 300, height: 400 });
+  assert.ok(names.length > 10 && names.length < marks.length, String(names.length));
+  for (const { left, middle } of names) {
+    for (const { x, y, radius } of marks) {
+      const [right, down] = [x - Math.min(left + width, Math.max(left, x)), y - Math.min(middle + 6, Math.max(middle - 6, y))];
+      assert.ok(Math.hypot(right, down) >= radius, `${left}, ${middle}: ${x}, ${y}`);
+    }
+  }
+  const boxes = names.map(({ left, middle }): [number, number, number, number] => [left, middle - 6, left + width, middle + 6]);
+  boxes.forEach((one, index) => assert.ok(!boxes.slice(index + 1).some((other) => overlaps(one, other))));
 });
 
 const css = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");

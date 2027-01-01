@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HOLE, LARGEST_MARK, changeAt, changesOn, countsByMunicipality, discRadius, onlyIn, pointRadius, ringRadius, unevenText } from "../src/lib/marks.ts";
+import { changeAt, changesOn, countsByMunicipality, onlyIn, unevenText } from "../src/lib/marks.ts";
 import type { StopColumns } from "../src/lib/map-types.ts";
 import { Borders, contains } from "../src/lib/topology.ts";
 import { around, fit, keepInside, moveBy, toGround, toScreen, zoomAt } from "../src/lib/viewport.ts";
@@ -8,7 +8,6 @@ import { HALTS, inventedMap } from "./invented-map.ts";
 
 const stops = inventedMap().get("stops.json") as StopColumns;
 const index = (name: string) => HALTS.findIndex((one) => one.name === name);
-const COUNTRY = { phone: 0.92, desktop: 2.9 };
 
 test("the change is new minus old without what moved to a neighbouring stop", () => {
   assert.equal(changeAt(stops, "weekday", index("Testwil, Post")), -20);
@@ -34,29 +33,6 @@ test("a stop that the year does not confirm is no mark on that day type, and the
   assert.equal(changeAt(sure, "weekday", badi), -14);
   assert.equal(unevenText(1285), "1’285 Haltestellen fahren nicht an allen Tagen gleich. Sie sind graue Punkte.");
   assert.equal(unevenText(0), "");
-});
-
-const discInk = (departures: number, scale: number) => Math.PI * discRadius(departures, scale) ** 2;
-const ringInk = (departures: number, scale: number) => Math.PI * ringRadius(departures, scale) ** 2 * (1 - HOLE ** 2);
-
-test("a ring and a disc of the same number have the same inked area, and it grows with the number", () => {
-  for (const scale of Object.values(COUNTRY)) {
-    for (const departures of [1, 7, 50, 400]) assert.ok(Math.abs(ringInk(departures, scale) / discInk(departures, scale) - 1) < 1e-9);
-    assert.ok(Math.abs(discInk(400, scale) / discInk(100, scale) - 4) < 1e-9);
-  }
-});
-
-test("marks are small at country scale, grow with the zoom and never fall below a point", () => {
-  assert.ok(2 * discRadius(40, COUNTRY.desktop) < 4);
-  assert.ok(2 * discRadius(40, COUNTRY.phone) < 2.5);
-  assert.ok(discRadius(40, 30) > 2 * discRadius(40, COUNTRY.desktop));
-  assert.equal(discRadius(40, 200), discRadius(40, 60));
-  for (const scale of [0.9, 3, 30, 200]) assert.ok(discRadius(1, scale) > pointRadius(scale));
-});
-
-test("a mark stops growing, so that neighbours stay visible", () => {
-  assert.equal(discRadius(5000, 60), LARGEST_MARK);
-  assert.ok(discRadius(100, 60) < LARGEST_MARK);
 });
 
 test("a stop runs in one year only when no day type has departures in the other and the year confirms it", () => {
