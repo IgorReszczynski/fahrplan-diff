@@ -217,6 +217,24 @@ def test_a_line_that_moved_to_a_stop_nearby_is_no_loss(make):
     assert result.line(A2, "5")["moved_from"] == [{"i": result.listed[A1]["i"], **there}]
 
 
+def test_a_destination_that_moved_is_linked_to_its_new_stop_where_the_line_goes_there(make):
+    other = rides("6", (8, 9), [A3, A1]) + rides("5", (12,), [C2, D1])
+    result = make(rides("5", (8, 9), [B1, A1, C1]) + other, rides("5", (8, 9), [B1, A2, C1]) + other)
+    for kind, bfs in (("places", 2), ("arrivals", 1)):
+        document = result.read(f"{kind}/{bfs}")
+        names, lines = [int(row[1].split()[1]) for row in document["stops"]], [line["name"] for line in document["lines"]]
+        assert [(names[a], names[b], [lines[line] for line in found], *rest) for a, b, found, *rest in document["moved"]] == [(A1, A2, ["5"], 80, 2, 0, 0)]
+    assert [result.read(f"places/{bfs}")["moved"] for bfs in (3, 4)] == [[], []]
+    assert "weekday: destinations of all places reached on the chosen date of one year only: gone 1, 1 of them because" in result.output
+
+
+def test_a_tram_that_becomes_a_railway_has_one_move_with_both_entries_of_the_line(make):
+    tram = [{**one, "type": 900} for one in rides("5", (8, 9), [B1, A1, C1])]
+    document = make(tram, [{**one, "type": 100} for one in rides("5", (8, 9), [B1, A2, C1])]).read("places/2")
+    assert [line["name"] for line in document["lines"]] == ["5", "5"]
+    assert [(found, *rest) for _, _, found, *rest in document["moved"]] == [([0, 1], 80, 2, 0, 0)]
+
+
 def test_two_lines_that_swap_their_stops_change_nothing(make):
     result = make(rides("5", (8, 9), [A1, B1]) + rides("6", (8,), [A2, B1]), rides("5", (8, 9), [A2, B1]) + rides("6", (8,), [A1, B1]))
     assert (result.normal(A1), result.normal(A2)) == ((2, 1, -1), (1, 2, 1))
@@ -412,6 +430,25 @@ def test_the_two_dates_of_a_place_lie_in_the_same_season(make):
     assert abs(places[0] - places[1]) <= map_data.SEASON_GAP
 
 
+def test_a_sunday_on_which_the_clocks_change_is_not_chosen(make):
+    trips = rides("5", (8, 9), [A1, B1], "sunday") + rides("6", (8, 9), [A1, B1], "before_summer_time")
+    assert make(trips, trips).map["days"]["sunday"] == {"old": "2026-04-05", "new": "2027-04-04"}
+
+
+def test_a_chosen_sunday_on_which_the_clocks_change_stops_the_run(make, monkeypatch):
+    monkeypatch.setattr(map_data, "clock_changes", lambda years: [dt.date(1900, 1, 1)])
+    trips = rides("5", (8, 9), [A1, B1], "sunday") + rides("6", (8, 9), [A1, B1], "before_summer_time")
+    with pytest.raises(SystemExit, match=r"the clocks change on the chosen date \['2026-03-29', '2027-03-28'\]"):
+        make(trips, trips)
+
+
+def test_the_clocks_change_on_the_last_sunday_of_march_and_october():
+    expected = ["2025-03-30", "2025-10-26", "2026-03-29", "2026-10-25", "2027-03-28", "2027-10-31"]
+    assert [str(date) for date in map_data.clock_changes((2025, 2026, 2027))] == expected
+    days = [dt.date(2025, 1, 1) + dt.timedelta(days=n) for n in range(3 * 365)]
+    assert [str(date) for date in days if map_data.is_clock_change(date)] == expected
+
+
 def test_the_turn_of_the_year_does_not_part_two_dates(make):
     result = make(rides("5", (8,), [A1, B1], "from_january"), rides("5", (8,), [A1, B1]) + rides("6", (8,), [A1, B1], "spring") + rides("7", (8,), [A1, B1], "autumn"))
     assert Place(result, 1).document["days"]["weekday"] == {"old": "2026-01-05", "new": "2026-12-28"}
@@ -424,7 +461,7 @@ def test_a_boat_of_the_summer_is_not_gone_when_the_other_date_has_none(make):
     place = Place(result, 1)
     other = {(int(place.names[stop].split()[1]), day_type): (old, new) for stop, day_type, old, new in place.document["other_dates"]}
     assert other == {(C1, "weekday"): (126, 127)}
-    assert "gone 2, on other dates and not called gone 1" in result.output
+    assert "gone 2, 0 of them because a line moved to a stop nearby, on other dates and not called gone 1" in result.output
 
 
 def test_a_destination_over_a_link_counts_on_other_dates_too(make):
