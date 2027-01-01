@@ -63,20 +63,52 @@ EASTER = {2026: dt.date(2026, 4, 5), 2027: dt.date(2027, 3, 28)}
 FIXED = {
     "new_year": (1, 1),
     "berchtold": (1, 2),
+    "epiphany": (1, 6),
+    "republic_day": (3, 1),
+    "st_joseph": (3, 19),
     "labour_day": (5, 1),
+    "peter_and_paul": (6, 29),
     "national_day": (8, 1),
+    "assumption": (8, 15),
     "all_saints": (11, 1),
+    "immaculate_conception": (12, 8),
     "christmas": (12, 25),
     "st_stephen": (12, 26),
 }
-MOVING = {"good_friday": -2, "easter_monday": 1, "ascension": 39, "whit_monday": 50}
+MOVING = {"good_friday": -2, "easter_monday": 1, "ascension": 39, "whit_monday": 50, "corpus_christi": 60}
+AFTER_SEPTEMBER_SUNDAY = {"geneva_fast": (1, 4), "fast_monday": (3, 1)}
 EVERYWHERE = {"new_year", "good_friday", "easter_monday", "ascension", "whit_monday", "national_day", "christmas", "st_stephen"}
+CATHOLIC = {"corpus_christi", "assumption", "all_saints", "immaculate_conception"}
 HOLIDAYS = {
+    "AG": EVERYWHERE | {"berchtold"},
+    "AI": EVERYWHERE | {"assumption", "all_saints"},
+    "AR": EVERYWHERE,
     "BE": EVERYWHERE | {"berchtold"},
+    "BL": EVERYWHERE | {"labour_day"},
+    "BS": EVERYWHERE | {"labour_day"},
+    "FR": EVERYWHERE | {"berchtold"},
+    "GE": EVERYWHERE - {"st_stephen"} | {"geneva_fast"},
+    "GL": EVERYWHERE,
+    "GR": EVERYWHERE,
+    "JU": EVERYWHERE | {"berchtold"},
+    "LU": EVERYWHERE | CATHOLIC | {"berchtold"},
+    "NE": EVERYWHERE | {"berchtold", "republic_day", "labour_day", "fast_monday"},
+    "NW": EVERYWHERE | CATHOLIC | {"berchtold"},
+    "OW": EVERYWHERE | {"berchtold", "corpus_christi", "assumption"},
     "SG": EVERYWHERE | {"all_saints"},
+    "SH": EVERYWHERE | {"berchtold", "labour_day"},
+    "SO": EVERYWHERE | {"berchtold"},
+    "SZ": EVERYWHERE,
     "TG": EVERYWHERE | {"berchtold", "labour_day"},
+    "TI": EVERYWHERE - {"good_friday"} | CATHOLIC | {"epiphany", "st_joseph", "labour_day", "peter_and_paul"},
+    "UR": EVERYWHERE | {"berchtold"},
+    "VD": EVERYWHERE | {"berchtold", "fast_monday"},
+    "VS": EVERYWHERE - {"good_friday"} | CATHOLIC | {"berchtold", "st_joseph"},
+    "ZG": EVERYWHERE | CATHOLIC | {"berchtold"},
     "ZH": EVERYWHERE | {"berchtold", "labour_day"},
 }
+SEASON_ENDS = {"OW": {dt.date(2026, 10, 26), dt.date(2026, 10, 27), dt.date(2026, 10, 28), dt.date(2027, 10, 25), dt.date(2027, 10, 26), dt.date(2027, 10, 27)}}
+SEASON_DAYS = 21
 
 DAY_TYPES = ("weekday", "saturday", "sunday")
 ABSENT = {"absent_voluntary", "absent_unexplained"}
@@ -94,6 +126,10 @@ def holidays(canton, first, last):
         for name in HOLIDAYS[canton]:
             if name in FIXED:
                 dates[dt.date(year, *FIXED[name])] = name
+            elif name in AFTER_SEPTEMBER_SUNDAY:
+                sunday, days = AFTER_SEPTEMBER_SUNDAY[name]
+                first_sunday = dt.date(year, 9, 7 - dt.date(year, 9, 7).isoweekday() % 7)
+                dates[first_sunday + dt.timedelta(days=7 * (sunday - 1) + days)] = name
             elif year in EASTER:
                 dates[EASTER[year] + dt.timedelta(days=MOVING[name])] = name
             else:
@@ -109,6 +145,7 @@ def load_places(con, files):
         f"""
         CREATE TABLE place AS
         SELECT number::INT AS stop_number, fsoNumber::INT AS bfs, municipalityName AS name, cantonAbbreviation AS canton,
+               lv95East::DOUBLE AS east, lv95North::DOUBLE AS north,
                CASE WHEN isoCountryCode = 'LI' OR fsoNumber::INT BETWEEN 7000 AND 7099 THEN 'foreign' ELSE 'municipality' END AS kind,
                CASE WHEN isoCountryCode = 'LI' OR fsoNumber::INT BETWEEN 7000 AND 7099 THEN 'li:' ELSE 'bfs:' END || fsoNumber AS place_id
         FROM read_csv('{register}', all_varchar = true, header = true, delim = ';')
@@ -221,35 +258,36 @@ def load_days(con, feed, info):
             if date in free and dow < 7:
                 continue
             rows.append((canton, date, "sunday" if dow == 7 else "saturday" if dow == 6 else "weekday", dow))
-        con.executemany(f"INSERT INTO {feed}.day VALUES (?, ?, ?, ?)", rows)
+        con.execute(f"INSERT INTO {feed}.day SELECT unnest(?), unnest(?), unnest(?), unnest(?)", [list(column) for column in zip(*rows)])
         excluded[canton] = sorted(date for date in free if date.isoweekday() < 7)
     return excluded
 
 
 def check_holidays(con, work, feed, info, cantons):
     base = (work / feed).as_posix()
+    found = con.execute(
+        f"""
+        WITH per_service AS (
+          SELECT canton, service_id, count(*) AS n
+          FROM '{base}/stop_times.parquet' JOIN {feed}.stop USING (stop_id) JOIN place USING (stop_number) JOIN {feed}.trip USING (trip_id) JOIN {feed}.line USING (line)
+          WHERE kind = 'municipality' AND mode IN ('rail', 'bus', 'tram') GROUP BY ALL
+        ),
+        per_date AS (SELECT canton, date, sum(n) AS n FROM per_service JOIN {feed}.service_date USING (service_id) GROUP BY ALL),
+        usual AS (
+          SELECT a.canton, a.date, a.n, median(b.n) FILTER (isodow(b.date) < 6) AS weekday, median(b.n) FILTER (isodow(b.date) = 7) AS sunday
+          FROM per_date a JOIN per_date b ON b.canton = a.canton AND b.date BETWEEN a.date - {SEASON_DAYS} AND a.date + {SEASON_DAYS}
+          WHERE isodow(a.date) < 6 AND a.date BETWEEN ? AND ? GROUP BY ALL
+        )
+        SELECT canton, date FROM usual WHERE n - sunday < {SUNDAY_LIKE} * (weekday - sunday) ORDER BY ALL
+        """,
+        [info["first"], info["last"]],
+    ).fetchall()
     wrong = []
     for canton in cantons:
-        listed = [date for date in holidays(canton, info["first"], info["last"]) if date.isoweekday() < 6]
-        like_sunday = [
-            row[0]
-            for row in con.execute(
-                f"""
-                WITH per_service AS (
-                  SELECT service_id, count(*) AS n
-                  FROM '{base}/stop_times.parquet' JOIN {feed}.stop USING (stop_id) JOIN place USING (stop_number) JOIN {feed}.trip USING (trip_id)
-                  WHERE canton = ? GROUP BY 1
-                ),
-                per_date AS (SELECT date, sum(n) AS n FROM per_service JOIN {feed}.service_date USING (service_id) GROUP BY 1),
-                usual AS (SELECT median(n) FILTER (isodow(date) < 6) AS weekday, median(n) FILTER (isodow(date) = 7) AS sunday FROM per_date)
-                SELECT date FROM per_date, usual
-                WHERE isodow(date) < 6 AND date BETWEEN ? AND ? AND n - sunday < {SUNDAY_LIKE} * (weekday - sunday) ORDER BY 1
-                """,
-                [canton, info["first"], info["last"]],
-            ).fetchall()
-        ]
-        if sorted(listed) != like_sunday:
-            wrong.append(f"{feed} {canton}: list {sorted(map(str, listed))}, Sunday service {list(map(str, like_sunday))}")
+        listed = {date for date in holidays(canton, info["first"], info["last"]) if date.isoweekday() < 6}
+        like_sunday = {date for place_canton, date in found if place_canton == canton} - SEASON_ENDS.get(canton, set())
+        if listed != like_sunday:
+            wrong.append(f"{feed} {canton}: list {sorted(map(str, listed))}, Sunday service {sorted(map(str, like_sunday))}")
     if wrong:
         raise SystemExit("holidays do not fit the timetable\n" + "\n".join(wrong))
 
@@ -362,7 +400,7 @@ def match_lines(con, old, new, kind):
     }
 
 
-def load_municipalities(con, work, feed, wanted, twins):
+def load_calls(con, work, feed, wanted):
     base = (work / feed).as_posix()
     con.execute(f"CREATE TABLE {feed}.wanted_stop AS SELECT stop_number, bfs, canton FROM place WHERE kind = 'municipality' AND bfs IN ({wanted})")
     con.execute(
@@ -382,10 +420,13 @@ def load_municipalities(con, work, feed, wanted, twins):
     con.execute(
         f"""
         CREATE TABLE {feed}.call AS
-        SELECT t, seq, stop_number, stop_name, dep_s, coalesce(pickup_type, '0') <> '1' AS can_board, coalesce(drop_off_type, '0') <> '1' AS can_alight
+        SELECT t, seq, stop_number, stop_name, arr_s, dep_s, coalesce(pickup_type, '0') <> '1' AS can_board, coalesce(drop_off_type, '0') <> '1' AS can_alight
         FROM '{base}/stop_times.parquet' JOIN {feed}.trip USING (trip_id) SEMI JOIN {feed}.used USING (t) JOIN {feed}.stop USING (stop_id)
         """
     )
+
+
+def load_departures(con, feed):
     con.execute(
         f"""
         CREATE TABLE {feed}.departure AS
@@ -398,17 +439,37 @@ def load_municipalities(con, work, feed, wanted, twins):
         WHERE can_board AND seq < last_exit
         """
     )
+
+
+def load_repeated(con, feed, twins):
+    first, days = con.execute(f"SELECT min(date), date_diff('day', min(date), max(date)) FROM {feed}.service_date").fetchone()
+    con.execute(
+        f"""
+        CREATE TABLE {feed}.copied AS
+        WITH runs AS (
+          SELECT service_id, bitstring_agg(date_diff('day', DATE '{first}', date), 0, {days}) AS dates FROM {feed}.service_date GROUP BY 1
+        ),
+        twice AS (
+          SELECT kept_id FROM {twins} JOIN runs USING (service_id) GROUP BY 1 HAVING sum(bit_count(dates)) > bit_count(bit_or(dates))
+        )
+        SELECT t, trip_id, kept_id, date
+        FROM {twins} SEMI JOIN twice USING (kept_id) JOIN {feed}.trip USING (trip_id, service_id) JOIN {feed}.service_date USING (service_id)
+        """
+    )
     con.execute(
         f"""
         CREATE TABLE {feed}.repeated AS
-        SELECT d.bfs, d.canton, d.t, d.seq, s.date + d.shift AS date
-        FROM {feed}.departure d
-        JOIN {feed}.trip USING (t)
-        JOIN {twins} USING (trip_id)
-        JOIN {feed}.service_date s ON s.service_id = d.service_id
-        QUALIFY dense_rank() OVER (PARTITION BY kept_id, stop_number, dep_s, s.date ORDER BY trip_id) > 1
+        SELECT bfs, canton, t, seq, stop_number, line, date + shift AS date
+        FROM {feed}.departure JOIN {feed}.copied USING (t)
+        QUALIFY dense_rank() OVER (PARTITION BY kept_id, stop_number, dep_s, date ORDER BY trip_id) > 1
         """
     )
+
+
+def load_municipalities(con, work, feed, wanted, twins):
+    load_calls(con, work, feed, wanted)
+    load_departures(con, feed)
+    load_repeated(con, feed, twins)
     con.execute(
         f"""
         CREATE TABLE {feed}.line_day AS
@@ -474,7 +535,7 @@ def load_municipalities(con, work, feed, wanted, twins):
         pass
 
 
-def load_destinations(con, feed, chosen, twins):
+def load_entries(con, feed, chosen):
     con.execute(
         f"""
         CREATE TABLE {feed}.entry AS
@@ -483,9 +544,9 @@ def load_destinations(con, feed, chosen, twins):
         WHERE can_board AND bfs IN ({chosen}) GROUP BY ALL
         """
     )
-    con.execute(
-        f"CREATE TABLE {feed}.leaving AS SELECT t, place_id, min(seq) AS first_seq, max(seq) AS seq FROM {feed}.call JOIN place USING (stop_number) WHERE can_alight GROUP BY ALL"
-    )
+
+
+def load_linked(con, feed):
     con.execute(
         f"""
         CREATE TABLE {feed}.linked AS
@@ -501,6 +562,14 @@ def load_destinations(con, feed, chosen, twins):
         JOIN {feed}.trip y ON y.t = to_t JOIN {feed}.service_date b ON b.service_id = y.service_id AND b.date = a.date
         WHERE pair.service_id IS NULL OR EXISTS (FROM {feed}.service_date c WHERE c.service_id = pair.service_id AND c.date = a.date)
         """
+    )
+
+
+def load_destinations(con, feed, chosen, twins):
+    load_entries(con, feed, chosen)
+    load_linked(con, feed)
+    con.execute(
+        f"CREATE TABLE {feed}.leaving AS SELECT t, place_id, min(seq) AS first_seq, max(seq) AS seq FROM {feed}.call JOIN place USING (stop_number) WHERE can_alight GROUP BY ALL"
     )
     con.execute(
         f"""
