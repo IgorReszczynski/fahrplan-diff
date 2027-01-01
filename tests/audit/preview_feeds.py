@@ -100,7 +100,7 @@ def archive(name, text, encoding="utf-8"):
     return content.getvalue()
 
 
-def write_store(store, links, places=PLACES, files=None):
+def write_store(store, links, places=PLACES, files=None, changes=None):
     head = "number;fsoNumber;municipalityName;cantonAbbreviation;isoCountryCode;validFrom;validTo;lv95East;lv95North"
     rows = [f"{stop};{bfs};{NAMES.get(bfs, 'See')};ZH;CH;2020-01-01;2099-12-31;{2600000 + stop - A1};1200000" for stop, bfs in places.items()]
     register = ["\t".join(["", "", "ZH", str(bfs), name, "", "", "", str(1000 + bfs), "", "01.01.1960", "", "", ""]) for bfs, name in NAMES.items()]
@@ -110,8 +110,8 @@ def write_store(store, links, places=PLACES, files=None):
     }
     contents |= files or {}
     for feed, name in preview_pages.FILES.items():
-        lines = [f"{a},{b},4" for a, b in links.get(feed, [])]
-        contents[name] = archive("transfers.txt", "\n".join(["from_trip_id,to_trip_id,transfer_type", *lines, ""]))
+        lines = [f",,,{a},{b},4," for a, b in links.get(feed, [])] + [f"{a},{b},,,,2,{seconds}" for a, b, seconds in (changes or {}).get(feed, [])]
+        contents[name] = archive("transfers.txt", "\n".join(["from_stop_id,to_stop_id,from_route_id,from_trip_id,to_trip_id,transfer_type,min_transfer_time", *lines, ""]))
     manifest = []
     for name, content in contents.items():
         file_hash = hashlib.sha256(name.encode() + content).hexdigest()
