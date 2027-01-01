@@ -128,7 +128,7 @@ A click on a stop or a search for it opens the stop in the panel, and the map sh
 * *A click on a row* opens its departure times, old and new, and the map shows only this line. One row is open at a time.
 * *A line whose stop has moved* stands under "Verlegt": "hält jetzt 11 m weiter", with the new stop as a link. It counts as moved only if the line does not call at the old stop any more.
 * *A line that is gone or has fewer trips* names the nearest stop within 500 m where it has departures on that day in the new year, if the data has one. If not, nothing is said.
-* *A line that is gone or has fewer trips while the same line of the same operator now runs on demand* says "fährt neu auf Bestellung, 12 Fahrten möglich". These trips are not in any sum.
+* *A line that is gone or has fewer trips while the same line of the same operator now runs on demand* says "fährt neu auf Bestellung, 12 Fahrten möglich". It stands once per line, at the first direction that lost trips. These trips are not in any sum.
 * *Lines that share the next stop and the terminus* are added up under the row, for example "4 und 5 zusammen 191 → 190 am Tag". Otherwise a line that only hands over its trips to another one would look like a loss.
 * *Search inside the panel* where a stop has more than 20 rows.
 

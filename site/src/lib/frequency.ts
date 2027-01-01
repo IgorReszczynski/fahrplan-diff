@@ -256,6 +256,15 @@ export function nearestServed(lines: StopLine[], dayType: DayType): Map<string, 
   return found;
 }
 
+export function hasLost({ group, times }: Pick<LineRow, "group" | "times">): boolean {
+  return group === "gone" || (group === "changed" && times.new.length < times.old.length);
+}
+
+export function rowToExplain<T extends Pick<LineRow, "line" | "group" | "times">>(rows: T[], line: string): T | undefined {
+  const own = rows.filter((row) => row.line === line);
+  return own.find(hasLost) ?? own[0];
+}
+
 export function movedFrom(place: Place, stop: number, dayType: DayType): MovedLine[] {
   const { lines, patterns } = place.file;
   return place

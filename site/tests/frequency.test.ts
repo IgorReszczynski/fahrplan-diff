@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Place } from "../src/lib/direct.ts";
-import { everyOf, everyText, largestHour, movedFrom, nearestServed, perHour, rowsAt, spanText, togetherWith, type LineRow } from "../src/lib/frequency.ts";
+import { everyOf, everyText, largestHour, movedFrom, nearestServed, perHour, rowToExplain, rowsAt, spanText, togetherWith, type LineRow } from "../src/lib/frequency.ts";
 import type { Pattern, PlaceFile, PlaceLine, StopLine } from "../src/lib/map-types.ts";
 
 const NAMES = ["Testwil, Post", "Testwil, Kirche", "Testwil, Schule", "Gleichwil, Mitte", "Gleichwil, Ende", "Gleichwil, Neues Ende", "Weitwil, Dorf", "Weitwil, See"];
@@ -198,4 +198,14 @@ test("the nearest stop where a line still runs needs departures on that day and 
   assert.deepEqual([...nearestServed(lines, "weekday")], [["1", [9, 300]]]);
   assert.deepEqual([...nearestServed(lines, "saturday")], [["1", [8, 120]]]);
   assert.deepEqual([...nearestServed(lines, "sunday")], []);
+});
+
+test("a note about a line stands at its first row that lost trips, and where none did at its first row", () => {
+  const row = (line: string, group: LineRow["group"], old: number, now: number) => ({ line, group, times: { old: every(1, 0, old), new: every(1, 0, now) } });
+  const [more, fewer, gone, open, same] = [row("1", "changed", 2, 5), row("1", "changed", 5, 2), row("1", "gone", 5, 0), row("2", "open", 5, 4), row("2", "same", 5, 4)];
+  const rows = [more, fewer, gone, open, same];
+  assert.equal(rowToExplain(rows, "1"), fewer);
+  assert.equal(rowToExplain([more, gone], "1"), gone);
+  assert.equal(rowToExplain(rows, "2"), open);
+  assert.equal(rowToExplain(rows, "3"), undefined);
 });
