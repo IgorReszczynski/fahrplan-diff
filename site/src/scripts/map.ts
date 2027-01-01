@@ -41,7 +41,6 @@ const directButton = find("[data-direct]", HTMLButtonElement);
 const path = find(".path", HTMLElement);
 const pathParts = find(".path ol", HTMLElement);
 const label = new StopLabel();
-field.placeholder ||= field.labels?.[0]?.textContent ?? "";
 const beside = matchMedia(BAR_BESIDE_MAP);
 const years = { old: Number(root.dataset["old"]), new: Number(root.dataset["new"]) };
 const ownStops = new StopList(years);
@@ -73,10 +72,6 @@ const details = new Set<string>();
 
 const panel = new PlacePanel(years, {
   filter: (next) => go(level ?? COUNTRY, next),
-  close: () => {
-    go(COUNTRY, filters);
-    field.focus();
-  },
   say: (text) => (status.textContent = text),
 });
 
@@ -262,7 +257,6 @@ function unknownFilters(): string[] {
 function showName(): void {
   const own = municipality();
   const name = (isDirect() ? filters.stop : chosenStop?.name) ?? own?.name ?? "";
-  field.value = name;
   document.dispatchEvent(new CustomEvent("gemeinde-gewaehlt", { detail: own ? { number: own.bfs_nr, name } : null }));
   showPath();
 }
@@ -656,6 +650,10 @@ document.addEventListener("gemeinde", (event) => {
 document.addEventListener("gemeinde-vorschau", (event) => {
   pointed = (event as CustomEvent<Pointed | null>).detail;
   redraw();
+});
+document.addEventListener("gemeinde-geschlossen", () => {
+  const parent = parents().at(-2);
+  if (parent) go(parent.level, filters);
 });
 addEventListener("popstate", fromAddress);
 matchMedia("(forced-colors: active)").addEventListener("change", () => {

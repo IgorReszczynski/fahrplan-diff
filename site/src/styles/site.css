@@ -1043,94 +1043,6 @@ button.num[aria-expanded="true"] {
   display: block;
 }
 
-.search {
-  position: relative;
-  max-width: 30rem;
-  display: none;
-}
-
-.search.ready {
-  display: block;
-}
-
-.search label {
-  display: block;
-  padding-bottom: var(--space-2);
-  font-size: var(--text-l);
-  font-weight: var(--bold);
-}
-
-.search-box {
-  position: relative;
-}
-
-.search input {
-  display: block;
-  width: 100%;
-  height: 3.25rem;
-  padding-inline: var(--space-3);
-  border: var(--line) solid var(--control);
-  border-bottom: var(--line-strong) solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--paper);
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-l);
-}
-
-.search ul {
-  position: absolute;
-  z-index: 1;
-  inset-inline: 0;
-  top: 100%;
-  border: var(--line) solid var(--control);
-  border-top: 0;
-  background: var(--paper);
-}
-
-.search li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: center;
-  align-items: baseline;
-  column-gap: var(--space-4);
-  min-height: var(--target);
-  padding: var(--space-2) var(--space-3);
-  cursor: pointer;
-}
-
-.search li small {
-  font-size: var(--text-s);
-  color: var(--ink-soft);
-}
-
-.search li small + small {
-  grid-column: 1 / -1;
-}
-
-.search li:hover {
-  text-decoration: underline;
-}
-
-.search li[aria-selected="true"],
-.search li[aria-selected="true"] small {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.search-status:not(:empty) {
-  margin-top: var(--space-4);
-}
-
-.search-status strong {
-  font-size: var(--text-l);
-}
-
-h1 + .search,
-.sentence + .search {
-  margin-top: calc(var(--space-6) - var(--block-gap));
-}
-
 h1.statement + .sentence {
   margin-top: calc(var(--space-3) - var(--block-gap));
 }
@@ -1295,7 +1207,6 @@ h1.statement + .sentence {
 }
 
 .map-canvas[hidden],
-.map-close[hidden],
 .place-filters[hidden],
 .legend-open[hidden],
 .direct[hidden],
@@ -1487,12 +1398,6 @@ h1.statement + .sentence {
   align-self: start;
 }
 
-@media (scripting: enabled) {
-  .search {
-    display: block;
-  }
-}
-
 @media screen and (scripting: enabled) {
   .only-map {
     --control-height: 2.5rem;
@@ -1555,42 +1460,19 @@ h1.statement + .sentence {
     background: var(--paper);
   }
 
-  .map-search {
-    position: relative;
+  .map-search .search {
+    width: auto;
   }
 
-  .map .search {
-    max-width: none;
-    margin: 0;
-  }
-
-  .map .search > label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .map .search input {
-    height: var(--control-height);
-    padding-right: var(--control-height);
+  .map-search .search #gemeinde {
     border: 0;
-    font-size: var(--text-m);
   }
 
-  .map .search input::placeholder {
-    color: var(--ink-soft);
-    opacity: 1;
+  .map-search .search .search-list,
+  .map-search .search .search-status {
+    inset-inline: calc(-1 * var(--line));
   }
 
-  .map .search ul {
-    max-height: calc(100dvh - 5rem);
-    overflow-y: auto;
-    inset-inline: -1px;
-  }
-
-  .map .search-status:not(:empty),
   .map-status:not(:empty) {
     margin: 0;
     padding: var(--space-2) var(--space-3);
@@ -1661,7 +1543,6 @@ h1.statement + .sentence {
     box-shadow: inset 0 -3px var(--ink);
   }
 
-  .map-close,
   .list-close {
     position: absolute;
     top: 0;
@@ -1821,7 +1702,6 @@ h1.statement + .sentence {
   }
 
   .map-buttons button:hover,
-  .map-close:hover,
   .list-close:hover {
     background: var(--lake);
   }
@@ -1973,7 +1853,7 @@ h1.statement + .sentence {
 @media screen and (scripting: enabled) and (min-width: 75em) {
   .map-bar,
   [data-level="direct"] .map-bar {
-    grid-template-columns: 19rem minmax(0, auto);
+    grid-template-columns: 22.5rem minmax(0, auto);
     width: auto;
     max-width: calc(100% - 2 * var(--edge));
   }
@@ -2275,7 +2155,6 @@ h1.statement + .sentence {
   .skip,
   .switch,
   .site-header nav,
-  .search,
   .text-button {
     display: none !important;
   }
@@ -2452,13 +2331,6 @@ h1.statement + .sentence {
 
   .switch input:not(:checked) + span {
     border-bottom-color: Canvas;
-  }
-
-  .search li[aria-selected="true"],
-  .search li[aria-selected="true"] small {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
   }
 
   .evidence progress::-webkit-progress-value {
