@@ -32,16 +32,28 @@ A wrong address shows one sentence and a link to the map. Later: comment draft (
 
 === What lies on the map
 
-* *One panel, top left,* 380 px wide, white, with a thin line around it. It holds the name "Fahrplan-Diff" in small type, the search field with the placeholder "Gemeinde oder Haltestelle", and the three day types. Nothing else before a place is chosen.
-* *When a place is chosen* the same panel grows downwards: name of the place and "Schliessen", the one sentence, the filters, the list. Only the panel scrolls. "Alle", "Nur was wegfällt", "Nur was neu ist" are always visible. Time, stop, means of transport and line open with "Weitere Filter", and a set filter stays visible as a word that can be removed.
-* *Legend, bottom left or beside the panel,* one line: ring "weniger Abfahrten als {A}", disc "mehr". For a chosen place it changes to the three kinds.
-* *Bottom edge,* one small line that is always visible: "Unabhängig, kein offizielles Angebot. Quelle: opentransportdata.swiss. Grenzen: ©swisstopo." and the link "So ist die Karte gemacht".
-* *Plus, minus and "Ganze Schweiz"* at the bottom right. The wheel and two fingers zoom at once, because there is no page to scroll. Dragging moves the map.
-* *The country or the place is fitted into the free part* beside the panel, never under it.
-* *Pointing at or touching a stop* names it with its numbers old and new.
-* *On a phone* the search field lies at the top. The panel comes from the bottom in three heights: one line, half, full. The map stays visible and movable above it.
-* The notes that stood below the map (normal day, uneven stops, number of checked municipalities) stand on the help page. "Vorschau, Fehler sind möglich" stays in the bottom line until the numbers are checked.
-* *Without a script* there is the fixed picture with the list by canton. A screen reader gets a hidden heading, the search field and the list.
+Decided by the owner on 1 January 2027 after the first look: too much text, and the map was a small part of the page. *Only the map, a search field and filters.* No sentence, no list, no column at the side.
+
+* *The map* fills the window edge to edge. The mouse wheel zooms at the pointer, two fingers zoom, dragging moves. The page does not scroll.
+* *Search field,* top left, one line. Words and behaviour: <<search>>.
+* *Filters,* one row of small controls beside or under the search field. Without a place only the day type. With a place also "Alle", "Weg", "Neu", time, stop, means of transport, line. The name of the place stands in the search field, with an x that leads back to the whole country.
+* *Key,* one small line in the corner: ring "weniger", disc "mehr", no sentence. With a place: "weg", "neu", "bleibt". About 12 px type.
+* *Plus, minus and whole country:* small buttons, bottom right.
+* *Bottom edge,* about 11 px: "Inoffizielle Vorschau · opentransportdata.swiss · ©swisstopo · Hilfe".
+* *Numbers appear only on demand.* Pointing at or touching a stop shows a small label: name, departures old and new, lines. It closes by itself.
+* *The list exists, but closed.* A small button "Liste" opens it, because the map alone cannot be used with a screen reader or printed in black and white. It is never open by itself.
+* *On a phone* the same: search field at the top, filters in one row that can be pushed sideways, the rest is map.
+* What needs a sentence (normal day, uneven stops, number of checked municipalities, two dates, no changes of train) stands on the help page.
+
+[#search]
+=== Search
+
+* Municipalities and stops in one field. A result has one line: the matching part in bold, the canton or the municipality in grey, and a small sign that tells a place from a stop.
+* Order: exact name, then beginning of the name, then beginning of a word in it, then anywhere. Within a group the place before the stop and the one with more departures first, so that "zür" gives Zürich and not a hamlet.
+* "zuerich", "zurich" and "Zürich" are the same. One wrong letter still finds the name, but stands below every correct match.
+* The arrow keys, Enter, Escape and a click work as in any search field. "/" jumps into it.
+* Moving over a result shows on the map where it lies, before it is chosen.
+* Nothing is stored, so there are no recent searches.
 
 == Municipality page
 
@@ -320,7 +332,7 @@ Decided by the owner on 1 January 2027: the rest of the map turns grey, and only
 
 If the filters leave nothing, the page says so and offers "Filter zurücksetzen".
 
-*The list in the panel* says the same in words and carries the numbers: first the stops that are gone, then those with fewer trips, then new ones, then more. Each row has the stop, its municipality, trips a day old and new on the seam, and the lines. Five rows per group, the rest closed, as on the municipality page. Stops of one line in one municipality share a row: "Köniz: Zentrum, Schloss, Brühlplatz und Liebefeld".
+*The list behind the button "Liste"* says the same in words and carries the numbers: first the stops that are gone, then those with fewer trips, then new ones, then more. Each row has the stop, its municipality, trips a day old and new on the seam, and the lines. Five rows per group, the rest closed, as on the municipality page. Stops of one line in one municipality share a row: "Köniz: Zentrum, Schloss, Brühlplatz und Liebefeld".
 
 *Rules against a false loss.*
 
@@ -366,8 +378,9 @@ If the filters leave nothing, the page says so and offers "Filter zurücksetzen"
 Each question is answered with yes or no. Yes is right. The questions about the municipality page, the main statement and the look back do not apply while these pages are not built.
 
 . Does the map fill the window at 1440 x 900 and 360 x 740 px, and does the page itself never scroll?
-. Is nothing on the start page except the panel, the legend, the buttons and the bottom line?
-. Is the chosen place with its connections never hidden under the panel?
+. Is nothing on the start page except map, search field, filters, key, small buttons and the bottom line, and is there no sentence?
+. Does the mouse wheel zoom at the pointer?
+. Is the chosen place with its connections never hidden under the controls?
 . Are source, independence and preview note visible without a click?
 
 . Does the municipality page show the main statement and both departure figures at 360 x 740 px without scrolling?
