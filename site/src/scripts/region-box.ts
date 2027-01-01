@@ -1,0 +1,453 @@
+import { number } from "../lib/format.ts";
+import { DAY_NAME } from "../lib/labels.ts";
+import type { CantonFile, MapFile, SearchFile, StopColumns } from "../lib/map-types.ts";
+import { changesOn, type Changes } from "../lib/marks.ts";
+import {
+  COUNTRY,
+  KINDS,
+  KIND_NAME,
+  MOST_REGIONS,
+  average,
+  difference,
+  findRegions,
+  gapText,
+  largest,
+  membersOf,
+  regionName,
+  sameRegion,
+  share,
+  stopIndex,
+  stopNumbers,
+  stopsInBar,
+  summarise,
+  type Difference,
+  type Region,
+  type Summary,
+} from "../lib/regions.ts";
+import type { DayType } from "../lib/types.ts";
+import { element, file, find } from "./files.ts";
+
+interface Loaded {
+  map: MapFile;
+  stops: StopColumns;
+}
+
+interface View {
+  region: Region;
+  name: string;
+  summary: Summary;
+  losses: number[];
+  gains: number[];
+}
+
+const WIDE = "(min-width: 48em)";
+const root = find("[data-region-box]", HTMLElement);
+const tab = find(".region-tab", HTMLButtonElement, root);
+const panel = find(".region-panel", HTMLElement, root);
+const title = find(".region-name", HTMLElement, root);
+const day = find(".region-day", HTMLElement, root);
+const closing = find(".region-close", HTMLButtonElement, root);
+const body = find(".region-body", HTMLElement, root);
+const searching = find(".region-search", HTMLElement, root);
+const input = find("#gebiet-suche", HTMLInputElement, root);
+const options = find("#gebiet-vorschlaege", HTMLUListElement, root);
+const status = find(".region-status", HTMLElement, root);
+const comparing = find(".region-compare", HTMLButtonElement, root);
+
+let loaded: Loaded | null = null;
+let names: Map<number, string> | null = null;
+let region: Region = COUNTRY;
+let dayType: DayType = "weekday";
+let compared: Region[] | null = null;
+let shown: ReturnType<typeof findRegions> = [];
+let chosen = -1;
+let drawing = 0;
+const changes = new Map<DayType, Changes>();
+
+function send(name: string, detail: unknown): void {
+  document.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
+function changesNow(stops: StopColumns): Changes {
+  const known = changes.get(dayType) ?? changesOn(stops, dayType);
+  changes.set(dayType, known);
+  return known;
+}
+
+function nameOf(index: number): string {
+  const name = names?.get(index);
+  if (name === undefined) throw new Error(`Die Haltestelle ${index} hat keinen Namen`);
+  return name;
+}
+
+function hidden(text: string): HTMLElement {
+  return element("span", "hidden", text);
+}
+
+function viewOf({ map, stops }: Loaded, one: Region): View {
+  const now = changesNow(stops);
+  const belongs = membersOf(map, stops, one);
+  const { fewer, more } = largest(now, belongs);
+  return { region: one, name: regionName(map, one), summary: summarise(stops, now, dayType, belongs), losses: fewer, gains: more };
+}
+
+function differenceOf({ old, new: now, counted, missing }: Summary): Difference | string {
+  if (counted === 0) return missing > 0 ? "nicht vergleichbar" : "keine Abfahrten";
+  return difference(old, now - old);
+}
+
+function changeLine(change: Difference | string, className: string): HTMLElement {
+  if (typeof change === "string") return element("p", `${className} none`, change);
+  const { direction, value, word } = change;
+  return element("p", `${className} ${direction}`, element("b", "", value), " ", element("span", "", word));
+}
+
+function lineText(change: Difference | string): string {
+  return typeof change === "string" ? change : change.direction === "same" ? change.word : change.value;
+}
+
+function pair(years: [number, number], values: [string, string]): HTMLElement {
+  return element(
+    "dl",
+    "region-pair",
+    ...years.map((year, side) => element("div", side === 0 ? "old" : "new", element("dt", "", String(year)), element("dd", "", values[side]!))),
+  );
+}
+
+function bar(summary: Summary): HTMLElement {
+  const created = element("div", "region-bar");
+  created.setAttribute("aria-hidden", "true");
+  for (const kind of KINDS) {
+    if (summary.kinds[kind] === 0) continue;
+    const part = element("span", kind);
+    part.style.setProperty("--part", String(summary.kinds[kind]));
+    created.append(part);
+  }
+  return created;
+}
+
+function key(kind: (typeof KINDS)[number]): HTMLElement {
+  const created = element("span", `region-key ${kind}`);
+  created.setAttribute("aria-hidden", "true");
+  return created;
+}
+
+function goTo(target: Region): void {
+  if (compared) endComparison();
+  send("gebiet-waehlen", target);
+}
+
+function stopRow(stops: StopColumns, years: [number, number], index: number): HTMLElement {
+  const button = element(
+    "button",
+    "region-stop",
+    element("span", "name", nameOf(index)),
+    element("span", "old", hidden(`, ${years[0]}: `), number(stops.old[dayType][index]!)),
+    element("span", "new", hidden(`, ${years[1]}: `), number(stops.new[dayType][index]!)),
+  );
+  button.type = "button";
+  button.addEventListener("click", () => goTo({ level: "stop", id: index }));
+  return element("li", "", button);
+}
+
+function stopList(stops: StopColumns, years: [number, number], found: number[]): HTMLElement {
+  if (!names) return element("p", "region-wait", "Wird geladen");
+  return found.length === 0 ? element("p", "region-wait", "keine") : element("ul", "region-stops", ...found.map((index) => stopRow(stops, years, index)));
+}
+
+function block(heading: string, ...content: (Node | string)[]): HTMLElement {
+  return element("section", "region-block", element("h3", "", heading), ...content);
+}
+
+function notes(map: MapFile, { uneven, missing, moved }: Summary, years: [number, number]): HTMLElement[] {
+  const lines = [
+    gapText(map, missing),
+    uneven > 0 ? `Nicht eingestuft: wechselnde Tage, zählt wie ${years[0]}` : "",
+    moved === 0 ? "" : `${number(Math.abs(moved))} Abfahrten ${moved < 0 ? "in eine Nachbargemeinde" : "aus einer Nachbargemeinde"} verlegt, nicht gezählt`,
+  ];
+  return lines.filter((line) => line !== "").map((line) => element("p", "region-note", line));
+}
+
+function averages(view: View, country: View, years: [number, number]): HTMLElement {
+  const head = element("tr", "", element("td"), ...years.map((year) => headCell("col", String(year))));
+  const rows = (view.region.level === "country" ? [view] : [view, country]).map(({ name, summary }) =>
+    element("tr", "", headCell("row", name), element("td", "old", average(summary, summary.old)), element("td", "new", average(summary, summary.new))),
+  );
+  return element("table", "region-averages", element("thead", "", head), element("tbody", "", ...rows));
+}
+
+function headCell(scope: "col" | "row" | "rowgroup", ...content: (Node | string)[]): HTMLTableCellElement {
+  const cell = element("th", "", ...content);
+  cell.scope = scope;
+  return cell;
+}
+
+function drawRegion({ map, stops }: Loaded, view: View, country: View, years: [number, number]): Node[] {
+  const { summary } = view;
+  const total = stopsInBar(summary);
+  const legend = element("ul", "region-legend", ...KINDS.map((kind) => element("li", "", key(kind), element("span", "", KIND_NAME[kind]), " ", element("b", "", number(summary.kinds[kind])))));
+  return [
+    block("Abfahrten an allen Haltestellen pro Tag", changeLine(differenceOf(summary), "region-change"), pair(years, [number(summary.old), number(summary.new)])),
+    ...(total + summary.silent === 0 ? [] : [block(`${number(total)} ${total === 1 ? "Haltestelle" : "Haltestellen"}`, bar(summary), legend)]),
+    block("Abfahrten pro Haltestelle", averages(view, country, years)),
+    block("Grösste Rückgänge", stopList(stops, years, view.losses)),
+    block("Grösste Zunahmen", stopList(stops, years, view.gains)),
+    ...(summary.silent > 0 ? [element("p", "region-note", `${number(summary.silent)} weitere ohne Abfahrten an diesem Tag`)] : []),
+    ...notes(map, summary, years),
+  ];
+}
+
+async function drawStop({ map, stops }: Loaded, index: number, years: [number, number]): Promise<Node[]> {
+  const { old, new: now, change, moved, state } = stopNumbers(stops, changesNow(stops), dayType, index);
+  const heading = "Abfahrten pro Tag";
+  if (state === "missing") return [block(heading, changeLine("nicht vergleichbar", "region-change"), pair(years, [number(old), number(now)])), element("p", "region-note", gapText(map, 1))];
+  if (state === "uneven") {
+    const code = map.municipalities.find(({ bfs_nr }) => bfs_nr === stops.bfs[index])!.canton;
+    const mean = (await file<CantonFile>(`stops/${code}.json`)).stops.find(({ i }) => i === index)?.year?.[dayType];
+    if (!mean) throw new Error(`Für die Haltestelle ${index} fehlt das Mittel des Jahres`);
+    return [block("Abfahrten pro Tag, Mittel des Jahres", changeLine("nicht eingestuft", "region-change"), pair(years, [number(mean[0]), number(mean[1])])), element("p", "region-note", "Wechselnde Tage")];
+  }
+  const line = moved === 0 ? [] : [element("p", "region-note", `${number(Math.abs(moved))} Abfahrten ${moved < 0 ? "an eine" : "von einer"} Haltestelle daneben verlegt, nicht gezählt`)];
+  return [block(heading, changeLine(old + now === 0 ? "keine Abfahrten" : difference(old, change), "region-change"), pair(years, [number(old), number(now)])), ...line];
+}
+
+function group(heading: (Node | string)[], views: View[], cell: (view: View) => Node[]): HTMLElement {
+  const head = headCell("rowgroup", ...heading);
+  head.colSpan = views.length;
+  return element("tbody", "", element("tr", "", head), element("tr", "", ...views.map((view) => element("td", view.region.level === "country" ? "country" : "", ...cell(view)))));
+}
+
+function oldAndNew(years: [number, number], old: string, now: string): Node[] {
+  return [element("span", "old", hidden(`${years[0]}: `), old), " ", element("span", "new", hidden(`${years[1]}: `), now)];
+}
+
+function drawComparison({ map, stops }: Loaded, views: View[], years: [number, number]): Node[] {
+  const both = `${years[0]}, darunter ${years[1]}`;
+  const columns = views.map(({ region: one, name }) => {
+    const head = headCell("col", element("span", "", name));
+    if (one.level === "country") return head;
+    const remove = element("button", "region-remove", element("span", "region-cross"));
+    remove.type = "button";
+    remove.setAttribute("aria-label", `${name} entfernen`);
+    remove.addEventListener("click", () => {
+      compare((compared ?? []).filter((other) => !sameRegion(other, one)));
+      (input.checkVisibility() ? input : comparing).focus();
+    });
+    head.append(remove);
+    return head;
+  });
+  const legend = element("span", "region-legend", ...KINDS.map((kind) => element("span", "", key(kind), KIND_NAME[kind])));
+  const table = element(
+    "table",
+    "region-table",
+    element("caption", "hidden", `Vergleich, ${DAY_NAME[dayType]}`),
+    element("thead", "", element("tr", "", ...columns)),
+    group(["Abfahrten, Veränderung"], views, ({ summary }) => [changeLine(differenceOf(summary), "region-change")]),
+    group([`Abfahrten pro Haltestelle, ${both}`], views, ({ summary }) => oldAndNew(years, average(summary, summary.old), average(summary, summary.new))),
+    group(["Anteil der Haltestellen", legend], views, ({ summary }) => [
+      bar(summary),
+      element("ul", "region-shares", ...KINDS.map((kind) => element("li", "", key(kind), hidden(`${KIND_NAME[kind]}: `), share(summary.kinds[kind], stopsInBar(summary))))),
+    ]),
+    group([`Abfahrten an allen Haltestellen pro Tag, ${both}`], views, ({ summary }) => oldAndNew(years, number(summary.old), number(summary.new))),
+    group(["Haltestellen"], views, ({ summary }) => [number(stopsInBar(summary))]),
+    group([`Grösste Rückgänge, ${years[0]} und ${years[1]}`], views, ({ losses }) => [stopList(stops, years, losses)]),
+    group([`Grösste Zunahmen, ${years[0]} und ${years[1]}`], views, ({ gains }) => [stopList(stops, years, gains)]),
+  );
+  const gaps = views.filter(({ summary }) => summary.missing > 0).map(({ name, summary }) => element("p", "region-note", `${name}: ${gapText(map, summary.missing)}`));
+  return [table, ...gaps, ...(views.some(({ summary }) => summary.uneven > 0) ? [element("p", "region-note", `Nicht eingestuft: wechselnde Tage, zählt wie ${years[0]}`)] : [])];
+}
+
+async function draw(): Promise<void> {
+  const own = ++drawing;
+  if (!loaded) return;
+  const { map, stops } = loaded;
+  const years: [number, number] = [map.timetables.old.timetable_year, map.timetables.new.timetable_year];
+  const country = viewOf(loaded, COUNTRY);
+  const stop = compared === null && region.level === "stop" ? stopIndex(stops, region.id) : null;
+  if (stop !== null && !names) await loadNames();
+  const content = compared ? drawComparison(loaded, [...compared.filter(({ level }) => level !== "country").map((one) => viewOf(loaded!, one)), country], years) : null;
+  let name = compared ? "Vergleich" : "";
+  let change = "";
+  let parts = content ?? [];
+  if (stop !== null) {
+    parts = await drawStop(loaded, stop, years);
+    name = nameOf(stop);
+    const { old, change: difference_, state } = stopNumbers(stops, changesNow(stops), dayType, stop);
+    change = state === "sure" ? lineText(difference(old, difference_)) : state === "uneven" ? "nicht eingestuft" : "nicht vergleichbar";
+  } else if (!compared) {
+    const view = region.level === "country" ? country : viewOf(loaded, region);
+    parts = drawRegion(loaded, view, country, years);
+    name = view.name;
+    change = lineText(differenceOf(view.summary));
+  }
+  if (own !== drawing) return;
+  find(".region-tab-name", HTMLElement, tab).textContent = name;
+  find(".region-tab-change", HTMLElement, tab).textContent = change;
+  title.textContent = name;
+  day.textContent = DAY_NAME[dayType];
+  body.replaceChildren(...parts);
+  root.classList.toggle("comparing", compared !== null);
+  comparing.textContent = compared ? "Vergleich beenden" : "Vergleichen";
+  comparing.setAttribute("aria-pressed", String(compared !== null));
+  searching.hidden = compared === null || full();
+  if (!panel.hidden && !names) void loadNames().then(redraw, fail);
+}
+
+function redraw(): void {
+  draw().catch(fail);
+}
+
+function fail(error: unknown): never {
+  root.hidden = false;
+  body.replaceChildren(element("p", "region-note", "Die Zahlen sind nicht geladen."));
+  find(".region-tab-name", HTMLElement, tab).textContent = "Zahlen nicht geladen";
+  find(".region-tab-change", HTMLElement, tab).textContent = "";
+  throw error;
+}
+
+async function loadNames(): Promise<void> {
+  names ??= new Map((await file<SearchFile>("search.json")).map(([name, index]) => [index, name]));
+}
+
+function full(): boolean {
+  return compared !== null && compared.filter(({ level }) => level !== "country").length >= MOST_REGIONS;
+}
+
+function compare(regions: Region[]): void {
+  compared = regions.length === 0 ? [COUNTRY] : regions;
+  status.textContent = full() ? `Höchstens ${MOST_REGIONS} Gebiete` : "";
+  send("vergleich", { regions: compared });
+  redraw();
+}
+
+function endComparison(): void {
+  compared = null;
+  status.textContent = "";
+  input.value = "";
+  closeOptions();
+  send("vergleich", { regions: [] });
+  redraw();
+}
+
+function regionToCompare(one: Region): Region {
+  return one.level === "stop" ? { level: "municipality", id: loaded!.stops.bfs[stopIndex(loaded!.stops, one.id)]! } : one;
+}
+
+function add(one: Region): void {
+  const next = regionToCompare(one);
+  const others = (compared ?? []).filter(({ level }) => level !== "country");
+  if (next.level === "country" || others.some((other) => sameRegion(other, next))) return;
+  if (full()) return;
+  compare([...others, next]);
+}
+
+function open(wanted: boolean): void {
+  panel.hidden = !wanted;
+  root.classList.toggle("open", wanted);
+  tab.setAttribute("aria-expanded", String(wanted));
+  if (wanted && !names) redraw();
+}
+
+function choose(position: number): void {
+  chosen = position;
+  [...options.children].forEach((option, index) => option.setAttribute("aria-selected", String(index === chosen)));
+  if (chosen < 0) input.removeAttribute("aria-activedescendant");
+  else {
+    input.setAttribute("aria-activedescendant", `gebiet-vorschlag-${chosen}`);
+    options.children[chosen]?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function closeOptions(): void {
+  options.hidden = true;
+  input.setAttribute("aria-expanded", "false");
+  choose(-1);
+}
+
+function take(position: number): void {
+  const found = shown[position];
+  if (!found) return;
+  input.value = "";
+  closeOptions();
+  add(found.region);
+  (full() ? comparing : input).focus();
+}
+
+function update(): void {
+  const text = input.value.trim();
+  shown = loaded && text !== "" ? findRegions(loaded.map, text, compared ?? []) : [];
+  options.replaceChildren(
+    ...shown.map(({ name, note }, position) => {
+      const option = element("li", "", element("span", "", name), " ", element("small", "", note));
+      option.id = `gebiet-vorschlag-${position}`;
+      option.setAttribute("role", "option");
+      option.addEventListener("mousedown", (event) => event.preventDefault());
+      option.addEventListener("click", () => take(position));
+      return option;
+    }),
+  );
+  choose(-1);
+  options.hidden = shown.length === 0;
+  input.setAttribute("aria-expanded", String(shown.length > 0));
+  status.textContent = text !== "" && shown.length === 0 ? `«${text}» ist nicht in der Liste` : "";
+}
+
+input.addEventListener("input", update);
+input.addEventListener("blur", closeOptions);
+input.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    if (shown.length > 0 && !options.hidden) take(Math.max(chosen, 0));
+  } else if (event.key === "Escape" && !options.hidden) {
+    event.stopPropagation();
+    closeOptions();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (options.hidden) update();
+    if (shown.length === 0) return;
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    choose(chosen < 0 && step < 0 ? shown.length - 1 : (chosen + step + shown.length) % shown.length);
+  }
+});
+
+tab.addEventListener("click", () => {
+  open(panel.hidden);
+  if (!panel.hidden && matchMedia(WIDE).matches) closing.focus();
+});
+closing.addEventListener("click", () => {
+  open(false);
+  tab.focus();
+});
+panel.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing) return;
+  event.stopPropagation();
+  open(false);
+  tab.focus();
+});
+comparing.addEventListener("click", () => {
+  if (compared) endComparison();
+  else if (loaded) {
+    compare([regionToCompare(region)]);
+    searching.hidden = false;
+    input.focus();
+  }
+});
+
+document.addEventListener("gebiet", (event) => {
+  const { level, id, dayType: next } = (event as CustomEvent<Region & { dayType: DayType }>).detail;
+  region = { level, id };
+  dayType = next;
+  redraw();
+});
+document.addEventListener("gebiet-dazu", (event) => {
+  if (!compared || !loaded) return;
+  add((event as CustomEvent<Region>).detail);
+});
+
+Promise.all([file<MapFile>("map.json"), file<StopColumns>("stops.json")]).then(([map, stops]) => {
+  loaded = { map, stops };
+  root.hidden = false;
+  open(matchMedia(WIDE).matches);
+  redraw();
+}, fail);
