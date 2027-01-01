@@ -53,7 +53,7 @@ const stacked = entries.some(({ halves }) => halves.some(({ text }) => text.leng
               </p>
             ))}
           </div>
-          <Svg drawing={drawing} size="mini" label={spoken(file, dayType)} />
+          <Svg drawing={drawing} size="mini" label={spoken(file, dayType, comparison.departures)} />
         </div>
       </div>
     ))

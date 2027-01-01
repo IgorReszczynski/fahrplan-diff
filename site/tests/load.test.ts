@@ -77,6 +77,28 @@ const BROKEN: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
   ],
   "a line number twice": [/nennt eine Linie zweimal/, (files) => files.get(`${FINAL}.departures.json`).by_name.push(files.get(`${FINAL}.departures.json`).by_name[0])],
   "departures without the line numbers": [/departures\.json: verletzt das Schema/, (files) => delete files.get(`${FINAL}.departures.json`).by_name],
+  "departures without the stops": [/departures\.json: verletzt das Schema/, (files) => delete files.get(`${FINAL}.departures.json`).by_stop],
+  "departures without the night before": [/departures\.json: verletzt das Schema/, (files) => delete files.get(`${FINAL}.departures.json`).first_from_night],
+  "stops that do not add up to the total": [/by_stop, weekday, new: zusammen/, (files) => (files.get(`${FINAL}.departures.json`).by_stop[0].new.value += 1)],
+  "a stop with other evidence": [
+    /Haltestelle .+: die Belege nennen/,
+    (files) => {
+      const [first, , , second] = files.get(`${FOLDER.final}/9011.departures.json`).by_stop.toSorted((a: any, b: any) => a.name.localeCompare(b.name)).filter((row: any) => row.day_type === "weekday");
+      first.old.value += 250;
+      second.old.value -= 250;
+    },
+  ],
+  "a stop without one day type": [
+    /nicht genau eine Zeile pro Tagesart/,
+    (files) => {
+      const departures = files.get(`${FOLDER.final}/9011.departures.json`);
+      departures.by_stop = departures.by_stop.filter((row: any) => row.stop_number !== 8500008 || row.day_type !== "sunday");
+    },
+  ],
+  "a stop with two names": [/hat zwei Namen/, (files) => (files.get(`${FOLDER.final}/9011.departures.json`).by_stop[0].name = "Anders")],
+  "a direct connection without its trips": [/9001\.json: verletzt das Schema bei \/direct_destinations\/0\/old/, (files) => delete files.get(`${FINAL}.json`).direct_destinations[0].old.trips],
+  "fewer trips than dates": [/direkte Fahrten an 250 Tagen/, (files) => (files.get(`${FINAL}.json`).direct_destinations[0].old.trips = 3)],
+  "direct trips without a source row": [/direkte Fahrten ohne Beleg/, (files) => (files.get(EVIDENCE).evidence["to:9900:weekday"].new = [])],
   "missing evidence file": [/evidence.9001\.json: nicht lesbar/, (files) => files.delete(EVIDENCE)],
   "missing evidence key": [/Beleg fehlt: stop_departures:weekday/, (files) => delete files.get(EVIDENCE).evidence["stop_departures:weekday"]],
   "evidence that cites a row that is not there": [/nennt eine Zeile, die es nicht gibt/, (files) => files.get(EVIDENCE).evidence["line:999"].old.push(1e6)],

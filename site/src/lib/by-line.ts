@@ -1,38 +1,8 @@
-import { ROUND_FROM, lineNumber, list, natural, shownDifference, shownPerDay } from "./format.ts";
+import { lineNumber, list, natural } from "./format.ts";
 import { DAY_NAME, DAY_TYPES, ON_DAY } from "./labels.ts";
-import { departuresOf } from "./statement.ts";
-import type { DayType, DeparturesFile, MunicipalityFile, NamedDepartures, Side } from "./types.ts";
-
-export const DIFFERS_FROM = 1;
-
-export interface LineDay {
-  dayType: DayType;
-  old: number | null;
-  new: number | null;
-}
-
-export interface NamedLine {
-  name: string;
-  operator: string;
-  days: LineDay[];
-  largest: number;
-}
-
-function known(file: MunicipalityFile, day: DayType, side: Side): boolean {
-  return departuresOf(file).some((row) => row.day_type === day && row[side].state !== "unknown");
-}
-
-function perDay(row: NamedDepartures): { dayType: DayType; old: number; new: number } {
-  const shown = shownPerDay({ state: "value", ...row.old }, { state: "value", ...row.new });
-  const only = row.old.value === 0 || row.new.value === 0;
-  const round = (value: number | null) => (only && (value ?? 0) >= ROUND_FROM ? Math.round(value ?? 0) : (value ?? 0));
-  const rare = (side: Side) => round(shown[side]) || row[side].value / row[side].dates_total;
-  return { dayType: row.day_type, old: rare("old"), new: rare("new") };
-}
-
-export function openDraft(file: MunicipalityFile): boolean {
-  return file.metrics.some((row) => row.metric === "stop_departures" && row.confirmation === "not_confirmed");
-}
+import { departuresOn, known, openDraft } from "./metrics.ts";
+import { DIFFERS_FROM, shownPair, type ListRow } from "./rows.ts";
+import type { DeparturesFile, Line, MunicipalityFile, NamedDepartures, Side } from "./types.ts";
 
 export function notInData(file: MunicipalityFile): Set<string> {
   return new Set(file.lines.filter((line) => line.coverage?.status === "absent_unexplained").map((line) => line.name));
@@ -62,32 +32,40 @@ function joinOperators(rows: NamedDepartures[]): NamedDepartures[] {
   });
 }
 
-export function namedLines(file: MunicipalityFile, departures: DeparturesFile): NamedLine[] {
-  const lines = new Map<string, NamedLine>();
+export function lineRows(file: MunicipalityFile, departures: DeparturesFile): ListRow[] {
+  const open = openDraft(file);
+  const missing = notInData(file);
+  const { gone, added } = goneAndNew(file, departures);
   const numbers = group(departures.by_name, ({ name, mode }) => JSON.stringify([name, mode]));
-  for (const row of [...numbers.values()].flatMap(joinOperators)) {
-    if (row.old.value === 0 && row.new.value === 0) continue;
-    const key = JSON.stringify([row.operator, row.name, row.mode]);
-    const line = lines.get(key) ?? { name: row.name, operator: row.operator, days: [], largest: 0 };
-    const day = perDay(row);
-    const sides = { old: known(file, row.day_type, "old"), new: known(file, row.day_type, "new") };
-    line.days.push({ dayType: day.dayType, old: sides.old ? day.old : null, new: sides.new ? day.new : null });
-    if (sides.old && sides.new) line.largest = Math.max(line.largest, Math.abs(shownDifference(day.old, day.new)));
-    lines.set(key, line);
-  }
-  for (const line of lines.values()) line.days.sort((a, b) => DAY_TYPES.indexOf(a.dayType) - DAY_TYPES.indexOf(b.dayType));
-  return [...lines.values()].sort((a, b) => natural(a.name, b.name) || natural(a.operator, b.operator));
-}
-
-export function splitByDifference(lines: NamedLine[]): { differing: NamedLine[]; others: NamedLine[] } {
-  return {
-    differing: lines.filter((line) => line.largest >= DIFFERS_FROM).sort((a, b) => b.largest - a.largest || natural(a.name, b.name)),
-    others: lines.filter((line) => line.largest < DIFFERS_FROM),
-  };
+  const lines = group([...numbers.values()].flatMap(joinOperators), ({ operator, name, mode }) => JSON.stringify([operator, name, mode]));
+  return [...lines.values()]
+    .flatMap((rows) => {
+      const [first] = rows;
+      if (!first || !(served(rows, "old") || served(rows, "new"))) return [];
+      const { name, operator } = first;
+      const days = DAY_TYPES.map((dayType) => {
+        const row = rows.find((one) => one.day_type === dayType);
+        const shown = row ? shownPair(row.old, row.new) : { old: 0, new: 0 };
+        const side = (one: Side) => (known(file, dayType, one) ? shown[one] : null);
+        return { dayType, old: side("old"), new: side("new"), comparable: true, evidence: [departuresOn(file, dayType).evidence] };
+      });
+      return [
+        {
+          name,
+          label: `Linie ${name}, Abfahrten pro Tag`,
+          notes: [operator],
+          state: gone.includes(name) ? goneText(file) : added.includes(name) && !open ? addedText(file) : null,
+          days,
+          nothing: { old: "kein Angebot", new: open ? "nicht im Entwurf" : missing.has(name) ? "nicht in den Daten" : "kein Angebot" },
+          line: name,
+        },
+      ];
+    })
+    .sort((a, b) => natural(a.name, b.name) || natural(a.notes[0] ?? "", b.notes[0] ?? ""));
 }
 
 function servedDaily(rows: NamedDepartures[], side: Side): boolean {
-  return rows.some((row) => perDay(row)[side] >= DIFFERS_FROM);
+  return rows.some((row) => shownPair(row.old, row.new)[side] >= DIFFERS_FROM);
 }
 
 export function goneAndNew(file: MunicipalityFile, departures: DeparturesFile): { gone: string[]; added: string[] } {
@@ -103,6 +81,21 @@ export function goneAndNew(file: MunicipalityFile, departures: DeparturesFile): 
   return { gone: without("old", "new"), added: without("new", "old") };
 }
 
+export function missingInDraft(draft: MunicipalityFile, drafted: DeparturesFile, final: DeparturesFile): string[] {
+  if (!DAY_TYPES.every((day) => known(draft, day, "new"))) return [];
+  const there = new Set(drafted.by_name.filter((row) => row.new.value > 0).map(({ name }) => name));
+  return [...group(final.by_name, ({ name }) => name)]
+    .filter(([name, rows]) => !there.has(name) && servedDaily(rows, "new"))
+    .map(([name]) => name)
+    .sort(natural);
+}
+
+export function onlyAlighting(file: MunicipalityFile, departures: DeparturesFile | null, line: Line): boolean {
+  if (!departures || !DAY_TYPES.every((day) => known(file, day, "old") && known(file, day, "new"))) return false;
+  const rows = departures.by_name.filter(({ name, operator }) => name === line.name && operator === line.operator);
+  return !served(rows, "old") && !served(rows, "new");
+}
+
 export function goneText(file: MunicipalityFile): string {
   return `${openDraft(file) ? "Im Entwurf nicht" : "Nicht mehr"} in ${file.municipality.name}`;
 }
@@ -114,7 +107,7 @@ export function addedText(file: MunicipalityFile): string {
 function withAmount(name: string, departures: DeparturesFile, side: Side): string {
   const rows = departures.by_name.filter((row) => row.name === name);
   for (const day of DAY_TYPES) {
-    const amount = rows.filter((row) => row.day_type === day).reduce((sum, row) => sum + perDay(row)[side], 0);
+    const amount = rows.filter((row) => row.day_type === day).reduce((sum, row) => sum + shownPair(row.old, row.new)[side], 0);
     if (amount < DIFFERS_FROM) continue;
     return `Linie\u00a0${name} (${lineNumber(amount)} ${day === "weekday" ? `pro Tag, ${DAY_NAME[day]}` : ON_DAY[day]})`;
   }

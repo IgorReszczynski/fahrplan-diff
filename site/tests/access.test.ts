@@ -77,14 +77,15 @@ test("while source rows load, a bar with the size of the file is on the screen",
   await bar.waitFor({ timeout: 3000 });
   assert.equal(await bar.evaluate((one) => (one as HTMLProgressElement).max), statSync(join(out, "data", FOLDER.final, "evidence/9001.json")).size);
   assert.equal(await bar.evaluate((one) => (one as HTMLProgressElement).value), 0);
+  assert.equal(await page.locator(".evidence").getByRole("status").innerText(), "Quellenzeilen werden geladen");
   release();
   await page.locator(FIRST_ROW).first().waitFor();
   assert.equal(await bar.count(), 0);
 });
 
 test("the focus is never lost in the source rows, and Escape closes them", async () => {
-  await open("/g/9002/", 1100);
-  const number = page.locator(".unexplained button.num");
+  await open("/g/9011/", 1100);
+  const number = page.locator(".numbers button.num").first();
   await number.press("Enter");
   await page.locator(FIRST_ROW).first().waitFor();
   const more = page.getByRole("button", { name: "Weitere Zeilen zeigen" });
@@ -100,6 +101,7 @@ test("the focus is never lost in the source rows, and Escape closes them", async
   await open("/g/9001/", 1100);
   await page.locator(".numbers button.num").first().press("Enter");
   await page.getByRole("alert").waitFor();
+  assert.equal(await page.locator(".evidence").getByRole("status").textContent(), "");
   await page.unroute(EVIDENCE);
   await page.getByRole("button", { name: "Nochmals laden" }).press("Enter");
   await page.locator(FIRST_ROW).first().waitFor();
@@ -131,7 +133,7 @@ test("forced colours keep the seam, the marks, the chosen day and the chosen sug
         const style = (selector: string, pseudo?: string) => getComputedStyle(document.querySelector(selector)!, pseudo);
         return {
           paper: style("html").backgroundColor,
-          seams: [".seamed", ".timetables", ".line-days"].map((selector) => style(selector, "::before").backgroundColor),
+          seams: [".seamed", ".timetables", ".row-days .pair"].map((selector) => style(selector, "::before").backgroundColor),
           marks: [style(".graphic .new .mark").stroke, style(".graphic .old .mark").stroke, style(".drawing text").fill],
           chosen: style(".switch :checked + span").borderBottomColor,
           others: style(".switch input:not(:checked) + span").borderBottomColor,
@@ -165,13 +167,13 @@ test("forced colours keep the seam, the marks, the chosen day and the chosen sug
 });
 
 test("text of 200 % neither scrolls sideways nor crosses the seam", async () => {
-  for (const path of ["/", "/g/9001/", "/g/9002/", "/g/9007/", "/so-funktioniert-es/"]) {
+  for (const path of ["/", "/g/9001/", "/g/9002/", "/g/9007/", "/g/9011/", "/so-funktioniert-es/"]) {
     await open(path);
     await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(wide <= 0, `${path} ist ${wide} px zu breit`);
     const crossing = await page.evaluate(() =>
-      [...document.querySelectorAll(".timetables, .day-drawing .pair, .minis .pair")]
+      [...document.querySelectorAll(".timetables, .day-drawing .pair, .minis .pair, .row-days .pair")]
         .filter((pair) => pair.getClientRects().length > 0)
         .flatMap((pair) => {
           const area = pair.getBoundingClientRect();
@@ -192,6 +194,41 @@ test("text of 200 % neither scrolls sideways nor crosses the seam", async () => 
     );
     assert.deepEqual(crossing, [], path);
   }
+});
+
+test("no word of the statement or of a stop breaks in the middle, at 100 % and at 200 %", async () => {
+  for (const bfs of [9001, 9007, 9009, 9011, 9012]) {
+    for (const size of ["100%", "200%"]) {
+      await open(`/g/${bfs}/`);
+      await page.evaluate((one) => (document.documentElement.style.fontSize = one), size);
+      const broken = await page.locator(".statement, .row-name .name").evaluateAll((all) =>
+        all
+          .filter((one) => one.getClientRects().length > 0)
+          .flatMap((one) => {
+            const texts = document.createTreeWalker(one, NodeFilter.SHOW_TEXT);
+            const words: string[] = [];
+            while (texts.nextNode()) {
+              const node = texts.currentNode as Text;
+              if (node.parentElement?.closest(".hidden")) continue;
+              for (const word of node.data.matchAll(/[^\s/-]+/g)) {
+                const range = document.createRange();
+                range.setStart(node, word.index);
+                range.setEnd(node, word.index + word[0].length);
+                if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) words.push(word[0]);
+              }
+            }
+            return words;
+          }),
+      );
+      assert.deepEqual(broken, [], `${bfs} bei ${size}`);
+    }
+  }
+});
+
+test("names of stops and places are 22 px high on a phone, numbers of lines 28 px", async () => {
+  await open("/g/9001/");
+  const sizes = (block: string) => page.locator(`${block} .list .name`).evaluateAll((all) => [...new Set(all.map((one) => getComputedStyle(one).fontSize))]);
+  assert.deepEqual([await sizes(".by-stop"), await sizes(".by-line"), await sizes(".destinations")], [["22px"], ["28px"], ["22px"]]);
 });
 
 test("the page keeps its place when the font arrives late", async () => {
@@ -238,10 +275,11 @@ test("no printed page is empty, wherever the drawing and the footer end", async 
 });
 
 test("a number in a row takes a tap of 24 by 32 px, also if it has one digit", async () => {
-  for (const bfs of [9001, 9007]) {
+  for (const bfs of [9001, 9007, 9011]) {
     await open(`/g/${bfs}/`);
+    await page.evaluate(() => document.querySelectorAll("details").forEach((group) => (group.open = true)));
     const small = await page.evaluate(() => {
-      const buttons = [...document.querySelectorAll<HTMLElement>(".line-value button.num, .numbers button.num")].filter((one) => one.getClientRects().length > 0);
+      const buttons = [...document.querySelectorAll<HTMLElement>(".row-value button.num, .numbers button.num")].filter((one) => one.getClientRects().length > 0);
       return buttons.flatMap((button) => {
         button.scrollIntoView({ block: "center" });
         const { left, width, top, height } = button.getBoundingClientRect();

@@ -20,6 +20,7 @@ import type {
   Reason,
   Side,
   StateValue,
+  StopDepartures,
 } from "../src/lib/types.ts";
 
 const NOTICE = "Unabhängiges Projekt, kein Angebot von Bund, Kanton oder Transportunternehmen.";
@@ -61,6 +62,15 @@ interface Plan {
   withoutTimes?: boolean;
   onFridays?: Record<Side, number>;
   numbers?: Record<Side, string[]>;
+  stops?: Stop[];
+  fromNight?: DeparturesFile["first_from_night"];
+}
+
+export interface Stop {
+  number: number | null;
+  name: string;
+  name_old?: string;
+  departures: Record<DayType, [number, number]>;
 }
 
 export function every(from: number, to: number, step: number): number[] {
@@ -97,15 +107,15 @@ function event(id: string, type: ChangeEvent["type"], times: { old?: number; new
   };
 }
 
-function destination(name: string, id: number, day: DayType, status: Destination["status"], confirmation: Confirmation, reason?: Reason): Destination {
+function destination(name: string, id: number, day: DayType, status: Destination["status"], [old, now]: [number, number], confirmation: Confirmation = "final", reason?: Reason): Destination {
   const total = DATES[day];
-  const served = (dates: number) => ({ dates_served: dates, dates_total: total });
+  const served = (trips: number) => ({ dates_served: trips > 0 ? total : 0, dates_total: total, trips: trips * total });
   const result = {
     place: { kind: "municipality", id: `bfs:${id}`, name },
     scope: "inside",
     day_type: day,
-    old: served(status === "gained" ? 0 : total),
-    new: served(status === "lost" ? 0 : total),
+    old: served(old),
+    new: served(now),
     status,
     confirmation,
     ...(reason ? { reason } : {}),
@@ -113,6 +123,14 @@ function destination(name: string, id: number, day: DayType, status: Destination
     evidence: `to:${id}:${day}`,
   };
   return result as unknown as Destination;
+}
+
+function everyDay(name: string, id: number, status: Destination["status"], trips: Record<DayType, [number, number]>): Destination[] {
+  return DAY_TYPES.map((day) => destination(name, id, day, status, trips[day]));
+}
+
+function pairs(weekday: [number, number], saturday: [number, number], sunday: [number, number]): Record<DayType, [number, number]> {
+  return { weekday, saturday, sunday };
 }
 
 function valueOf(metric: MetricName, times: Times, total: number): StateValue {
@@ -137,8 +155,43 @@ function changeOf(old: StateValue, now: StateValue): Change {
 const testwil = every(330, 1350, 25);
 const almost = every(360, 1200, 30);
 
+const NO_NIGHT = {
+  weekday: { old: false, new: false },
+  saturday: { old: false, new: false },
+  sunday: { old: false, new: false },
+};
 const FRIDAY_TRIP = 1195;
 const MAIN_LINE = "999";
+
+export const LONG_STOP = "Grosshalten, Unterried/Prüfpark (Testwil)";
+
+const STOPS: Stop[] = [
+  { number: 8500001, name: LONG_STOP, departures: pairs([30, 9], [10, 10], [5, 5]) },
+  { number: 8500002, name: "Grosshalten, Alte Post", departures: pairs([12, 0], [6, 0], [4, 0]) },
+  { number: 8500003, name: "Grosshalten, Kirche", departures: pairs([14, 8], [5, 9], [3, 3]) },
+  { number: 8500004, name: "Grosshalten, Schule", name_old: "Grosshalten, Schulhaus", departures: pairs([10, 6], [4, 4], [3, 3]) },
+  { number: 8500005, name: "Grosshalten, Mühle", departures: pairs([8, 5], [3, 3], [2, 2]) },
+  { number: null, name: "Grosshalten, Werkhof", departures: pairs([7, 5], [2, 2], [1, 1]) },
+  { number: 8500007, name: "Grosshalten, Bahnhof", departures: pairs([20, 40], [10, 10], [8, 8]) },
+  { number: 8500008, name: "Grosshalten, Neue Post", departures: pairs([0, 30], [0, 12], [0, 8]) },
+  { number: 8500009, name: "Grosshalten, Brunnen", departures: pairs([20, 20], [5, 5], [4, 4]) },
+];
+
+const FIVE_STOPS: Stop[] = ["Bahnhofstrasse", "Schaffhauserstrasse", "Post", "Kirche", "Linde"].map((name, position) => ({
+  number: 8500020 + position,
+  name: `Fünfhalten, ${name}`,
+  departures: pairs([20, 15 - position], [10, 10], [5, 5]),
+}));
+
+function stopsAt(stops: Stop[], day: DayType, side: Side): string[] {
+  return stops.flatMap((stop) => Array<string>(stop.departures[day][side === "old" ? 0 : 1]).fill(side === "old" ? (stop.name_old ?? stop.name) : stop.name));
+}
+
+function daysOf(stops: Stop[]): Days {
+  const times = (day: DayType, side: Side) => stopsAt(stops, day, side).map((_, position) => 360 + ((position * 7) % 900));
+  const pair = (day: DayType): [Times, Times] => [times(day, "old"), times(day, "new")];
+  return days(pair("weekday"), pair("saturday"), pair("sunday"));
+}
 
 const PLANS: Plan[] = [
   {
@@ -160,13 +213,15 @@ const PLANS: Plan[] = [
       event("name", "stop_renamed", {}, { line_id: "linie-998", stop_name: "Testwil, Dorfplatz" }),
     ],
     destinations: [
-      ...DAY_TYPES.map((day) => destination("Beispielstadt", 9900, day, "kept", "final")),
-      destination("Musterberg", 9901, "sunday", "lost", "final"),
-      destination("Neuheim am Test", 9902, "weekday", "gained", "final"),
-      destination("Offenbach am Test", 9903, "saturday", "not_comparable", "final", "differs_between_dates"),
+      ...everyDay("Beispielstadt", 9900, "kept", pairs([40, 18], [20, 20], [12, 15])),
+      ...everyDay("Musterberg", 9901, "lost", pairs([12, 0], [8, 0], [6, 0])),
+      destination("Neuheim am Test", 9902, "weekday", "gained", [0, 5]),
+      destination("Offenbach am Test", 9903, "saturday", "not_comparable", [4, 0], "final", "link_only_in_one_feed"),
+      ...everyDay("Gleichwil", 9904, "kept", pairs([10, 10], [8, 8], [6, 6])),
     ],
     unexplained: 1,
     numbers: { old: ["998", "999", "999"], new: ["N7", "999", "999"] },
+    fromNight: { weekday: { old: true, new: false }, saturday: { old: false, new: false }, sunday: { old: false, new: false } },
   },
   {
     bfs: 9001,
@@ -183,19 +238,21 @@ const PLANS: Plan[] = [
     folder: "final",
     headline: "changed",
     days: days([almost, [...almost.slice(0, -1), 1215]], [almost, almost], [almost, almost]),
-    lines: [line("999", "complete")],
+    lines: [line("999", "complete"), line("7", "complete")],
     confirmation: "final",
     changes: [event("spaeter", "trip_shifted", { old: 1200, new: 1215 })],
     unexplained: 1200,
+    numbers: { old: ["999", "7"], new: ["999", "7"] },
   },
   {
     bfs: 9002,
     folder: "draft",
     headline: "not_comparable",
     days: days([almost, almost.slice(0, 12)], [almost, almost], [almost, almost]),
-    lines: [line("999", "trips_may_be_missing")],
+    lines: [line("999", "trips_may_be_missing"), line("7", "absent_unexplained")],
     confirmation: "not_confirmed",
     reason: "trips_may_be_missing",
+    numbers: { old: ["999", "7"], new: ["999"] },
   },
   {
     bfs: 9003,
@@ -236,6 +293,10 @@ const PLANS: Plan[] = [
     confirmation: "not_confirmed",
     reason: "trips_may_be_missing",
     numbers: { old: ["998", "999"], new: ["999", "5"] },
+    destinations: [
+      destination("Musterberg", 9901, "weekday", "not_comparable", [30, 10], "not_confirmed", "trips_may_be_missing"),
+      destination("Beispielstadt", 9900, "weekday", "not_comparable", [20, 25], "not_confirmed", "trips_may_be_missing"),
+    ],
   },
   {
     bfs: 9008,
@@ -266,6 +327,28 @@ const PLANS: Plan[] = [
     confirmation: "final",
     onFridays: { old: 48, new: 53 },
   },
+  {
+    bfs: 9011,
+    folder: "final",
+    headline: "changed",
+    days: daysOf(STOPS),
+    lines: [line("1", "complete"), line("2", "complete"), line("3", "complete")],
+    confirmation: "final",
+    unexplained: 3,
+    numbers: { old: ["1", "2"], new: ["1", "2", "3"] },
+    stops: STOPS,
+  },
+  {
+    bfs: 9012,
+    folder: "final",
+    headline: "changed",
+    days: daysOf(FIVE_STOPS),
+    lines: [line("1", "complete")],
+    confirmation: "final",
+    unexplained: 3,
+    numbers: { old: ["1"], new: ["1"] },
+    stops: FIVE_STOPS,
+  },
 ];
 
 export const PLACES: IndexFile["municipalities"] = (
@@ -288,6 +371,8 @@ export const PLACES: IndexFile["municipalities"] = (
     [9008, "Zeitlosen", "AG", []],
     [9009, "Rätselwil", "ZH", []],
     [9010, "Freitagen", "TG", []],
+    [9011, "Grosshalten", "TG", []],
+    [9012, "Fünfhalten", "TG", []],
   ] as [number, string, Canton, IndexFile["municipalities"][number]["former"]][]
 ).map(([bfs_nr, name, canton, former]) => ({ bfs_nr, name, canton, former }));
 
@@ -310,18 +395,21 @@ function documents(plan: Plan): Documents {
     ...(draft ? { new_draft_usage: USAGE } : {}),
   } as MunicipalityFile["timetables"];
 
+  const POST = `${place.name}, Post`;
+  const stopNames = (day: DayType, side: Side) => (plan.stops ? stopsAt(plan.stops, day, side) : []);
   const evidence: EvidenceFile["evidence"] = {};
   const rows: EvidenceFile["rows"] = [];
   const nameAt = (side: Side, position: number) => plan.numbers?.[side][position % plan.numbers[side].length] ?? MAIN_LINE;
-  const cite = (key: string, side: Side, times: number[], day: DayType, dates = DATES[day], name = (_: number) => MAIN_LINE) => {
+  const cite = (key: string, side: Side, times: number[], day: DayType, dates = DATES[day], name = (_: number) => MAIN_LINE, stop = (_: number) => POST) => {
     const entry = (evidence[key] ??= { old: [], new: [] });
     for (const [position, minute] of times.entries()) {
       entry[side].push(rows.length);
-      rows.push([side === "old" ? 0 : 1, `stop_times.txt:erfunden=${rows.length}`, name(position), `${place.name}, Post`, minute * 60, dates]);
+      rows.push([side === "old" ? 0 : 1, `stop_times.txt:erfunden=${rows.length}`, name(position), stop(position), minute * 60, dates]);
     }
   };
 
   const by_name: NamedDepartures[] = [];
+  const by_stop: StopDepartures[] = [];
   const metrics: Metric[] = [];
   const day_types = {} as DeparturesFile["day_types"];
   if (plan.days) {
@@ -355,6 +443,11 @@ function documents(plan: Plan): Documents {
           new: { value: total.new, dates_total: DATES[day] },
         });
       }
+      const amount = (side: Side) => (Array.isArray(pair[side]) ? pair[side].length * DATES[day] : 0) + (friday?.[side] ?? 0);
+      for (const stop of plan.stops ?? [{ number: 8500000, name: POST, departures: null }]) {
+        const total = (side: Side) => ({ value: stop.departures ? stop.departures[day][side === "old" ? 0 : 1] * DATES[day] : amount(side), dates_total: DATES[day] });
+        by_stop.push({ stop_number: stop.number, name: stop.name, ...("name_old" in stop && stop.name_old ? { name_old: stop.name_old } : {}), day_type: day, old: total("old"), new: total("new") });
+      }
       const names: MetricName[] = plan.withoutTimes ? ["stop_departures"] : ["stop_departures", "first_departure", "last_departure"];
       for (const name of names) {
         const key = `${name}:${day}`;
@@ -369,7 +462,7 @@ function documents(plan: Plan): Documents {
         for (const side of ["old", "new"] as const) {
           const times = pair[side];
           if (!Array.isArray(times)) continue;
-          cite(key, side, name === "stop_departures" ? times : [name === "first_departure" ? Math.min(...times) : Math.max(...times)], day, DATES[day], name === "stop_departures" ? (position) => nameAt(side, position) : undefined);
+          cite(key, side, name === "stop_departures" ? times : [name === "first_departure" ? Math.min(...times) : Math.max(...times)], day, DATES[day], name === "stop_departures" ? (position) => nameAt(side, position) : undefined, name === "stop_departures" ? (position) => stopNames(day, side)[position] ?? POST : undefined);
         }
         if (!evidence[key]) cite(key, "old", [720], day);
         metrics.push({
@@ -392,7 +485,9 @@ function documents(plan: Plan): Documents {
     if (entry.old_time_s !== undefined || entry.new_time_s === undefined) cite(entry.evidence, "old", [(entry.old_time_s ?? 43200) / 60], entry.day_type);
     if (entry.new_time_s !== undefined) cite(entry.evidence, "new", [entry.new_time_s / 60], entry.day_type);
   }
-  for (const entry of plan.destinations ?? []) cite(entry.evidence, "old", [720], entry.day_type);
+  for (const entry of plan.destinations ?? []) {
+    for (const side of ["old", "new"] as const) if (entry[side]?.trips) cite(entry.evidence, side, [720], entry.day_type);
+  }
   if (plan.unexplained) cite("unexplained", "old", every(300, 300 + plan.unexplained - 1, 1), "weekday");
 
   const evidence_file = `data/${comparison_id}/evidence/${plan.bfs}.json`;
@@ -425,7 +520,7 @@ function documents(plan: Plan): Documents {
     } as EvidenceFile,
     departures:
       plan.days && plan.list !== false
-        ? { comparison_id, bfs_nr: plan.bfs, file_hash: { old: HASH.old, new: timetables.new.file_hash }, day_types, by_name }
+        ? { comparison_id, bfs_nr: plan.bfs, file_hash: { old: HASH.old, new: timetables.new.file_hash }, day_types, by_name, by_stop, first_from_night: plan.fromNight ?? NO_NIGHT }
         : null,
   };
 }

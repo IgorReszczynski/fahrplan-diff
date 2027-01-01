@@ -1,7 +1,7 @@
 import { DAY_TYPES } from "./labels.ts";
 import type { Comparison } from "./load.ts";
 import { minuteOf, shownPerDay } from "./format.ts";
-import { departuresOf } from "./statement.ts";
+import { departuresOf } from "./metrics.ts";
 import type { DayType, DepartureList, DeparturesFile, Metric, MetricName, MunicipalityFile, Side } from "./types.ts";
 
 export const SHAPE = {

@@ -7,14 +7,16 @@ import Destinations from "../../components/Destinations.astro";
 import Graphic from "../../components/Graphic.astro";
 import LookBack from "../../components/LookBack.astro";
 import Numbers from "../../components/Numbers.astro";
+import Statement from "../../components/Statement.astro";
 import { numbersSentence } from "../../lib/by-line.ts";
-import { destinationsSentence } from "../../lib/changes.ts";
+import { connectionsSentence } from "../../lib/connections.ts";
 import { longFigures, scaleOf } from "../../lib/drawing.ts";
 import { date, number } from "../../lib/format.ts";
 import { CANTON } from "../../lib/labels.ts";
 import type { Municipality } from "../../lib/load.ts";
 import { site } from "../../lib/site.ts";
-import { isDraft, mainStatement } from "../../lib/statement.ts";
+import { isDraft } from "../../lib/metrics.ts";
+import { mainStatement } from "../../lib/statement.ts";
 
 export const getStaticPaths = (() =>
   site.municipalities.map((municipality) => ({ params: { bfs: String(municipality.entry.bfs_nr) }, props: { municipality } }))) satisfies GetStaticPaths;
@@ -27,8 +29,8 @@ const { lead, draft } = Astro.props.municipality;
 const { file } = lead;
 const { name, canton } = file.municipality;
 const { old, new: now } = file.timetables;
-const statement = mainStatement(file);
-const more = [lead.departures ? numbersSentence(file, lead.departures) : "", destinationsSentence(file)].filter(Boolean).join(" ");
+const statement = mainStatement(file, lead.departures);
+const more = [lead.departures ? numbersSentence(file, lead.departures) : "", connectionsSentence(file)].filter(Boolean).join(" ");
 const comparisons = draft ? [lead, draft] : [lead];
 const scale = scaleOf(comparisons);
 const open = isDraft(file);
@@ -56,18 +58,18 @@ const hasStop = file.headline !== "no_stop";
     </div>
   </header>
   <div class="main-statement">
-    <h2 class="statement">{statement.headline}</h2>
+    <Statement text={statement.headline} />
     {statement.sentence && <p class="sentence">{statement.sentence}</p>}
-    {more && <p class="sentence">{more}</p>}
   </div>
   {
     hasStop && (
       <Fragment>
         <Graphic comparison={lead} scale={scale} longFigures={longFigures([lead], number)} />
+        {more && <p class="sentence more">{more}</p>}
         {!open && <Changes comparison={lead} />}
         <div class="two">
           {draft && <LookBack draft={draft} final={lead} scale={scale} />}
-          <Coverage file={file} />
+          <Coverage comparison={lead} />
         </div>
         {open && <Changes comparison={lead} />}
         <Numbers comparison={lead} />

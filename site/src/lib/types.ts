@@ -86,9 +86,17 @@ export interface Line {
   coverage: { status: CoverageStatus; confirmation?: { by: string; on: string }; evidence: string } | null;
 }
 
+export interface Trips {
+  dates_served: number;
+  dates_total: number;
+  trips: number;
+}
+
 export interface Destination {
   place: Place;
   day_type: DayType;
+  old: Trips | null;
+  new: Trips | null;
   status: "gained" | "lost" | "kept" | "not_comparable";
   confirmation: Confirmation;
   reason?: Reason;
@@ -187,13 +195,27 @@ export interface DepartureList {
   departures: [number, number][];
 }
 
+export interface Total {
+  value: number;
+  dates_total: number;
+}
+
 export interface NamedDepartures {
   operator: string;
   name: string;
   day_type: DayType;
   mode: string;
-  old: { value: number; dates_total: number };
-  new: { value: number; dates_total: number };
+  old: Total;
+  new: Total;
+}
+
+export interface StopDepartures {
+  stop_number: number | null;
+  name: string;
+  name_old?: string;
+  day_type: DayType;
+  old: Total;
+  new: Total;
 }
 
 export interface DeparturesFile {
@@ -202,6 +224,8 @@ export interface DeparturesFile {
   file_hash: { old: string; new: string };
   day_types: Record<DayType, Record<Side, DepartureList | null>>;
   by_name: NamedDepartures[];
+  by_stop: StopDepartures[];
+  first_from_night: Record<DayType, Record<Side, boolean>>;
 }
 
 export type Canton =

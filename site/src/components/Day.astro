@@ -3,7 +3,7 @@ import { draw, metricOf, stateOf, type Scale } from "../lib/drawing.ts";
 import { clock, number, shownPerDay } from "../lib/format.ts";
 import type { Comparison } from "../lib/load.ts";
 import type { DayType, Side } from "../lib/types.ts";
-import { NOT_CONFIRMED, NO_SERVICE, UNKNOWN, sourceLabel, spoken } from "../lib/view.ts";
+import { NOT_CONFIRMED, NO_SERVICE, UNKNOWN, fromNight, sourceLabel, spoken } from "../lib/view.ts";
 import Num from "./Num.astro";
 import Svg from "./Svg.astro";
 
@@ -14,7 +14,7 @@ interface Props {
 }
 
 const { comparison, dayType, scale } = Astro.props;
-const { file, evidence } = comparison;
+const { file, evidence, departures } = comparison;
 const total = metricOf(file, "stop_departures", dayType);
 if (!total) throw new Error(`${file.municipality.name}: stop_departures fehlt für ${dayType}`);
 const shown = shownPerDay(total.old, total.new);
@@ -24,7 +24,9 @@ const time = (name: "first_departure" | "last_departure", side: Side) => {
   const metric = metricOf(file, name, dayType);
   const value = metric?.[side];
   if (!metric || value?.state !== "value" || shown[side] === null) return null;
-  return { ...clock(value.value), key: metric.evidence };
+  const { time: at, note } = clock(value.value);
+  const night = name === "first_departure" ? fromNight(departures, dayType, side) : null;
+  return { time: at, note: [note, night].filter(Boolean).join(" ") };
 };
 const halves = (["old", "new"] as const).map((side) => ({
   side,
@@ -68,7 +70,7 @@ const timesMissing = halves.some(({ value, first, last }) => value !== null && (
     ))
   }
 </div>
-<Svg drawing={drawing} size="main" label={spoken(file, dayType)} />
+<Svg drawing={drawing} size="main" label={spoken(file, dayType, departures)} />
 <div class="pair below">
   {
     halves.map(({ side, last }) => (

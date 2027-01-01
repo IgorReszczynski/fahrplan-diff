@@ -1,0 +1,66 @@
+---
+import { DAY_NAME } from "../lib/labels.ts";
+import type { Comparison } from "../lib/load.ts";
+import { lengthStep } from "../lib/longest.ts";
+import { leadDay, turnsRound, type ListRow } from "../lib/rows.ts";
+import { NOT_CONFIRMED } from "../lib/view.ts";
+import Breakable from "./Breakable.astro";
+import RowDays from "./RowDays.astro";
+
+interface Props {
+  comparison: Comparison;
+  rows: ListRow[];
+  open: boolean;
+  years?: boolean;
+}
+
+const { comparison, rows, open, years = true } = Astro.props;
+const { old, new: now } = comparison.file.timetables;
+const entries = rows.map((row) => {
+  const lead = leadDay(row);
+  return { row, lead, others: row.days.filter((day) => day !== lead), all: turnsRound(row) };
+});
+---
+
+{
+  years && (
+    <div class="pair row-years" aria-hidden="true">
+      <p class="half old">{old.timetable_year}</p>
+      <p class="half new">
+        {now.timetable_year}
+        {open && <span class="note">Entwurf, {NOT_CONFIRMED}</span>}
+      </p>
+    </div>
+  )
+}
+<ul class="row-list">
+  {
+    entries.map(({ row, lead, others, all }) => (
+      <li data-host>
+        <div class="row-name">
+          <p class:list={["name", lengthStep(row.name), row.line !== undefined && "line"]}>
+            {row.line !== undefined && <span class="hidden">Linie </span>}
+            <Breakable text={row.name} />
+          </p>
+          {row.notes.map((note) => (
+            <p class="small">{note}</p>
+          ))}
+          {row.state && <p class="row-state">{row.state}</p>}
+        </div>
+        <div class="row-days">
+          <RowDays comparison={comparison} row={row} day={lead} open={open} />
+          {all ? (
+            others.map((day) => <RowDays comparison={comparison} row={row} day={day} open={open} />)
+          ) : (
+            <details class="other-days">
+              <summary>{others.map(({ dayType }) => DAY_NAME[dayType]).join(" und ")}</summary>
+              {others.map((day) => (
+                <RowDays comparison={comparison} row={row} day={day} open={open} />
+              ))}
+            </details>
+          )}
+        </div>
+      </li>
+    ))
+  }
+</ul>

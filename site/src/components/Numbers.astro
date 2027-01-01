@@ -2,7 +2,7 @@
 import { fileSize } from "../lib/format.ts";
 import { DAY_NAME, DAY_TYPES, HOLIDAYS, reasonText } from "../lib/labels.ts";
 import type { Comparison } from "../lib/load.ts";
-import { isDraft } from "../lib/statement.ts";
+import { isDraft } from "../lib/metrics.ts";
 import { numberRow, sharedReason } from "../lib/view.ts";
 import Num from "./Num.astro";
 
@@ -10,7 +10,7 @@ interface Props {
   comparison: Comparison;
 }
 
-const { file, evidence } = Astro.props.comparison;
+const { file, evidence, departures } = Astro.props.comparison;
 const { old, new: now } = file.timetables;
 const sameReason = sharedReason(file, file.metrics);
 const groups = DAY_TYPES.map((dayType) => ({ dayType, rows: file.metrics.filter((row) => row.day_type === dayType) })).filter(({ rows }) => rows.length > 0);
@@ -35,7 +35,7 @@ const groups = DAY_TYPES.map((dayType) => ({ dayType, rows: file.metrics.filter(
             <th role="rowheader" scope="rowgroup" colspan="4">{DAY_NAME[dayType]}</th>
           </tr>
           {rows.map((metric) => {
-            const row = numberRow(file, metric);
+            const row = numberRow(file, metric, departures);
             return (
               <tr role="row" data-host>
                 <th role="rowheader" scope="row">{row.name}</th>
@@ -47,7 +47,10 @@ const groups = DAY_TYPES.map((dayType) => ({ dayType, rows: file.metrics.filter(
                       row[side].text
                     )}
                     {row[side].notes.map((note) => (
-                      <span class="note">{note}</span>
+                      <Fragment>
+                        {" "}
+                        <span class="note">{note}</span>
+                      </Fragment>
                     ))}
                   </td>
                 ))}

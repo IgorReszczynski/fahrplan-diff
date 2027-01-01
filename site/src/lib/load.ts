@@ -6,9 +6,10 @@ import evidenceSchema from "../../../contracts/publish/evidence.schema.json" wit
 import indexSchema from "../../../contracts/publish/municipality-index.schema.json" with { type: "json" };
 import municipalitySchema from "../../../contracts/publish/municipality.schema.json" with { type: "json" };
 import departuresSchema from "../schema/departures.schema.json" with { type: "json" };
+import { stopKey } from "./by-stop.ts";
 import { DAY_TYPES } from "./labels.ts";
-import { departuresOf } from "./statement.ts";
-import type { DeparturesFile, EvidenceFile, Feed, IndexFile, MunicipalityFile, Side } from "./types.ts";
+import { departuresOf } from "./metrics.ts";
+import type { DeparturesFile, EvidenceFile, Feed, IndexFile, Metric, MunicipalityFile, Side, Total } from "./types.ts";
 
 export class DataError extends Error {
   override name = "DataError";
@@ -79,26 +80,60 @@ function sums(rows: [string, number][]): Map<string, number> {
   return totals;
 }
 
+function checkSums(path: string, list: string, metric: Metric, rows: Record<Side, Total>[]): void {
+  for (const side of SIDES) {
+    const value = metric[side];
+    if (value.state === "unknown") continue;
+    const total = rows.reduce((sum, row) => sum + row[side].value, 0);
+    const expected = value.state === "value" ? value.value : 0;
+    demand(total === expected, path, `${list}, ${metric.day_type}, ${side}: zusammen ${total} Abfahrten, die Gemeindedatei nennt ${expected}`);
+    demand(rows.every((row) => row[side].dates_total === value.dates_total), path, `${list}, ${metric.day_type}, ${side}: andere Zahl von Tagen als in der Gemeindedatei`);
+  }
+}
+
+function checkCited(path: string, list: string, kind: string, metric: Metric, side: Side, document: EvidenceFile, column: 2 | 3, rows: [string, number][]): void {
+  if (metric[side].state !== "value") return;
+  const cited = sums((document.evidence[metric.evidence]?.[side] ?? []).flatMap((position) => {
+    const row = document.rows[position];
+    return row ? [[row[column] ?? "", row[5] ?? 0] as [string, number]] : [];
+  }));
+  for (const [name, dates] of sums(rows)) {
+    demand((cited.get(name) ?? 0) === dates, path, `${kind} ${name}, ${metric.day_type}, ${side}: die Belege nennen ${cited.get(name) ?? 0} Abfahrten, ${list} nennt ${dates}`);
+  }
+}
+
+function checkStops(path: string, file: MunicipalityFile, departures: DeparturesFile, document: EvidenceFile): void {
+  for (const [key, rows] of Map.groupBy(departures.by_stop, stopKey)) {
+    demand(rows.length === DAY_TYPES.length && new Set(rows.map((row) => row.day_type)).size === DAY_TYPES.length, path, `by_stop: Haltestelle ${key} hat nicht genau eine Zeile pro Tagesart`);
+    demand(new Set(rows.map((row) => JSON.stringify([row.name, row.name_old]))).size === 1, path, `by_stop: Haltestelle ${key} hat zwei Namen`);
+  }
+  for (const metric of departuresOf(file)) {
+    const rows = departures.by_stop.filter((row) => row.day_type === metric.day_type);
+    checkSums(path, "by_stop", metric, rows);
+    checkCited(path, "by_stop", "Haltestelle", metric, "old", document, 3, rows.map((row) => [row.name_old ?? row.name, row.old.value]));
+    checkCited(path, "by_stop", "Haltestelle", metric, "new", document, 3, rows.map((row) => [row.name, row.new.value]));
+  }
+}
+
+function checkConnections(path: string, file: MunicipalityFile, document: EvidenceFile): void {
+  for (const { place, day_type, evidence, ...sides } of file.direct_destinations) {
+    for (const side of SIDES) {
+      const value = sides[side];
+      if (!value) continue;
+      const name = `${place.name}, ${day_type}, ${side}`;
+      demand(value.trips >= value.dates_served && (value.trips > 0) === (value.dates_served > 0), path, `${name}: ${value.trips} direkte Fahrten an ${value.dates_served} Tagen`);
+      demand(value.trips === 0 || (document.evidence[evidence]?.[side].length ?? 0) > 0, path, `${name}: direkte Fahrten ohne Beleg`);
+    }
+  }
+}
+
 function checkNames(path: string, file: MunicipalityFile, departures: DeparturesFile, document: EvidenceFile): void {
   for (const metric of departuresOf(file)) {
     const rows = departures.by_name.filter((row) => row.day_type === metric.day_type);
     const keys = new Set(rows.map(({ operator, name, mode }) => JSON.stringify([operator, name, mode])));
     demand(keys.size === rows.length, path, `by_name nennt eine Linie zweimal, ${metric.day_type}`);
-    for (const side of SIDES) {
-      const value = metric[side];
-      if (value.state === "unknown") continue;
-      const total = rows.reduce((sum, row) => sum + row[side].value, 0);
-      const expected = value.state === "value" ? value.value : 0;
-      demand(total === expected, path, `by_name, ${metric.day_type}, ${side}: zusammen ${total} Abfahrten, die Gemeindedatei nennt ${expected}`);
-      demand(rows.every((row) => row[side].dates_total === value.dates_total), path, `by_name, ${metric.day_type}, ${side}: andere Zahl von Tagen als in der Gemeindedatei`);
-      const cited = sums((document.evidence[metric.evidence]?.[side] ?? []).flatMap((position) => {
-        const row = document.rows[position];
-        return row ? [[row[2] ?? "", row[5] ?? 0] as [string, number]] : [];
-      }));
-      for (const [name, dates] of sums(rows.map((row) => [row.name, row[side].value]))) {
-        demand((cited.get(name) ?? 0) === dates, path, `Linie ${name}, ${metric.day_type}, ${side}: die Belege nennen ${cited.get(name) ?? 0} Abfahrten, by_name nennt ${dates}`);
-      }
-    }
+    checkSums(path, "by_name", metric, rows);
+    for (const side of SIDES) checkCited(path, "by_name", "Linie", metric, side, document, 2, rows.map((row) => [row.name, row[side].value]));
   }
 }
 
@@ -126,7 +161,11 @@ function loadEvidence(folder: string, file: MunicipalityFile, departures: Depart
     }
   }
   demand(document.rows.every((row) => row[0] < document.files.length), path, "eine Zeile nennt eine Datei, die es nicht gibt");
-  if (departures) checkNames(path, file, departures, document);
+  checkConnections(path, file, document);
+  if (departures) {
+    checkNames(path, file, departures, document);
+    checkStops(path, file, departures, document);
+  }
   return { path, url: `/${file.evidence_file}`, bytes: statSync(path).size, files: document.files };
 }
 

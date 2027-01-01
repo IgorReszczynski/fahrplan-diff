@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { goneAndNew, namedLines, numbersSentence, splitByDifference } from "../src/lib/by-line.ts";
-import { destinationsSentence } from "../src/lib/changes.ts";
+import { goneAndNew, lineRows, numbersSentence } from "../src/lib/by-line.ts";
 import { lineNumber } from "../src/lib/format.ts";
+import { splitRows } from "../src/lib/rows.ts";
 import type { DayType, DeparturesFile, MunicipalityFile, NamedDepartures } from "../src/lib/types.ts";
 import { FOLDER, inventedFiles } from "./invented.ts";
 
@@ -16,21 +16,22 @@ function row(name: string, old: number, now: number, day_type: DayType = "weekda
 const list = (...by_name: NamedDepartures[]) => ({ by_name }) as unknown as DeparturesFile;
 
 test("a line differs from one departure a day on any day type, by the shown values", () => {
-  const { differing, others } = splitByDifference(
-    namedLines(page(`${FOLDER.final}/9001.json`), list(row("1", 20, 20.94), row("2", 20, 21), row("3", 20, 20), row("3", 8, 3, "sunday"), row("4", 481.4, 480.6), row("5", 0, 0.5))),
+  const { fewer, more, others } = splitRows(
+    lineRows(page(`${FOLDER.final}/9001.json`), list(row("1", 20, 20.94), row("2", 20, 21), row("3", 20, 20), row("3", 8, 3, "sunday"), row("4", 481.4, 480.6), row("5", 0, 0.5))),
   );
-  assert.deepEqual(differing.map(({ name }) => name), ["3", "2"]);
+  assert.deepEqual(fewer.map(({ name }) => name), ["3"]);
+  assert.deepEqual(more.map(({ name }) => name), ["2"]);
   assert.deepEqual(others.map(({ name }) => name), ["1", "4", "5"]);
 });
 
 test("a number that only one timetable has is rounded like a pair", () => {
-  assert.deepEqual(namedLines(page(`${FOLDER.final}/9001.json`), list(row("10", 2893.1, 0), row("7", 20.4, 0))).map(({ days }) => days[0]?.old), [20.4, 2893]);
+  assert.deepEqual(lineRows(page(`${FOLDER.final}/9001.json`), list(row("10", 2893.1, 0), row("7", 20.4, 0))).map(({ days }) => days[0]?.old), [20.4, 2893]);
 });
 
 test("a line that runs once a year is not shown as no service", () => {
   const rare = row("S", 0, 0.004);
   assert.deepEqual([rare.old.value, rare.new.value], [0, 1]);
-  const [day] = namedLines(page(`${FOLDER.final}/9001.json`), list(rare))[0]?.days ?? [];
+  const [day] = lineRows(page(`${FOLDER.final}/9001.json`), list(rare))[0]?.days ?? [];
   assert.ok(day?.new);
   assert.equal(day.old, 0);
   assert.equal(lineNumber(day.new), "unter 0.1");
@@ -53,39 +54,20 @@ test("the amount of a gone number adds up its operators and is rounded like the 
   );
 });
 
-test("lost and new direct connections are counted only if they hold on every day type, and never in a draft", () => {
-  const file = page(`${FOLDER.final}/9001.json`);
-  const place = (id: string, status: string, days: DayType[]) => days.map((day_type) => ({ place: { id, name: id }, status, day_type, evidence: "e" }));
-  const all: DayType[] = ["weekday", "saturday", "sunday"];
-  const says = (...rows: ReturnType<typeof place>[]) => destinationsSentence({ ...file, direct_destinations: rows.flat() } as unknown as MunicipalityFile);
-  assert.equal(says(place("A", "lost", all), place("B", "lost", all), place("C", "lost", ["weekday"])), "2 Gemeinden sind nicht mehr ohne Umsteigen erreichbar.");
-  assert.equal(says(place("A", "lost", all), place("B", "gained", all)), "1 Gemeinde ist nicht mehr ohne Umsteigen erreichbar. 1 Gemeinde ist neu ohne Umsteigen erreichbar.");
-  assert.equal(says(place("A", "not_comparable", all), place("B", "kept", all)), "");
-  const draft = { ...page(`${FOLDER.open}/9007.json`), direct_destinations: place("A", "lost", all) } as unknown as MunicipalityFile;
-  assert.equal(destinationsSentence(draft), "");
-});
-
 test("a number that changes its operator is neither gone nor new", () => {
   const file = page(`${FOLDER.final}/9001.json`);
   assert.equal(numbersSentence(file, list(row("12", 30, 0), row("12", 0, 30, "weekday", "Anderer Testbus"))), "");
 });
 
 const FINAL = page(`${FOLDER.final}/9001.json`);
-const operators = (...rows: NamedDepartures[]) => namedLines(FINAL, list(...rows)).map(({ operator }) => operator);
+const operators = (...rows: NamedDepartures[]) => lineRows(FINAL, list(...rows)).map(({ notes }) => notes[0]);
 
 test("a number that passes from one operator to another has one row with both", () => {
   const rows = [row("12", 30, 0), row("12", 0, 28, "weekday", "Neubus"), row("12", 0, 0, "saturday"), row("12", 0, 9, "saturday", "Neubus"), row("12", 0, 0, "sunday", "Altbus")];
-  assert.deepEqual(namedLines(FINAL, list(...rows)), [
-    {
-      name: "12",
-      operator: "Testbus, neu Neubus",
-      days: [
-        { dayType: "weekday", old: 30, new: 28 },
-        { dayType: "saturday", old: 0, new: 9 },
-      ],
-      largest: 9,
-    },
-  ]);
+  assert.deepEqual(
+    lineRows(FINAL, list(...rows)).map(({ name, notes, days }) => [name, notes, days.map((day) => [day.old, day.new])]),
+    [["12", ["Testbus, neu Neubus"], [[30, 28], [0, 9], [0, 0]]]],
+  );
 });
 
 test("the rows of a number stay apart with a third operator, another mode, or one operator in both years", () => {
@@ -96,10 +78,9 @@ test("the rows of a number stay apart with a third operator, another mode, or on
   assert.deepEqual(operators(row("12", 30, 0), row("12", 8, 0, "weekday", "Neubus")), ["Neubus", "Testbus"]);
 });
 
-test("a number without a departure on any day of both years has no row, and an empty day is left out", () => {
+test("a number without a departure on any day of both years has no row", () => {
   const rows = [row("N1", 0, 0), row("N1", 0, 0, "saturday"), row("N1", 0, 0, "sunday"), row("7", 0, 0), row("7", 0, 3, "sunday")];
-  const lines = namedLines(FINAL, list(...rows)).map(({ name, days }) => [name, days.map(({ dayType }) => dayType)]);
-  assert.deepEqual(lines, [["7", ["sunday"]]]);
+  assert.deepEqual(lineRows(FINAL, list(...rows)).map(({ name }) => name), ["7"]);
 });
 
 test("a number that is missing in the data is not called gone", () => {
@@ -116,6 +97,8 @@ test("an open draft only says what is not in it", () => {
 test("a day nobody knows is no difference, and nothing is called gone because of it", () => {
   const file = page(`${FOLDER.final}/9004.json`);
   const departures = { by_name: [row("7", 30, 0, "saturday")] } as unknown as DeparturesFile;
-  assert.deepEqual(namedLines(file, departures), [{ name: "7", operator: "Testbus", days: [{ dayType: "saturday", old: 30, new: null }], largest: 0 }]);
+  const rows = lineRows(file, departures);
+  assert.deepEqual(rows.map(({ days }) => days.map((day) => [day.old, day.new])), [[[0, 0], [30, null], [0, null]]]);
+  assert.equal(splitRows(rows).others.length, 1);
   assert.equal(numbersSentence(file, departures), "");
 });

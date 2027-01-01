@@ -3,7 +3,7 @@
   "$id": "urn:fahrplan-diff:site:departures:1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["comparison_id", "bfs_nr", "file_hash", "day_types", "by_name"],
+  "required": ["comparison_id", "bfs_nr", "file_hash", "day_types", "by_name", "by_stop", "first_from_night"],
   "properties": {
     "comparison_id": {"type": "string", "minLength": 1},
     "bfs_nr": {"$ref": "urn:fahrplan-diff:publish:common:1#/$defs/bfs_nr"},
@@ -41,6 +41,32 @@
           "new": {"$ref": "#/$defs/total"}
         }
       }
+    },
+    "by_stop": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stop_number", "name", "day_type", "old", "new"],
+        "properties": {
+          "stop_number": {"type": ["integer", "null"], "minimum": 1},
+          "name": {"type": "string", "minLength": 1},
+          "name_old": {"type": "string", "minLength": 1},
+          "day_type": {"enum": ["weekday", "saturday", "sunday"]},
+          "old": {"$ref": "#/$defs/total"},
+          "new": {"$ref": "#/$defs/total"}
+        }
+      }
+    },
+    "first_from_night": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weekday", "saturday", "sunday"],
+      "properties": {
+        "weekday": {"$ref": "#/$defs/from_night"},
+        "saturday": {"$ref": "#/$defs/from_night"},
+        "sunday": {"$ref": "#/$defs/from_night"}
+      }
     }
   },
   "$defs": {
@@ -49,6 +75,12 @@
       "additionalProperties": false,
       "required": ["value", "dates_total"],
       "properties": {"value": {"type": "integer", "minimum": 0}, "dates_total": {"type": "integer", "minimum": 1}}
+    },
+    "from_night": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "new"],
+      "properties": {"old": {"type": "boolean"}, "new": {"type": "boolean"}}
     },
     "sides": {
       "type": "object",

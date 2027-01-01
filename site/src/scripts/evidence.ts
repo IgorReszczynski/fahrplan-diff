@@ -82,6 +82,7 @@ function rowsFor(file: EvidenceFile, button: HTMLElement): { side: Side; row: Ev
   const keys = JSON.parse(button.dataset["keys"] ?? "[]") as string[];
   const only = button.dataset["side"];
   const line = button.dataset["line"];
+  const stop = button.dataset["stop"];
   return keys.flatMap((key) => {
     const entry = file.evidence[key];
     if (!entry) throw new Error(`Beleg fehlt: ${key}`);
@@ -94,7 +95,7 @@ function rowsFor(file: EvidenceFile, button: HTMLElement): { side: Side; row: Ev
           return { side, row };
         }),
       )
-      .filter(({ row }) => line === undefined || row[2] === line);
+      .filter(({ row }) => (line === undefined || row[2] === line) && (stop === undefined || row[3] === stop));
   });
 }
 
@@ -163,6 +164,7 @@ async function fill(panel: Panel): Promise<void> {
   bar.max = Number(button.dataset["bytes"]);
   bar.value = download.received;
   bar.setAttribute("aria-label", "Quellenzeilen");
+  count.textContent = "Quellenzeilen werden geladen";
   body.replaceChildren(bar);
   button.setAttribute("aria-busy", "true");
   try {
@@ -171,6 +173,7 @@ async function fill(panel: Panel): Promise<void> {
   } catch (error) {
     console.error(error);
     if (current !== panel) return;
+    count.textContent = "";
     const problem = element("div");
     problem.setAttribute("role", "alert");
     problem.append(element("strong", "Die Quellenzeilen konnten nicht geladen werden"), element("p", "Die Zahl ist davon nicht betroffen."));
