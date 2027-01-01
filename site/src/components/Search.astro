@@ -1,5 +1,9 @@
 ---
 import "../styles/search.css";
+import { OTHER_NAMES, checkOtherNames } from "../lib/other-names.ts";
+import { country } from "../lib/site.ts";
+
+checkOtherNames(OTHER_NAMES, country.map.municipalities);
 ---
 
 <div class="search" data-search role="search">

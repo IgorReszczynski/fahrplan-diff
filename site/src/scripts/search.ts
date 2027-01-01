@@ -113,14 +113,14 @@ function sign(kind: Kind): SVGSVGElement {
   return svg;
 }
 
-function named({ name, bold }: Result): HTMLElement {
+function named({ shown, bold }: Result): HTMLElement {
   const created = element("span", "search-name");
   let at = 0;
   for (const [from, to] of bold) {
-    created.append(name.slice(at, from), element("b", "", name.slice(from, to)));
+    created.append(shown.slice(at, from), element("b", "", shown.slice(from, to)));
     at = to;
   }
-  created.append(name.slice(at));
+  created.append(shown.slice(at));
   return created;
 }
 
