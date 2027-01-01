@@ -33,9 +33,10 @@ function range(values: number[]): [number, number] {
   return [Math.min(...values), Math.max(...values)];
 }
 
-function movedNote(place: Place, several: boolean, { from, to, line, metres }: Move): string {
-  const who = several ? `${place.name(to)}: Linie ${line}` : `Linie ${line}`;
-  return `${who} hält neu ${metres} m weiter, bisher ${place.name(from)}`;
+function movedNote(place: Place, several: boolean, { from, to, line, metres, trips, all }: Move): string {
+  const where = several ? `${place.name(to)}: ` : "";
+  const who = all ? `Linie ${line} hält` : trips === 1 ? `1 Fahrt der Linie ${line} hält` : `${trips} Fahrten der Linie ${line} halten`;
+  return `${where}${who} neu ${metres} m weiter, bisher ${place.name(from)}`;
 }
 
 function rowOf(place: Place, destinations: Destination[], municipalityOf: (bfs: number) => string): Row {

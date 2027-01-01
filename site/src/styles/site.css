@@ -344,6 +344,16 @@ button {
   fill: var(--new);
 }
 
+.mark-fewer_partly {
+  fill: var(--paper);
+  stroke: var(--old);
+}
+
+.mark-more_partly {
+  fill: var(--paper);
+  stroke: var(--new);
+}
+
 .mark-same {
   fill: var(--paper);
   stroke: var(--stop);
@@ -355,6 +365,10 @@ button {
 
 .mark path {
   stroke: var(--paper);
+}
+
+.mark:is(.mark-fewer_partly, .mark-more_partly) path {
+  stroke: inherit;
 }
 
 .strand {
@@ -948,6 +962,10 @@ button {
     font-size: 0.8125rem;
     line-height: 1.4;
     pointer-events: none;
+  }
+
+  .stop-label .period {
+    display: block;
   }
 
   .station-link {

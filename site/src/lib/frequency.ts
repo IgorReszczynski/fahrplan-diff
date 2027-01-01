@@ -1,15 +1,19 @@
-import { MODES, leavingMinutes, type Place } from "./direct.ts";
+import { MODES, leavingMinutes, type Place, type RunningPattern } from "./direct.ts";
 import { natural } from "./format.ts";
 import { DAY_TYPES } from "./labels.ts";
-import type { Mode, Pattern, StopLine } from "./map-types.ts";
+import type { Mode, StopLine } from "./map-types.ts";
 import type { DayType, Side } from "./types.ts";
 
 export type Every = { kind: "none" } | { kind: "trips"; count: number; first: number; last: number } | { kind: "interval"; least: number; most: number; blocks: [number, number][] };
 export type RowGroup = "changed" | "same" | "gone" | "open";
 
-interface Goal {
+interface Ends {
   terminus: number;
   next: number;
+}
+
+interface Goal extends Ends {
+  named: Ends;
   termini: number[];
 }
 
@@ -31,6 +35,7 @@ export interface MovedLine {
   to: number;
   metres: number;
   trips: number;
+  all: boolean;
 }
 
 export interface Together {
@@ -39,9 +44,8 @@ export interface Together {
   new: number;
 }
 
-interface Run {
-  next: number;
-  terminus: number;
+interface Run extends Ends {
+  named: Ends;
   following: number[];
   times: number[];
 }
@@ -100,8 +104,8 @@ export function everyOf(departures: number[]): Every {
   return { kind: "trips", count: departures.length, first: times[0]!, last: times.at(-1)! };
 }
 
-function runsOf(pattern: Pattern, stop: number, dayType: DayType): Run[] {
-  const { calls, board, linked_from, departures } = pattern;
+function runsOf(pattern: RunningPattern, stop: number, dayType: DayType): Run[] {
+  const { calls, real, board, linked_from, departures } = pattern;
   const leaving = leavingMinutes(pattern);
   return board
     .filter((at) => calls[at] === stop)
@@ -109,7 +113,7 @@ function runsOf(pattern: Pattern, stop: number, dayType: DayType): Run[] {
       const end = linked_from !== undefined && at < linked_from ? linked_from : calls.length - 1;
       const after = calls.slice(at + 1, end + 1);
       const back = after.indexOf(stop);
-      return { following: [...new Set(back > 0 ? after.slice(0, back) : after)], next: after[0]!, terminus: calls[end]!, times: departures[dayType].map((departure) => departure + leaving[at]!) };
+      return { following: [...new Set(back > 0 ? after.slice(0, back) : after)], next: after[0]!, terminus: calls[end]!, named: { next: real[at + 1]!, terminus: real[end]! }, times: departures[dayType].map((departure) => departure + leaving[at]!) };
     });
 }
 
@@ -126,7 +130,7 @@ function sameWay(one: Run, other: Run): number {
 }
 
 function merged(runs: Run[]): Run[] {
-  return [...Map.groupBy(runs, ({ next, terminus, following }) => `${next} ${terminus} ${following.join(" ")}`).values()].map((same) => ({ ...same[0]!, times: same.flatMap(({ times }) => times) }));
+  return [...Map.groupBy(runs, ({ next, terminus, named, following }) => `${next} ${terminus} ${named.next} ${named.terminus} ${following.join(" ")}`).values()].map((same) => ({ ...same[0]!, times: same.flatMap(({ times }) => times) }));
 }
 
 function directionsOf(all: Run[]): Bundle[] {
@@ -165,15 +169,18 @@ function paired(before: Bundle[], after: Bundle[]): Record<Side, Bundle | null>[
 
 function goalOf(bundle: Bundle | null): Goal | null {
   if (!bundle) return null;
-  const goals = Map.groupBy(bundle.runs, ({ next, terminus }) => `${next} ${terminus}`);
   const trips = (runs: Run[]) => runs.reduce((sum, { times }) => sum + times.length, 0);
-  const [{ next, terminus }] = [...goals.values()].sort((a, b) => trips(b) - trips(a))[0] as [Run];
-  return { next, terminus, termini: [...new Set(bundle.runs.map((run) => run.terminus))] };
+  const busiest = (runs: Run[], endsOf: (run: Run) => Ends) => [...Map.groupBy(runs, (run) => `${endsOf(run).next} ${endsOf(run).terminus}`).values()].sort((a, b) => trips(b) - trips(a))[0] as [Run, ...Run[]];
+  const most = busiest(bundle.runs, (run) => run);
+  const [{ next, terminus }] = most;
+  const [{ named }] = busiest(most, (run) => run.named);
+  return { next, terminus, named, termini: [...new Set(bundle.runs.map((run) => run.terminus))] };
 }
 
 function formerTerminusOf(old: Goal | null, now: Goal | null): number | null {
   if (!old || !now || old.terminus === now.terminus) return null;
-  return now.termini.includes(old.terminus) && old.termini.includes(now.terminus) ? null : old.terminus;
+  if (old.named.terminus === now.terminus) return null;
+  return now.termini.includes(old.terminus) && old.termini.includes(now.terminus) ? null : old.named.terminus;
 }
 
 function timesOf(bundle: Bundle | null): number[] {
@@ -266,16 +273,10 @@ export function rowToExplain<T extends Pick<LineRow, "line" | "group" | "times">
 }
 
 export function movedFrom(place: Place, stop: number, dayType: DayType): MovedLine[] {
-  const { lines, patterns } = place.file;
   return place
     .runningOn(dayType)
-    .moves.filter(({ from }) => from === stop)
-    .map(({ line, mode, to, metres }) => {
-      const own = patterns.filter((one) => one.side === "old" && lines[one.line]!.name === line && place.modeOf(one.line) === mode && !one.calls.includes(to));
-      const trips = own.reduce((sum, { calls, board, departures }) => sum + board.filter((at) => calls[at] === stop).length * departures[dayType].length, 0);
-      return { line, mode, to, metres, trips };
-    })
-    .filter(({ trips }) => trips > 0)
+    .moves.filter(({ from, boardings }) => from === stop && boardings > 0)
+    .map(({ line, mode, to, metres, boardings, all }) => ({ line, mode, to, metres, trips: boardings, all }))
     .sort((a, b) => b.trips - a.trips || natural(a.line, b.line));
 }
 

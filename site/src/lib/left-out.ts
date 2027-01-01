@@ -17,7 +17,7 @@ export function nowOnDemand({ lines, on_demand = [] }: CantonStop, dayType: DayT
     const same = lines.filter((line) => line.name === name && line.operator === operator);
     const lost = same.reduce((sum, line) => sum + line.old[dayType] - line.new[dayType], 0);
     const possible = now?.[dayType] ?? 0;
-    if (lost > 0 && possible > 0 && (old?.[dayType] ?? 0) === 0) trips.set(name, possible);
+    if (lost > 0 && possible > 0 && old === null) trips.set(name, possible);
   }
   return trips;
 }

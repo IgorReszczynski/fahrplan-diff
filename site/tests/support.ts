@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -28,14 +28,26 @@ export interface Served {
   close: () => Promise<void>;
 }
 
+interface Rule {
+  source: string;
+  headers: { key: string; value: string }[];
+}
+
+export function headersOf(root: string): (path: string) => Record<string, string> {
+  const file = join(root, "vercel.json");
+  const { headers } = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { headers: Rule[] }) : { headers: [] };
+  return (path) => Object.fromEntries(headers.filter(({ source }) => new RegExp(`^${source}$`).test(path)).flatMap((one) => one.headers.map(({ key, value }) => [key, value])));
+}
+
 export async function serve(root: string): Promise<Served> {
+  const headers = headersOf(root);
   const server: Server = createServer((request, response) => {
     const path = normalize(decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname));
     let file = join(root, path);
     if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
     const found = file.startsWith(join(root, sep)) && existsSync(file);
     const target = found ? file : join(root, "404.html");
-    response.writeHead(found ? 200 : 404, { "Content-Type": TYPES[extname(target)] ?? "application/octet-stream" });
+    response.writeHead(found ? 200 : 404, { "Content-Type": TYPES[extname(target)] ?? "application/octet-stream", ...headers(new URL(request.url ?? "/", "http://127.0.0.1").pathname) });
     createReadStream(target).pipe(response);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));

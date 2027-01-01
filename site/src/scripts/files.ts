@@ -1,5 +1,6 @@
-import type { PlaceFile } from "../lib/map-types.ts";
+import type { MapFile, PlaceFile, SearchFile, StopColumns } from "../lib/map-types.ts";
 import { unpack, type PackedPlace } from "../lib/pack.ts";
+import { searchIndex, type SearchIndex } from "../lib/search.ts";
 
 const files = new Map<string, Promise<unknown>>();
 
@@ -25,6 +26,13 @@ export function file<T>(name: string): Promise<T> {
 export function placeFile(municipality: number): Promise<PlaceFile> {
   const name = `places/${municipality}.json`;
   return kept(name, async () => unpack((await read(name)) as PackedPlace));
+}
+
+export function placesIndex(): Promise<SearchIndex> {
+  return kept("index", async () => {
+    const [map, stops, names] = await Promise.all([file<MapFile>("map.json"), file<StopColumns>("stops.json"), file<SearchFile>("search.json")]);
+    return searchIndex(map.municipalities, stops, names);
+  });
 }
 
 export function find<T extends Element>(selector: string, type: new () => T, root: ParentNode = document): T {

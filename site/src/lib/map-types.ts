@@ -65,6 +65,18 @@ export interface StopColumns {
   on_demand: number[];
 }
 
+export interface MapStops extends StopColumns {
+  partly: PerDay<number[]>;
+}
+
+interface Dated {
+  holds: [number, number];
+  side: Side;
+  outside: number;
+}
+
+export type Period = { holds: [number, number] } | (Dated & { from: string | null; to: string | null }) | (Dated & { pause: [string, string] });
+
 export interface Move extends PerDay<number> {
   i: number;
   metres: number;
@@ -96,6 +108,7 @@ export interface CantonStop {
   stop_number: number | string;
   name: string;
   name_old?: string;
+  period?: Partial<PerDay<Period>>;
   lines_differ?: DayType[];
   year?: Partial<PerDay<[number, number]>>;
   not_compared?: (LeftOutSides & { mode: Mode })[];

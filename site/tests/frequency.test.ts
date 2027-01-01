@@ -184,11 +184,23 @@ test("the groups stand in their order, and inside a group the line with the most
   ]);
 });
 
-test("a line whose stop moved is named with its distance and its former departures, and has no row of its own", () => {
+test("the former terminus has its real name, also where a few trips moved to a stop beside it", () => {
+  const hours = (count: number) => every(60, at(6), at(6 + count));
+  const few = rowsAt(placeOf([runs("old", [POST, MITTE, ENDE], hours(9)), runs("new", [POST, MITTE, WEIT], hours(8)), runs("new", [POST, MITTE, NEUES_ENDE], [at(14)])], [[ENDE, NEUES_ENDE, [0], 80, 1, 0, 0]]), POST, "weekday");
+  assert.deepEqual(few.map(({ formerTerminus }) => formerTerminus), [ENDE]);
+  const all = rowsAt(placeOf([runs("old", [POST, MITTE, ENDE], [at(14)]), runs("new", [POST, MITTE, WEIT], hours(8)), runs("new", [POST, MITTE, NEUES_ENDE], [at(14)])], [[ENDE, NEUES_ENDE, [0], 80, 1, 0, 0]]), POST, "weekday");
+  assert.deepEqual(all.map(({ formerTerminus }) => formerTerminus), [ENDE]);
+  const whole = rowsAt(placeOf([runs("old", [POST, MITTE, ENDE], hours(9)), runs("new", [POST, MITTE, NEUES_ENDE], hours(9))], [[ENDE, NEUES_ENDE, [0], 80, 9, 0, 0]]), POST, "weekday");
+  assert.deepEqual(whole.map(({ formerTerminus }) => formerTerminus), [null]);
+});
+
+test("a line whose stop moved is named with its distance and the departures that moved, the others keep their row", () => {
   const place = placeOf([runs("old", [POST, MITTE], [at(6), at(7)]), runs("new", [KIRCHE, MITTE], [at(6)]), runs("old", [POST, WEIT], [at(9)], { line: 1 })], [[POST, KIRCHE, [0], 110, 2, 0, 0]]);
-  assert.deepEqual(movedFrom(place, POST, "weekday"), [{ line: "1", mode: "bus", to: KIRCHE, metres: 110, trips: 2 }]);
-  assert.deepEqual(rowsAt(place, POST, "weekday", false).map(shown), [["2", "Weitwil, Dorf", 1, 0, "gone"]]);
-  assert.deepEqual(rowsAt(place, KIRCHE, "weekday", false).map(shown), [["1", "Gleichwil, Mitte", 2, 1, "changed"]]);
+  assert.deepEqual(movedFrom(place, POST, "weekday"), [{ line: "1", mode: "bus", to: KIRCHE, metres: 110, trips: 1, all: false }]);
+  assert.deepEqual(rowsAt(place, POST, "weekday", false).map(shown), [["1", "Gleichwil, Mitte", 1, 0, "gone"], ["2", "Weitwil, Dorf", 1, 0, "gone"]]);
+  assert.deepEqual(rowsAt(place, KIRCHE, "weekday", false).map(shown), [["1", "Gleichwil, Mitte", 1, 1, "same"]]);
+  const whole = placeOf([runs("old", [POST, MITTE], [at(6), at(7)]), runs("new", [KIRCHE, MITTE], [at(6), at(7), at(8)])], [[POST, KIRCHE, [0], 110, 2, 0, 0]]);
+  assert.deepEqual([movedFrom(whole, POST, "weekday").map(({ trips, all }) => [trips, all]), rowsAt(whole, POST, "weekday")], [[[2, true]], []]);
 });
 
 test("the nearest stop where a line still runs needs departures on that day and a single line of this name", () => {

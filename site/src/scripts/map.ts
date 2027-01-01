@@ -4,8 +4,9 @@ import { framesFor, type Frame } from "../lib/frames.ts";
 import { gapText } from "../lib/gaps.ts";
 import { CANTON } from "../lib/labels.ts";
 import { leftOutTexts } from "../lib/left-out.ts";
-import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, StopColumns, Topology } from "../lib/map-types.ts";
+import type { Box, CantonFile, CantonStop, MapFile, MapMunicipality, MapStops, StopColumns, Topology } from "../lib/map-types.ts";
 import { changesOn, leftOutAt, type Changes } from "../lib/marks.ts";
+import { periodText } from "../lib/period.ts";
 import { MOST_REGIONS, regionName, sameRegion, type Region as Measured } from "../lib/regions.ts";
 import { Network, type LinkFile, type NetworkIndex, type OwnTrips, type RoadFile, type SectionFile, type TrackFile } from "../lib/network.ts";
 import { Borders, contains } from "../lib/topology.ts";
@@ -60,7 +61,7 @@ const ownStops = new StopList(years, (stop) => void (loaded && chooseStop(loaded
 
 interface Loaded {
   map: MapFile;
-  stops: StopColumns;
+  stops: MapStops;
   borders: Borders;
   painter: Painter;
   places: Map<number, MapMunicipality>;
@@ -569,6 +570,11 @@ function existing(base: Level, with_: Compared[]): Compared[] {
   return with_.filter((one) => (one.level === "canton" || loaded!.places.has(one.id)) && !own.some((other) => sameRegion(other, one))).slice(0, MOST_REGIONS - own.length);
 }
 
+function windowAt(at: Level, window: Window_ | null): Window_ | null {
+  const hasFilters = at.kind === "municipality" && at.direct && loaded!.places.get(at.number)!.stops > 0;
+  return window === "filter" && !hasFilters ? null : window;
+}
+
 function stackFor(window: Window_ | null): Window_[] {
   if (window === null) return [];
   const at = windows.indexOf(window);
@@ -589,7 +595,7 @@ async function show(state: State, wrong: string[]): Promise<void> {
   filters = state.filters;
   pointed = null;
   label.close();
-  showWindows(stackFor(state.window));
+  showWindows(stackFor(windowAt(next, state.window)));
   const say = (wrongs: string[]) => {
     const all = [...unknown, ...wrongs];
     if (all.length > 0) status.textContent = `Diesen Filter gibt es hier nicht: ${namesOf(all).join(", ")}.`;
@@ -857,7 +863,8 @@ function labelStop(index: number): void {
     const stop = (await stopsOf({ canton: owner.canton, number: null })).find(({ i }) => i === index);
     if (!stop) throw new Error(`Haltestelle fehlt: ${index}`);
     const instead = leftOutAt(stops, day, index) ? { instead: leftOutTexts(stop, [years.old, years.new]).join(" · ") } : {};
-    return { name: stop.name, old: stops.old[day][index]!, new: stops.new[day][index]!, ...instead };
+    const period = stop.period?.[day];
+    return { name: stop.name, old: stops.old[day][index]!, new: stops.new[day][index]!, ...instead, ...(period ? { period: periodText(period, day, stops.old[day][index]!) } : {}) };
   });
 }
 
@@ -1064,7 +1071,7 @@ async function start(): Promise<void> {
   try {
     const [map, stops, topology, rail, tracks, links, { gaps }] = await Promise.all([
       file<MapFile>("map.json"),
-      file<StopColumns>("stops.json"),
+      file<MapStops>("stops.json"),
       file<Topology>("borders.topojson"),
       file<SectionFile>(sectionsOf("rail")),
       file<TrackFile>("network/tracks.json"),

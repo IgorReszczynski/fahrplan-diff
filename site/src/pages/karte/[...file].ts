@@ -8,6 +8,6 @@ export const getStaticPaths = (() => country.files.map((file) => ({ params: { fi
 
 export const GET: APIRoute = ({ params }) => {
   const name = params["file"] ?? "";
-  const text = readFileSync(join(country.root, name), "utf8");
+  const text = name === "stops.json" ? JSON.stringify(country.stops) : readFileSync(join(country.root, name), "utf8");
   return new Response(name.startsWith("places/") ? packChecked(name, text) : text, { headers: { "Content-Type": "application/json" } });
 };

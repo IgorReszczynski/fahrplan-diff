@@ -6,7 +6,8 @@ import { loadMap } from "../src/lib/load-map.ts";
 import type { LinkRow } from "../src/lib/network.ts";
 import { DataError } from "../src/lib/read.ts";
 import { write } from "./invented.ts";
-import { HALTS, LEFT_OUT_STOPS, inventedMap, withLeftOut } from "./invented-map.ts";
+import { DAY_TYPES } from "../src/lib/labels.ts";
+import { HALTS, LEFT_OUT_STOPS, PARTLY, inventedMap, withDates, withLeftOut } from "./invented-map.ts";
 import { WORK } from "./support.ts";
 
 const root = join(WORK, "load-map");
@@ -23,6 +24,39 @@ test("the invented country is valid and every file is listed for the site", () =
   assert.deepEqual(new Set(data.files), new Set(inventedMap().keys()));
   assert.equal(data.stops.x.length, HALTS.length);
 });
+
+test("the site gets a column of the changes that do not hold all year, and none from data without periods", () => {
+  const found = (from: () => Map<string, unknown>) => {
+    const { partly } = load(() => {}, from).stops;
+    return DAY_TYPES.map((dayType) => HALTS.filter((_, index) => partly[dayType][index] === 1).map(({ name }) => name));
+  };
+  assert.deepEqual(found(withDates), DAY_TYPES.map((dayType) => PARTLY[dayType]));
+  assert.deepEqual(found(inventedMap), [[], [], []]);
+});
+
+const period = (files: Map<string, any>, name: string) => files.get("stops/TG.json").stops.find((stop: { name: string }) => stop.name === name).period;
+const WRONG_PERIODS: Record<string, [RegExp, (files: Map<string, any>) => void]> = {
+  "a period without a change": [/Testwil, Post, sunday: ein Zeitraum ohne Änderung/, (files) => (period(files, "Testwil, Post").sunday = { holds: [1, 50] })],
+  "a period at a stop with a gap in the file": [/Testwil, Post, weekday: ein Zeitraum ohne Änderung/, (files) => {
+    files.get("stops.json").incomplete[0] = 1;
+    files.get("stops/TG.json").stops[0].lines[0].incomplete = "old";
+    files.get("map.json").fewer.weekday -= 1;
+    files.get("map.json").incomplete.weekday += 1;
+    files.get("map.json").municipalities[0].fewer.weekday -= 1;
+    files.get("map.json").municipalities[0].incomplete.weekday += 1;
+  }],
+  "more dates than there are": [/die Änderung gilt an 251 von 250 Tagen/, (files) => (period(files, "Testwil, Post").weekday.holds = [251, 250])],
+  "all dates without a period": [/gilt an allen Tagen/, (files) => (period(files, "Gleichwil, Ende").weekday.holds = [250, 250])],
+  "a period that ends before it begins": [/2027-10-20 liegt nach 2027-10-19/, (files) => (period(files, "Testwil, Post").weekday.from = "2027-10-20")],
+  "a number outside that is not near the old one": [/Testwil, Post, weekday: ausserhalb fahren 30, das passt nicht zu 40/, (files) => (period(files, "Testwil, Post").weekday.outside = 30)],
+  "a number outside in the old year that is not near the new one": [/Testwil, Kirche, weekday: ausserhalb fahren 20, das passt nicht zu 30/, (files) => (period(files, "Testwil, Kirche").weekday.outside = 20)],
+  "a period without dates": [/TG\.json: verletzt das Schema/, (files) => (period(files, "Testwil, Kirche").weekday.to = null)],
+  "a stop with an empty period": [/TG\.json: verletzt das Schema/, (files) => (files.get("stops/TG.json").stops[0].period = {})],
+};
+
+for (const [name, [problem, change]] of Object.entries(WRONG_PERIODS)) {
+  test(`${name} stops the build`, () => assert.throws(() => load(change, withDates), (error) => error instanceof DataError && problem.test(error.message)));
+}
 
 test("the sections at stops from a gap in the file are known to the site, no others", () => {
   assert.deepEqual(load(() => {}).network.gaps, []);

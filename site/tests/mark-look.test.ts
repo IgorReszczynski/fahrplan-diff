@@ -8,7 +8,7 @@ const TOWN = 60;
 const CANTON = 16;
 const COUNTRY = 3;
 
-const at = (x: number, change: number, more: Partial<Mark> = {}): Mark => ({ x, y: 0, change, old: 100, new: 100 + change, state: change < 0 ? "fewer" : change > 0 ? "more" : "same", key: false, ...more });
+const at = (x: number, change: number, more: Partial<Mark> = {}): Mark => ({ x, y: 0, change, old: 100, new: 100 + change, state: change < 0 ? "fewer" : change > 0 ? "more" : "same", key: false, partly: false, ...more });
 const near = (placed: Placed[], x: number) => placed.find((one) => one.x === x);
 
 test("where marks would overlap the larger change stays and the other becomes a dot", () => {
@@ -46,13 +46,21 @@ test("a stop that is not classified never looks like one without a change", () =
   assert.deepEqual(placed.map(({ kind }) => kind), ["same", "open", "open"]);
 });
 
+test("a change that does not hold all year is a ring of its way and size, also pointed at or without room", () => {
+  const marks = [at(0, 80, { partly: true }), at(12, 5, { partly: true }), at(50, -5, { partly: true }), at(100, -5), at(150, 0, { key: true })];
+  const placed = placeMarks(marks, TOWN);
+  assert.deepEqual([0, 12, 50, 100, 150].map((x) => [near(placed, x)?.kind, near(placed, x)?.radius]), [["more_partly", 8], ["more_partly", YIELDED], ["fewer_partly", 4.5], ["fewer", 4.5], ["end", 4.5]]);
+  assert.deepEqual(marks.map((mark) => pointedMark(mark, TOWN).kind), ["more_partly", "more_partly", "fewer_partly", "fewer", "end"]);
+  for (const { kind, radius } of placed) assert.ok(STAMPS[kind].includes(radius), `${kind} ${radius}`);
+});
+
 test("marks have three fixed sizes, grow with the zoom and stop at 9 px", () => {
   for (const scale of [COUNTRY, CANTON, TOWN]) {
     const sizes = [1, 9, 10, 49, 50, 5000].map((amount) => markRadius(amount, scale));
     assert.equal(new Set(sizes).size, 3);
     assert.deepEqual(sizes, sizes.toSorted((a, b) => a - b));
     assert.ok(dotRadius(scale) < sizes[0]! && Math.max(...sizes) <= 9);
-    for (const size of sizes) assert.ok(STAMPS.more.includes(size) && STAMPS.fewer.includes(size));
+    for (const kind of ["fewer", "more", "fewer_partly", "more_partly"] as const) for (const size of sizes) assert.ok(STAMPS[kind].includes(size), `${kind} ${size}`);
   }
   for (const amount of [1, 10, 50]) assert.ok(markRadius(amount, COUNTRY) < markRadius(amount, CANTON) && markRadius(amount, CANTON) < markRadius(amount, TOWN));
   assert.ok(markRadius(1, TOWN) >= SIGN_FROM);

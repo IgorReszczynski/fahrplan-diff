@@ -47,6 +47,10 @@ MENTIONED_STOPS = 3
 MIN_CHANGE = 1
 KINDS = ("fewer", "more", "uneven", "incomplete")
 CONFIRMED_SHARE = 0.5
+OUTSIDE_DAYS = 43
+CONTRADICTING_SHARE = 0.02
+YEAR = dt.timedelta(days=364)
+WEEK = dt.timedelta(days=7)
 SEASON_GAP = 21
 OTHER_DATES_SHARE = 0.5
 MISSING_DAYS = 90
@@ -477,6 +481,94 @@ def confirmed(difference, yearly):
     return difference * yearly > 0 and abs(yearly) >= CONFIRMED_SHARE * abs(difference)
 
 
+def one_period(dates):
+    total = sum(dates)
+    reached = [0]
+    for holds in dates:
+        reached.append(reached[-1] + holds)
+    best = (len(dates) - total, 0, len(dates), True)
+    for holds in (True, False):
+        low, start = 0, 0
+        for end in range(1, len(dates) + 1):
+            value = 2 * reached[end] - end if holds else end - 2 * reached[end]
+            wrong = (total if holds else len(dates) - total) - (value - low)
+            if (start, end) != (0, len(dates)) and wrong < best[0]:
+                best = (wrong, start, end, holds)
+            if value < low:
+                low, start = value, end
+    return best
+
+
+def lower_middle(values):
+    return sorted(values)[(len(values) - 1) // 2]
+
+
+def find_period(days, dates, level, size):
+    wrong, start, end, holds = one_period(dates)
+    if (start, end) == (0, len(days)) or wrong > CONTRADICTING_SHARE * len(days):
+        return None
+    block, rest = days[start:end], [part for part in (days[:start], days[end:]) if part]
+    outside = rest if holds else [block]
+    if sum((part[-1][0] - part[0][0]).days + 1 for part in outside) < OUTSIDE_DAYS:
+        return None
+    middle = lower_middle([n for part in outside for _, n in part])
+    if 2 * abs(middle - level) >= abs(size):
+        return None
+    first, last = (str(block[0][0]) if start else None), (str(block[-1][0]) if end < len(days) else None)
+    return {"from": first, "to": last, "outside": middle} if holds else {"pause": [first, last], "outside": middle}
+
+
+def change_period(old, new, before, after, net):
+    level, size = before + net, after - before - net
+
+    def holds(difference):
+        return difference * size > 0 and 2 * abs(difference) >= abs(size)
+
+    known = dict(old)
+    dates = []
+    for date, n in new:
+        same_week = [known[date - YEAR + shift] for shift in (0 * WEEK, -WEEK, WEEK) if date - YEAR + shift in known] or [before]
+        dates.append(2 * abs(n - level) >= abs(size) and any(holds(n - net - other) for other in same_week))
+    found = {"holds": [sum(dates), len(dates)]}
+    period = find_period(new, dates, level, size)
+    if period:
+        return {**found, "side": "new", **period}
+    period = find_period(old, [holds(after - net - n) for _, n in old], after - net, size)
+    return {**found, "side": "old", **period} if period else found
+
+
+def change_periods(con, totals, net, change, lines_of):
+    wanted = [(stop, day_type) for stop, found in change.items() if not any("incomplete" in line for line in lines_of[stop]) for day_type, n in found.items() if n]
+    con.execute("CREATE TEMP TABLE stated (stop_number INT, day_type TEXT)")
+    con.execute("INSERT INTO stated SELECT unnest(?), unnest(?)", [list(column) for column in zip(*wanted)] if wanted else [[], []])
+    periods = defaultdict(dict)
+    for canton, in con.execute("SELECT DISTINCT canton FROM on_map ORDER BY 1").fetchall():
+        days = {side: defaultdict(list) for side in SIDES}
+        counted = {side: defaultdict(dict) for side in SIDES}
+        for side, feed in SIDES.items():
+            for day_type, date in con.execute(f"SELECT day_type, date FROM {feed}.day WHERE canton = ? ORDER BY date", [canton]).fetchall():
+                days[side][day_type].append(date)
+            rows = con.execute(
+                f"SELECT stop_number, day_type, date, sum(n)::INT FROM {feed}.line_date SEMI JOIN stated USING (stop_number, day_type) WHERE canton = ? GROUP BY ALL", [canton]
+            ).fetchall()
+            for stop, day_type, date, n in rows:
+                counted[side][stop, day_type][date] = n
+        for stop, day_type in con.execute("SELECT stop_number, day_type FROM stated JOIN on_map USING (stop_number) WHERE canton = ? ORDER BY ALL", [canton]).fetchall():
+            old, new = ([(date, counted[side][stop, day_type].get(date, 0)) for date in days[side][day_type]] for side in SIDES)
+            before, after = (totals[side].get(stop, {}).get(day_type, 0) for side in SIDES)
+            for side, values, normal in (("old", old, before), ("new", new, after)):
+                if lower_middle([n for _, n in values]) != normal:
+                    raise SystemExit(f"{stop} {day_type}: the days of the {side} timetable do not have the median {normal}")
+            found = change_period(old, new, before, after, net[stop][day_type])
+            if "side" in found or found["holds"][0] < found["holds"][1]:
+                periods[stop][day_type] = found
+    con.execute("DROP TABLE stated")
+    for day_type in pages.DAY_TYPES:
+        kinds = Counter((found[day_type].get("side", "no single period"), change[stop][day_type] < 0) for stop, found in periods.items() if day_type in found)
+        print(f"{day_type}: changes that do not hold all year: " + ", ".join(f"{side} {'fewer' if fewer else 'more'} {n}" for (side, fewer), n in sorted(kinds.items())))
+    return periods
+
+
 def check_municipalities(con, published):
     files = sorted(published.glob("*.departures.json"))
     if not files:
@@ -595,7 +687,7 @@ def count_kinds(stop, lines_of, change, uneven):
     return found
 
 
-def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete, days, unusual, left):
+def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, periods, incomplete, days, unusual, left):
     columns = {"x": [], "y": [], "bfs": [], "old": {}, "new": {}, "moved": {}, "uneven": {}, "incomplete": []}
     for stop in stops.values():
         columns["x"].append(round(stop["position"][0]))
@@ -615,6 +707,7 @@ def map_documents(files, infos, cantons, municipalities, stops, lines_of, totals
         entry = {"i": stop["index"], "stop_number": number, "name": stop["name"]}
         entry |= {"name_old": stop["name_old"]} if "name_old" in stop else {}
         entry |= {"year": uneven[number]} if uneven[number] else {}
+        entry |= {"period": periods[number]} if number in periods else {}
         differing = [day_type for day_type in pages.DAY_TYPES if any(sum(line[side][day_type] for line in lines_of[number]) != totals[side].get(number, {}).get(day_type, 0) for side in SIDES)]
         entry |= {"lines_differ": differing} if differing else {}
         for day_type in pages.DAY_TYPES:
@@ -1701,7 +1794,9 @@ def run(arguments):
     print(f"{len(nearby)} lines at a stop lose departures and gain some within {MENTIONED_WITHIN_M} m, mentioned and not subtracted")
     lines_of = stop_lines(con, stops, lines, moves, line_flags(con, lines, moves), nearby)
     incomplete = incomplete_operators(con, stops, lines_of, change)
-    documents = map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, incomplete, days, unusual, left_out(con, pages.operator_names(con, OLD, NEW)))
+    periods = change_periods(con, totals, net, change, lines_of)
+    say("periods of the changes found")
+    documents = map_documents(files, infos, cantons, municipalities, stops, lines_of, totals, net, change, uneven, periods, incomplete, days, unusual, left_out(con, pages.operator_names(con, OLD, NEW)))
     report(con, stops, lines, lines_of, totals, means, net, change, uneven, moves, abroad, nowhere, municipalities)
     check_stop_files(documents)
     staging = arguments.target.parent / f"{arguments.target.name}-staging"

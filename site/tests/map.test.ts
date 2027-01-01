@@ -526,10 +526,11 @@ test("no window scrolls sideways at 320 px or at text of 200 %", async () => {
   }
 });
 
-test("the files of the map are published unchanged, and the places packed without a loss", () => {
+test("the files of the map are published unchanged, the stops with one more column, and the places packed without a loss", () => {
   for (const name of inventedMap().keys()) {
     const [published, given] = [readFileSync(join(out, "karte", name)), readFileSync(join(root, "map", name))];
-    if (!name.startsWith("places/")) assert.deepEqual(published, given, name);
+    if (name === "stops.json") assert.deepEqual(JSON.parse(published.toString()), { ...JSON.parse(given.toString()), partly: { weekday: HALTS.map(() => 0), saturday: HALTS.map(() => 0), sunday: HALTS.map(() => 0) } });
+    else if (!name.startsWith("places/")) assert.deepEqual(published, given, name);
     else assert.deepEqual(unpack(JSON.parse(published.toString())), JSON.parse(given.toString()), name);
   }
 });
