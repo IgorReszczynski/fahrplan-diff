@@ -34,14 +34,48 @@ Measured on the final timetables of 2026 and 2027, 24,866 stops with departures 
 * If the year does not confirm the change, or if only the mean moves by one or more, the stop is uneven. It is not called a loss or a gain. Both means are shown.
 * The number of uneven stops is published with every comparison.
 * The mean is the plain one: all departures divided by the number of dates. Tables keep the total and the number of dates, and get the median.
+* A change that does not hold on all dates says so. It gets the number of dates on which it holds, and the dates from and to if one period describes it. See below.
+
+=== The period of a change
+
+On a date the change holds if two things are true. The new number is at least half of the change away from the old normal day. And it is at least half of the change away, in the same direction, from the same weekday of the old year: in the same week, the week before or the week after. Without the second comparison, school holidays that lower both years would look like the end of a gain. Without the first, a week with extra departures in the old year would look like a loss.
+
+A period is stated if all three limits are kept:
+
+* The dates outside it span at least 43 days, added up over the start and the end of the year. That is longer than six weeks.
+* At most 2 % of the dates contradict it.
+* The median outside is less than half of the change away from the old number.
+
+If the new year has no such period, the same test is made on the old year against the new normal day. A stop that got its buses in September of the old year is not new. Its period has the dates of the old year.
+
+If neither year has a period, only the number of dates is given. The median outside is always shown with a period, because it can differ from the old number. No cause is given: the timetable does not tell a closure from a season.
+
+Length of the part outside in days, for the cases that one period describes with at most 2 % contradicting dates and the old number outside. Measured on the final timetables of 2026 and 2027, 15,984 of 16,607 stated changes:
+
+[cols="3,1,1,1,1"]
+|===
+|Change |1 to 7 |8 to 28 |29 to 42 |43 or more
+
+|Weekday, fewer |35 |14 |0 |33
+|Weekday, more |76 |3 |51 |78
+|Saturday, fewer |5 |5 |1 |39
+|Saturday, more |104 |10 |0 |140
+|Sunday, fewer |44 |12 |2 |41
+|Sunday, more |172 |6 |2 |111
+|===
+
+Of the 51 weekday gains with 29 to 42 days, 50 have their gap in the school holidays of July and August. From 43 days on, one is left.
 
 == Consequences
 
 * 214 of 2,270 losses and 291 of 4,825 gains on weekdays are not stated any more. 1,285 stops (5.2 %) are uneven.
 * A bus that runs on Wednesday and Friday only has a median of 0. If it is cut, the stop is uneven and not a loss.
-* A closure shows as uneven. The dates on which it applies come only with the day groups of link:0004-compare-the-whole-year.adoc[0004].
+* A closure on less than half of the dates still shows as uneven, without its dates. They come only with the day groups of link:0004-compare-the-whole-year.adoc[0004].
+* 442 changes at 226 stops have a period in the new year, 371 changes have one in the old year.
+* 129 weekday changes of 5 or more departures do not hold on dates that span 43 days or more, and have no single period. They show the number of dates only.
 
 == What would change it
 
 * Day groups replace the median: they know which dates changed.
 * The half is a trial limit. With a third, 159 losses fall away, with two thirds 334.
+* The limits of the period are trial limits too. With 5 % contradicting dates 508 changes have a period in the new year instead of 442. With 15 days outside it is 515, with 92 days 334. They change if stops checked by hand show a wrong period, or a closure that is missing.

@@ -77,7 +77,7 @@ def write_feed(work, feed, trips, interval=(), names=None, platforms=None, place
     ]
     table("stop_times", "trip_id TEXT, seq INT, stop_id TEXT, arr_s INT, dep_s INT, pickup_type TEXT, drop_off_type TEXT", calls)
     week = {"workday": [1, 1, 1, 1, 1, 0, 0], "daily": [1] * 7, "monday": [1, 0, 0, 0, 0, 0, 0], "midweek": [0, 1, 1, 0, 0, 0, 0], "sunday": [0, 0, 0, 0, 0, 0, 1], "once": [0] * 7}
-    week |= {"from_wednesday": [0, 0, 1, 1, 1, 0, 0], "reopened": [1, 1, 1, 1, 1, 0, 0], "half": [0] * 7, "most": [0] * 7, "last_months": [0] * 7, "from_january": [0] * 7, "spring": [0] * 7, "autumn": [0] * 7, "until_march": [0] * 7, "before_summer_time": [0] * 7}
+    week |= {"from_wednesday": [0, 0, 1, 1, 1, 0, 0], "reopened": [1, 1, 1, 1, 1, 0, 0], "half": [0] * 7, "most": [0] * 7, "last_months": [0] * 7, "from_january": [0] * 7, "spring": [0] * 7, "autumn": [0] * 7, "until_march": [0] * 7, "before_summer_time": [0] * 7, "first_weeks": [0] * 7, "middle": [0] * 7}
     table("calendar", "service_id TEXT, start_date DATE, end_date DATE, runs INT[]", [(name, first, last, runs) for name, runs in week.items()])
     free = [dt.date.fromisoformat(date) for date in HOLIDAYS]
     exceptions = [("workday", date, 2) for date in free if first <= date <= last and date.isoweekday() < 6]
@@ -87,6 +87,7 @@ def write_feed(work, feed, trips, interval=(), names=None, platforms=None, place
     exceptions += [("half", date, 1) for date in weekdays[: len(weekdays) // 2]] + [("most", date, 1) for date in weekdays[: len(weekdays) // 2 + 1]]
     exceptions += [("last_months", date, 1) for date in weekdays[-len(weekdays) // 3 :]] + [("from_january", date, 1) for date in weekdays[11:150]]
     exceptions += [("spring", date, 1) for date in weekdays[10:132]] + [("autumn", date, 1) for date in weekdays[132:]] + [("until_march", date, 1) for date in dates if date < dt.date(last.year, 4, 1)]
+    exceptions += [("first_weeks", date, 1) for date in weekdays[:40]] + [("middle", date, 1) for date in weekdays[60:180]]
     exceptions += [("before_summer_time", date, 1) for date in dates if date < SUMMER_TIME[last.year]]
     exceptions += [("reopened", date, 2) for date in [*weekdays[:10], *free]]
     table("calendar_dates", "service_id TEXT, date DATE, exception_type INT", exceptions)
