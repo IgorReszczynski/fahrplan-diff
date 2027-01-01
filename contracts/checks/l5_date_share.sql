@@ -25,14 +25,6 @@ judged AS (
     coalesce(r.old_share < s.min_date_share, false) OR coalesce(r.new_share < s.min_date_share, false) AS unstable
   FROM result r
   JOIN municipal_status s USING (comparison_id, ref_date)
-  UNION ALL
-  SELECT
-    'direct_destination', d.comparison_id, d.ref_date, d.bfs_nr, d.day_type, d.place_id, d.status <> 'not_comparable', d.reason,
-    d.old_dates_served / d.old_dates_total, d.new_dates_served / d.new_dates_total,
-    coalesce(d.old_dates_served > 0 AND d.old_dates_served / d.old_dates_total < s.min_destination_share, false)
-      OR coalesce(d.new_dates_served > 0 AND d.new_dates_served / d.new_dates_total < s.min_destination_share, false)
-  FROM direct_destination d
-  JOIN municipal_status s USING (comparison_id, ref_date)
 )
 SELECT *
 FROM judged

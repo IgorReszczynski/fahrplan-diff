@@ -60,7 +60,13 @@ def departures_from_nowhere():
 
 def link_lost_on_paper():
     world = honest()
-    change(world, "direct_destination", {"new_dates_served": 0, "status": "lost"}, bfs_nr=1, day_type="weekday")
+    change(world, "direct_destination", {"new_dates_served": 0, "new_trips": 0, "status": "lost"}, bfs_nr=1, day_type="weekday")
+    return world
+
+
+def direct_trips_from_nowhere():
+    world = honest()
+    change(world, "direct_destination", lambda row: {"new_trips": row["new_trips"] + 1}, bfs_nr=1, day_type="sunday")
     return world
 
 
@@ -325,6 +331,7 @@ FALSE = {
     "the last bus leaves at 07:06, but the file has one at 23:15": (last_bus_from_nowhere, {"l5_departures"}),
     "half of the departures are gone, but every trip is still there": (departures_from_nowhere, {"l5_departures"}),
     "the direct link is lost, but the trip still runs": (link_lost_on_paper, {"l5_destinations"}),
+    "one direct trip more than the timetable has": (direct_trips_from_nowhere, {"l5_destinations"}),
     "a direct link exists and the page does not say so": (link_that_nobody_mentions, {"l5_destinations"}),
     "the Sunday bus is cut and the page has no Sunday": (sunday_left_out, {"l5_missing_result"}),
     "a lift runs on Sundays and the page has no Sunday": (hours_of_the_lift_left_out, {"l5_missing_result"}),
@@ -427,6 +434,58 @@ def replacement_that_runs():
     return world
 
 
+RIDES = {
+    "one trip": ({"t1": [("post", "9:00"), ("bahnhof", "9:20")]}, [], {"bfs:2": 1}),
+    "a link counts the ride once": (
+        {"t1": [("post", "9:00"), ("bahnhof", "9:20")], "t2": [("bahnhof", "9:25"), ("alp", "9:40")]},
+        [("t1", "t2", "bahnhof")],
+        {"bfs:2": 1, "bfs:3": 1},
+    ),
+    "two stops here and two stops there": (
+        {"t1": [("post", "9:00"), ("dorf", "9:05"), ("bahnhof", "9:20"), ("markt", "9:25")]}, [], {"bfs:2": 1},
+    ),
+    "the trip number changes inside the municipality": (
+        {"t1": [("post", "9:00"), ("dorf", "9:05")], "t2": [("dorf", "9:05"), ("post", "9:08"), ("bahnhof", "9:20")]},
+        [("t1", "t2", "dorf")],
+        {"bfs:2": 1},
+    ),
+    "a link that splits": (
+        {
+            "t1": [("post", "9:00"), ("bahnhof", "9:20")],
+            "t2": [("bahnhof", "9:25"), ("alp", "9:40")],
+            "t3": [("bahnhof", "9:26"), ("alp", "9:45")],
+        },
+        [("t1", "t2", "bahnhof", "split"), ("t1", "t3", "bahnhof", "split")],
+        {"bfs:2": 1, "bfs:3": 1},
+    ),
+    "a bus that comes back and leaves again": (
+        {
+            "t1": [("post", "9:00"), ("bahnhof", "9:20")],
+            "t2": [("bahnhof", "9:25"), ("post", "9:45"), ("bahnhof", "10:10")],
+            "t3": [("bahnhof", "10:15"), ("alp", "10:30")],
+        },
+        [("t1", "t2", "bahnhof"), ("t2", "t3", "bahnhof")],
+        {"bfs:2": 2, "bfs:3": 1},
+    ),
+}
+
+
+def ride(name):
+    calls, links, _ = RIDES[name]
+    world = honest("final")
+    world.stop("alp", 8570012, "Nachbardorf, Alp", 9_000, 0, "bfs:3")
+    world.stop("markt", 8570013, "Zentrum, Markt", 5_500, 0, "bfs:2")
+    for stop in ("alp", "markt"):
+        world.match_stop(stop, stop)
+    for uid, stops in calls.items():
+        world.both(uid, uid, "10", "daily", stops)
+        world.pair(uid, uid)
+    for side in ("old", "new"):
+        for link in links:
+            world.link(side, *link)
+    return world
+
+
 TRUE = {
     "a draft in which every line is confirmed": honest,
     "two final timetables": lambda: honest("final"),
@@ -470,6 +529,15 @@ def test_numbers_of_the_honest_world():
         ("no_service", "no_service")
     ]
     assert con.execute("SELECT DISTINCT bfs_nr, place_id, status FROM direct_destination").fetchall() == [(1, "bfs:2", "kept")]
+
+
+@pytest.mark.parametrize("name", RIDES)
+def test_direct_trips_count_each_ride_once(name):
+    con = ride(name).build()
+    expected = {place: rides + (place == "bfs:2") for place, rides in RIDES[name][2].items()}
+    query = "SELECT place_id, old_trips / old_dates_total, new_trips / new_dates_total FROM direct_destination WHERE bfs_nr = 1 AND day_type = 'weekday'"
+    assert {place: (old, new) for place, old, new in con.execute(query).fetchall()} == {place: (rides, rides) for place, rides in expected.items()}
+    assert broken(con) == {}
 
 
 def test_every_rule_has_stopped_something():

@@ -14,7 +14,6 @@ STATUS = {
     "joint_stop_shift_m": 50,
     "day_cut_s": 10_800,
     "min_date_share": 0.8,
-    "min_destination_share": 0.1,
     "pipeline_version": "test",
 }
 OTHER_STATUS = {**STATUS, "comparison_id": "c2"}
@@ -53,8 +52,10 @@ DESTINATION = {
     "place_id": "bfs:2",
     "old_dates_served": 250,
     "old_dates_total": 250,
+    "old_trips": 4_500,
     "new_dates_served": 250,
     "new_dates_total": 250,
+    "new_trips": 4_250,
     "status": "kept",
     "confirmation": "confirmed",
     "evidence_id": "ev1",
@@ -217,7 +218,7 @@ GOOD = [
     ("direct_destination", DESTINATION),
     (
         "direct_destination",
-        {**UNCLEAR, "place_id": "foreign:konstanz", "new_dates_served": 1, "reason": "differs_between_dates"},
+        {**UNCLEAR, "place_id": "foreign:konstanz", "new_dates_served": 0, "new_trips": 0, "reason": "link_only_in_one_feed"},
     ),
 ]
 
@@ -239,7 +240,6 @@ def good(con):
 REJECTED = {
     "edition from the future": ("municipal_status", OTHER_STATUS, {"as_of": dt.date(2027, 12, 31)}),
     "typical value that half of the dates contradict": ("municipal_status", OTHER_STATUS, {"min_date_share": 0.5}),
-    "link threshold that hides a bus on one weekday": ("municipal_status", OTHER_STATUS, {"min_destination_share": 0.2}),
     "result for a wider scope that nothing delivers yet": ("municipality_metric", METRIC, {"scope": "reachable"}),
     "two foreign places with one name": ("place", SINGEN, {"name": "Konstanz"}),
     "negative tolerance": ("municipal_status", OTHER_STATUS, {"joint_stop_shift_m": -1}),
@@ -265,19 +265,20 @@ REJECTED = {
     "link from a municipality to itself": ("direct_destination", DESTINATION, {"place_id": "bfs:1"}),
     "lost link that is still served": (
         "direct_destination",
-        {**DESTINATION, "status": "lost", "new_dates_served": 0},
-        {"new_dates_served": 3},
+        {**DESTINATION, "status": "lost", "new_dates_served": 0, "new_trips": 0},
+        {"new_dates_served": 3, "new_trips": 3},
     ),
     "gained link that existed before": (
         "direct_destination",
-        {**DESTINATION, "status": "gained", "old_dates_served": 0},
-        {"old_dates_served": 3},
+        {**DESTINATION, "status": "gained", "old_dates_served": 0, "old_trips": 0},
+        {"old_dates_served": 3, "old_trips": 3},
     ),
-    "kept link without service": ("direct_destination", DESTINATION, {"new_dates_served": 0}),
+    "kept link without service": ("direct_destination", DESTINATION, {"new_dates_served": 0, "new_trips": 0}),
+    "link that is not comparable because it runs on few dates": ("direct_destination", UNCLEAR, {"reason": "differs_between_dates"}),
     "lost link with an unknown new side": (
         "direct_destination",
-        {**DESTINATION, "status": "lost", "new_dates_served": 0},
-        {"new_dates_served": None, "new_dates_total": None},
+        {**DESTINATION, "status": "lost", "new_dates_served": 0, "new_trips": 0},
+        {"new_dates_served": None, "new_dates_total": None, "new_trips": None},
     ),
     "kept link that nobody confirmed": ("direct_destination", DESTINATION, {"confirmation": "not_confirmed"}),
     "link that is not comparable without a reason": ("direct_destination", UNCLEAR, {"reason": None}),
@@ -312,7 +313,12 @@ EVERY_RESULT = {
 EVERY_LINK = {
     "served on more dates than exist": {"new_dates_served": 251},
     "served on fewer dates than none": {"new_dates_served": -1},
-    "year without dates": {"new_dates_served": 0, "new_dates_total": 0},
+    "year without dates": {"new_dates_served": 0, "new_trips": 0, "new_dates_total": 0},
+    "served dates without a trip": {"new_trips": 0},
+    "trips without a served date": {"new_dates_served": 0},
+    "fewer trips than served dates": {"new_trips": 249},
+    "served dates without a number of trips": {"new_trips": None},
+    "trips of an unknown year": {"new_dates_served": None, "new_dates_total": None},
     "dates without a total": {"new_dates_total": None},
 }
 
@@ -388,7 +394,7 @@ SIDE_COLUMNS = {
 OPTIONAL = {
     "place": {"bfs_nr"},
     **{table: SIDE_COLUMNS for table in RESULTS},
-    "direct_destination": {"old_dates_served", "new_dates_served", "old_dates_total", "new_dates_total", "reason"},
+    "direct_destination": {"old_dates_served", "new_dates_served", "old_dates_total", "new_dates_total", "old_trips", "new_trips", "reason"},
 }
 VOCABULARY = {
     "relation",
@@ -540,10 +546,6 @@ def reason_without_cause(con):
     con.execute("UPDATE municipality_metric SET old_dates_holding = 240 WHERE reason = 'differs_between_dates'")
 
 
-def one_day_link(con):
-    con.execute("UPDATE direct_destination SET old_dates_served = 1 WHERE status = 'kept'")
-
-
 def incomplete_line_calls_here(con):
     insert(con, "municipality_line", serves(1, "rail"))
 
@@ -685,7 +687,6 @@ PLANTED = {
     "an unstable wait is comparable": ("date_share", unstable_value("place_wait"), 1),
     "an unstable lift is comparable": ("date_share", unstable_value("interval_service"), 1),
     "a stable value is called unstable": ("date_share", reason_without_cause, 1),
-    "a link on one date counts as a link": ("date_share", one_day_link, 1),
     "an incomplete line serves the municipality": ("line_coverage", incomplete_line_calls_here, 14),
     "a line has no coverage row": ("line_coverage", line_without_a_coverage_row, 14),
     "a lift is missing from the draft": ("line_coverage", incomplete_lift, 2),
@@ -741,15 +742,15 @@ def quarter_past_midnight(con):
 
 
 def bus_on_one_weekday(con):
-    con.execute("UPDATE direct_destination SET old_dates_served = 50, new_dates_served = 50 WHERE status = 'kept'")
+    con.execute("UPDATE direct_destination SET old_dates_served = 50, new_dates_served = 1 WHERE status = 'kept'")
 
 
 def lost_link(con):
-    con.execute("UPDATE direct_destination SET status = 'lost', new_dates_served = 0 WHERE status = 'kept'")
+    con.execute("UPDATE direct_destination SET status = 'lost', new_dates_served = 0, new_trips = 0 WHERE status = 'kept'")
 
 
 def new_link(con):
-    con.execute("UPDATE direct_destination SET status = 'gained', old_dates_served = 0 WHERE status = 'kept'")
+    con.execute("UPDATE direct_destination SET status = 'gained', old_dates_served = 0, old_trips = 0 WHERE status = 'kept'")
 
 
 def new_lift_that_waits(con):
@@ -779,7 +780,7 @@ ALLOWED = {
     "a stop that moved 400 m": ("joint_stop", real_move),
     "a last departure at 00:15": ("clock_value", quarter_past_midnight),
     "a lift that is new": ("line_coverage", new_lift_that_waits),
-    "a bus that runs on one weekday": ("date_share", bus_on_one_weekday),
+    "a link that remains on one date only": ("date_share", bus_on_one_weekday),
 }
 
 
